@@ -1,6 +1,9 @@
 #include "revocoin/chain.hpp"
 #include "revocoin/crypto.hpp"
+#include "revocoin/p2p.hpp"
 #include "revocoin/wallet.hpp"
+
+#include <httplib.h>
 
 #include <filesystem>
 #include <iostream>
@@ -171,10 +174,13 @@ void block_acceptance() {
     Blockchain right = base;
     const auto first = left.mine(alice.address());
     require(base.accept_block(first, nullptr), "valid block was rejected");
+    require(base.accept_block(first, nullptr), "a known block should be idempotent");
+    require(base.height() == 1, "duplicate block changed the height");
     std::string error;
-    require(!base.accept_block(first, &error), "block was accepted twice");
     const auto competing = right.mine(alice.address());
-    require(!base.accept_block(competing, &error), "competing block at the same height was accepted");
+    require(base.accept_block(competing, &error), "valid competing block was not stored as a side branch");
+    require(base.height() == 1, "equal-work side branch replaced the active tip");
+    require(base.tip().hash() == first.hash(), "equal-work side branch changed the tip");
 
     auto bad_pow = first;
     ++bad_pow.header.nonce;
@@ -186,6 +192,54 @@ void block_acceptance() {
         ++bad_pow.header.nonce;
     }
     throw std::runtime_error("tampered proof-of-work was accepted");
+}
+
+void fork_choice_reorganization() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+
+    Blockchain left;
+    left.mine(alice.address());
+    left.mine(alice.address());
+
+    Blockchain right;
+    right.mine(bob.address());
+    right.mine(bob.address());
+    right.mine(bob.address());
+
+    require(left.height() == 2 && right.height() == 3, "unexpected branch heights");
+    require(left.balance(alice.address()) == 2 * INITIAL_SUBSIDY, "left branch balance changed");
+
+    // The first two competing blocks have equal cumulative work, so they are
+    // stored but do not replace the active chain.
+    std::string error;
+    require(left.accept_block(right.chain()[1], &error), "side block 1 was rejected: " + error);
+    require(left.accept_block(right.chain()[2], &error), "side block 2 was rejected: " + error);
+    require(left.height() == 2, "equal-work branch reorganized too early");
+    require(left.tip().header.previous_hash != right.chain()[2].hash(), "left tip unexpectedly moved");
+
+    // The third block has more work and must trigger a full reorganization.
+    require(left.accept_block(right.chain()[3], &error), "most-work block was rejected: " + error);
+    require(left.height() == 3, "branch with more work did not win");
+    require(left.tip().hash() == right.tip().hash(), "reorganized tip does not match the winning branch");
+    require(left.balance(bob.address()) == 3 * INITIAL_SUBSIDY, "winner's UTXOs are missing");
+    require(left.balance(alice.address()) == 0, "losing branch UTXOs were not removed");
+    require(left.validate_chain(), "reorganized chain failed full validation");
+
+    // Extending the winner on either node converges on the same tip.
+    left.mine(bob.address());
+    require(right.accept_block(left.tip(), &error), "extended winning block was rejected: " + error);
+    require(right.height() == 4, "extended winning branch has the wrong height");
+    require(right.tip().hash() == left.tip().hash(), "nodes did not converge after extension");
+    require(right.balance(bob.address()) == 4 * INITIAL_SUBSIDY, "extended branch balance is wrong");
+    require(right.validate_chain(), "extended winning chain failed validation");
+
+    // An unknown parent is an orphan, not a new chain.
+    auto orphan = left.chain()[4];
+    orphan.header.previous_hash.fill(0x42);
+    orphan.height = 9;
+    Blockchain rejected;
+    require(!rejected.accept_block(orphan, &error), "orphan block was accepted");
 }
 
 void javascript_compatibility_vector() {
@@ -249,6 +303,93 @@ void merkle_commitment() {
     require(block.header.merkle_root == Blockchain::merkle_root(block.transactions), "block merkle root mismatch");
 }
 
+void wire_encoding_roundtrip() {
+    const auto alice = KeyPair::generate();
+    Blockchain chain;
+    const auto block = chain.mine(alice.address());
+
+    const auto text = p2p::encode_block(block);
+    const auto decoded = p2p::decode_block(text);
+    require(decoded.hash() == block.hash(), "block JSON roundtrip changed the hash");
+    require(decoded.height == block.height, "block JSON roundtrip changed the height");
+    require(decoded.header.previous_hash == block.header.previous_hash, "block JSON roundtrip changed the parent");
+    require(decoded.header.merkle_root == block.header.merkle_root, "block JSON roundtrip changed the merkle root");
+    require(decoded.transactions.size() == block.transactions.size(), "block JSON roundtrip changed the transaction count");
+    require(decoded.transactions.front().id() == block.transactions.front().id(),
+            "block JSON roundtrip changed the coinbase id");
+
+    // Wire hashes use the same raw byte order as JavaScript.  `hex` is internal
+    // order and `hash_to_string` is reversed for display, so only one may
+    // appear in the encoded parent hash.
+    require(text.find(hex(block.header.previous_hash)) != std::string::npos,
+            "previousHash is missing from the wire encoding");
+    require(text.find(hash_to_string(block.header.previous_hash)) == std::string::npos,
+            "previousHash uses display byte order instead of wire byte order");
+
+    const auto transaction = p2p::decode_transaction(p2p::encode_transaction(block.transactions.front()));
+    require(transaction.id() == block.transactions.front().id(), "transaction JSON roundtrip changed the id");
+}
+
+void http_peer_transport() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+
+    Blockchain chain_a;
+    chain_a.mine(alice.address());
+    chain_a.mine(alice.address());
+    Blockchain chain_b;
+
+    std::string error;
+    p2p::Server::Options options_a;
+    options_a.port = 0;
+    options_a.auto_sync = false;
+    p2p::Server server_a(chain_a, options_a);
+    require(server_a.start(&error), "peer A failed to start: " + error);
+
+    p2p::Server::Options options_b;
+    options_b.port = 0;
+    options_b.auto_sync = false;
+    options_b.peers = {"http://127.0.0.1:" + std::to_string(server_a.port())};
+    p2p::Server server_b(chain_b, options_b);
+    require(server_b.start(&error), "peer B failed to start: " + error);
+
+    require(server_b.sync_once(), "sync did not report the imported chain");
+    require(chain_b.height() == 2, "peer B did not import the chain");
+    require(chain_b.tip().hash() == chain_a.tip().hash(), "peers disagree after sync");
+    require(!server_b.sync_once(), "a second sync reported a change it did not make");
+
+    httplib::Client client_a("http://127.0.0.1:" + std::to_string(server_a.port()));
+    const auto status = client_a.Get("/status");
+    require(status && status->status == 200, "peer A did not serve /status");
+    require(status->body.find("\"height\":2") != std::string::npos, "/status has the wrong height");
+    require(status->body.find(hash_to_string(chain_b.tip().hash())) != std::string::npos,
+            "/status does not use display byte order for tipDisplay");
+
+    // Mining through peer B broadcasts the block to peer A before responding.
+    httplib::Client client_b("http://127.0.0.1:" + std::to_string(server_b.port()));
+    const auto mined = client_b.Post("/mine", "{\"address\":\"" + bob.address() + "\"}", "application/json");
+    require(mined && mined->status == 201, "peer B did not mine over HTTP");
+    require(chain_b.height() == 3, "peer B did not record its own block");
+    server_a.stop();
+    require(chain_a.height() == 3, "the broadcast block did not reach peer A");
+    require(chain_a.tip().hash() == chain_b.tip().hash(), "gossip left the peers on different tips");
+    require(chain_a.balance(bob.address()) == INITIAL_SUBSIDY, "peer A does not see the mined reward");
+
+    Blockchain chain_c;
+    p2p::Server::Options options_c;
+    options_c.port = 0;
+    options_c.auto_sync = false;
+    options_c.read_only = true;
+    p2p::Server server_c(chain_c, options_c);
+    require(server_c.start(&error), "read-only peer failed to start: " + error);
+    httplib::Client client_c("http://127.0.0.1:" + std::to_string(server_c.port()));
+    const auto rejected = client_c.Post("/mine", "{\"address\":\"" + alice.address() + "\"}", "application/json");
+    require(rejected && rejected->status == 403, "read-only peer accepted a mutation");
+    require(chain_c.height() == 0, "read-only peer mined a block");
+    server_c.stop();
+    server_b.stop();
+}
+
 } // namespace
 
 int main() {
@@ -268,9 +409,12 @@ int main() {
     run("spending, fees and persistence", spending_fees_and_persistence);
     run("rejects bad transactions", rejects_bad_transactions);
     run("block acceptance", block_acceptance);
+    run("fork choice reorganization", fork_choice_reorganization);
     run("javascript compatibility vector", javascript_compatibility_vector);
     run("wallet file roundtrip", wallet_file_roundtrip);
     run("merkle commitment", merkle_commitment);
+    run("wire encoding roundtrip", wire_encoding_roundtrip);
+    run("http peer transport", http_peer_transport);
     if (failures != 0) {
         std::cout << failures << " test(s) failed\n";
         return 1;

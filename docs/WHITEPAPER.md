@@ -1,6 +1,6 @@
 # RevoCoin: A Peer-to-Peer Electronic Cash System for Education
 
-**Version 0.2.0 — December 2026**
+**Version 0.3.0 — December 2026**
 
 > RevoCoin is a separate, educational chain inspired by the design of Bitcoin.
 > It is not Bitcoin, does not connect to the Bitcoin network, and has no
@@ -106,8 +106,8 @@ Additional timestamp rules:
 
 - A block timestamp must be greater than the median of the previous 11 blocks.
 - A block timestamp may not be more than two hours in the future.
-- Blocks must extend the current best chain in the C++ node; the JavaScript node
-  can reorganize to a branch with more cumulative proof-of-work.
+- Both nodes accept valid side branches and reorganize to the branch with more
+  cumulative proof-of-work.
 
 The pinned genesis block is:
 
@@ -132,16 +132,17 @@ The whitepaper's network steps are:
 7. Nodes always follow the branch with the most cumulative proof-of-work, and
    fetch missing blocks when a branch is longer.
 
-RevoCoin implements this in the JavaScript node with a small HTTP transport. A
+RevoCoin implements this in both implementations with a small HTTP transport. A
 node pulls `/chain` from each configured peer, imports a branch only when it has
 more cumulative work, and broadcasts new transactions and blocks with `POST`.
 Peers are static bootstrap addresses supplied with `--peer`; there is no
 automatic peer discovery, NAT traversal, or authentication. The transport is
 local-development software, not a public internet protocol.
 
-The C++ node and Qt wallet currently validate and extend their own best chain.
-They do not yet implement peer discovery or reorganization. That limitation is
-documented rather than hidden.
+The C++ node and the JavaScript node use the same route names and the same block
+and transaction JSON, so they can sync with each other directly. The Qt wallet
+validates and extends its own local chain and does not join the peer network.
+That limitation is documented rather than hidden.
 
 ## 6. Incentive
 
@@ -194,9 +195,11 @@ features are future work, not implied by the address format.
 ## 10. Privacy
 
 Addresses keep public keys off the face of a payment, but the chain is public.
-RevoCoin does not implement address rotation, coin joins, confidential amounts,
-or network-layer privacy. A determined observer can cluster addresses and trace
-flows. Privacy is a research area, not a guarantee of this project.
+The JavaScript HD wallet rotates receive addresses and returns change to a fresh
+derived address, which reduces accidental reuse. RevoCoin does not implement coin
+joins, confidential amounts, or network-layer privacy. A determined observer can
+still cluster addresses and trace flows. Privacy is a research area, not a
+guarantee of this project.
 
 ## 11. Calculations
 
@@ -215,8 +218,9 @@ they do not make this chain secure against a determined attacker.
 RevoCoin implements the central mechanics of the Bitcoin whitepaper in a small,
 auditable codebase: digital signatures, UTXOs, a timestamp server, Merkle
 commitments, proof-of-work, difficulty adjustment, halving issuance, fees,
-coinbase maturity, wallets, a GUI, a JSON node, an explorer, and a peer sync
-path with cumulative-work fork choice.
+coinbase maturity, wallets, encrypted and HD keys, a GUI, a JSON node, an
+explorer, and two peer implementations that sync and reorganize using cumulative
+work.
 
 It is deliberately not Bitcoin. It has a different genesis block, address
 version, ports, data files, and threat model. It has no monetary value and no

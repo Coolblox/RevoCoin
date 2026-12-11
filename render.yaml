@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: revocoin-explorer
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: REVOCOIN_READ_ONLY
+        value: "1"
+      - key: REVOCOIN_DATA
+        value: /data/revocoin-node.json

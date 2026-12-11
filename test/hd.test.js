@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { INITIAL_SUBSIDY, createWallet, parseAmount } from '../src/core.js';
+import { RevoNode } from '../src/node.js';
+import {
+  DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
+  masterNode, parsePath, readHdWallet, receivePath, writeHdWallet,
+} from '../src/hd.js';
+
+test('HD derivation is deterministic and separates receive indexes', () => {
+  const seed = Buffer.alloc(32, 7);
+  const first = deriveReceiveWallet(seed, 0);
+  const again = deriveReceiveWallet(seed, 0);
+  const second = deriveReceiveWallet(seed, 1);
+
+  assert.equal(first.address, again.address);
+  assert.equal(first.publicKey, again.publicKey);
+  assert.notEqual(first.address, second.address);
+  assert.equal(first.path, `${receivePath(0)}`);
+
+  const master = masterNode(seed);
+  assert.equal(typeof master.publicKey, 'string');
+  assert.equal(master.publicKey.length, 66);
+});
+
+test('HD paths are validated and hardened segments are supported', () => {
+  assert.deepEqual(parsePath("m/44'/82'/0'/0/0"), [
+    44 + 0x80000000,
+    82 + 0x80000000,
+    0x80000000,
+    0,
+    0,
+  ]);
+  assert.deepEqual(parsePath('m/0/1h/2'), [0, 0x80000001, 2]);
+  assert.throws(() => parsePath('n/0'), /invalid derivation path/);
+  assert.throws(() => parsePath("m/2147483648'"), /invalid path segment/);
+  assert.throws(() => parsePath('m//0'), /invalid derivation path/);
+  assert.equal(DEFAULT_HD_PATH, "m/44'/82'/0'/0/0");
+  assert.equal(deriveWallet(Buffer.alloc(32, 1)).path, DEFAULT_HD_PATH);
+});
+
+test('an encrypted HD wallet stores no plaintext seed and requires its passphrase', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-hd-'));
+  const file = path.join(directory, 'hd.json');
+  const { seed, data } = createHdWallet('hd secret');
+  try {
+    writeHdWallet(file, data);
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(raw.type, 'hd');
+    assert.equal(raw.seed, undefined);
+    assert.equal(typeof raw.crypto.ciphertext, 'string');
+    assert.throws(() => readHdWallet(file, undefined), /encrypted/);
+    assert.throws(() => readHdWallet(file, 'wrong'), /incorrect|corrupted/);
+
+    const loaded = readHdWallet(file, 'hd secret');
+    assert.deepEqual(loaded.seed, seed);
+    assert.equal(deriveReceiveWallet(loaded.seed, 0).address, data.address);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('an HD wallet can spend coins received across derived addresses', () => {
+  const seed = Buffer.alloc(32, 9);
+  const receive = deriveReceiveWallet(seed, 0);
+  const node = new RevoNode();
+  for (let block = 0; block < 101; block += 1) node.mine(receive.address);
+  assert.equal(node.balance(receive.address), 101 * INITIAL_SUBSIDY);
+
+  const bob = createWallet();
+  const payment = createHdPayment(node, seed, { nextIndex: 0 }, bob.address, parseAmount('10'), parseAmount('0.001'));
+  node.addTransaction(payment.transaction);
+  const block = node.mine(receive.address);
+
+  assert.equal(block.height, 102);
+  assert.equal(payment.nextIndex, 1);
+  assert.equal(payment.changeAddress, receive.address);
+  assert.equal(node.balance(bob.address), parseAmount('10'));
+  // The miner collects the fee in block 102 as well as the subsidy, so the
+  // wallet's balance falls by exactly the payment amount.
+  assert.equal(node.balance(receive.address), 102 * INITIAL_SUBSIDY - parseAmount('10'));
+  assert.equal(node.validateChain(), true);
+  assert.equal(node.height, 102);
+});

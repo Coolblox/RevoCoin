@@ -4,10 +4,15 @@ import process from 'node:process';
 
 import {
   COINBASE_MATURITY, MAX_MONEY, blockHashDisplay, createWallet, formatAmount,
-  hashToDisplay, isAddress, parseAmount, signTransaction, txIdDisplay, walletFromPrivateKey,
+  hashToDisplay, isAddress, parseAmount, signTransaction, txIdDisplay,
 } from './core.js';
 import { RevoNode } from './node.js';
 import { startServer } from './server.js';
+import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
+import {
+  DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
+  encryptHdData, isHdWallet, readHdWallet, receivePath, writeHdWallet,
+} from './hd.js';
 
 const [command, ...args] = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -30,8 +35,8 @@ const options = (name) => {
   }
   return values;
 };
-const dataFile = option('--data', 'data/revocoin-node.json');
-const walletFile = option('--wallet', 'data/wallet.json');
+const dataFile = option('--data', process.env.REVOCOIN_DATA ?? 'data/revocoin-node.json');
+const walletFile = option('--wallet', process.env.REVOCOIN_WALLET ?? 'data/wallet.json');
 
 const ensureParent = (file) => fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 
@@ -47,9 +52,7 @@ function saveNode(node) {
 
 function loadWallet(file = walletFile) {
   if (!fs.existsSync(file)) throw new Error(`wallet does not exist: ${file}`);
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!data.privateKey) throw new Error('wallet has no private key');
-  return walletFromPrivateKey(data.privateKey);
+  return readWalletFile(file, option('--passphrase', process.env.REVOCOIN_PASSPHRASE)).wallet;
 }
 
 function createPayment(node, wallet, to, amount, fee) {
@@ -122,22 +125,106 @@ if (command === 'init') {
   if (subcommand === 'create') {
     const file = option('--wallet', positional(1) ?? 'data/wallet.json');
     const wallet = createWallet();
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
     ensureParent(file);
-    fs.writeFileSync(file, JSON.stringify(wallet, null, 2), { mode: 0o600 });
+    writeWalletFile(file, wallet, passphrase);
     console.log(`Created wallet: ${file}`);
     console.log(`Address: ${wallet.address}`);
+    console.log(`Encrypted: ${passphrase ? 'yes (scrypt + AES-256-GCM)' : 'no'}`);
+    if (!passphrase) console.log('Tip: pass --passphrase or set REVOCOIN_PASSPHRASE to encrypt the key at rest.');
   } else if (subcommand === 'info') {
-    const wallet = loadWallet(option('--wallet', positional(1) ?? walletFile));
-    console.log(`Address: ${wallet.address}`);
-    if (fs.existsSync(dataFile)) {
-      const node = loadNode();
-      console.log(`Balance: ${formatAmount(node.balance(wallet.address))} RVC`);
-      console.log(`Spendable: ${formatAmount(node.spendableBalance(wallet.address))} RVC`);
+    const file = option('--wallet', positional(1) ?? walletFile);
+    if (!fs.existsSync(file)) throw new Error(`wallet does not exist: ${file}`);
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (isHdWallet(stored)) {
+      const { seed, data } = readHdWallet(file, passphrase);
+      console.log('Type: HD (BIP32-style)');
+      console.log(`Address: ${data.address}`);
+      console.log(`Path: ${data.path}`);
+      console.log(`Next receive index: ${data.nextIndex}`);
+      console.log(`Encrypted: ${data.crypto ? 'yes' : 'no'}`);
+      if (fs.existsSync(dataFile)) {
+        const node = loadNode();
+        const count = Math.min(100, Math.max(20, (Number(data.nextIndex) || 0) + 20));
+        let total = 0;
+        for (let index = 0; index < count; index += 1) {
+          total += node.balance(deriveReceiveWallet(seed, index).address);
+        }
+        console.log(`Balance (first ${count} addresses): ${formatAmount(total)} RVC`);
+      } else {
+        console.log('Balance: 0.00000000 RVC (no chain file yet)');
+      }
     } else {
-      console.log('Balance: 0.00000000 RVC (no chain file yet)');
+      const { data, wallet } = readWalletFile(file, passphrase);
+      console.log(`Address: ${wallet.address}`);
+      console.log(`Type: single-key`);
+      console.log(`Encrypted: ${isEncryptedWallet(data) ? 'yes' : 'no'}`);
+      if (fs.existsSync(dataFile)) {
+        const node = loadNode();
+        console.log(`Balance: ${formatAmount(node.balance(wallet.address))} RVC`);
+        console.log(`Spendable: ${formatAmount(node.spendableBalance(wallet.address))} RVC`);
+      } else {
+        console.log('Balance: 0.00000000 RVC (no chain file yet)');
+      }
+    }
+  } else if (subcommand === 'hd-create') {
+    const file = option('--wallet', positional(1) ?? 'data/hd-wallet.json');
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    ensureParent(file);
+    const { data } = createHdWallet(passphrase);
+    writeHdWallet(file, data);
+    console.log(`Created HD wallet: ${file}`);
+    console.log(`Address (index 0): ${data.address}`);
+    console.log(`Path: ${data.path}`);
+    console.log(`Encrypted: ${passphrase ? 'yes (scrypt + AES-256-GCM)' : 'no'}`);
+    console.log('Back up this file: the seed controls every derived address.');
+  } else if (subcommand === 'derive') {
+    const file = option('--wallet', positional(1) ?? 'data/hd-wallet.json');
+    if (!fs.existsSync(file)) throw new Error(`wallet does not exist: ${file}`);
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    const { seed, data } = readHdWallet(file, passphrase);
+    const indexText = option('--index');
+    const path = option('--path', indexText !== undefined ? receivePath(Number(indexText)) : data.path);
+    const wallet = deriveWallet(seed, path);
+    console.log(`Path: ${path}`);
+    console.log(`Address: ${wallet.address}`);
+    console.log(`Public key: ${wallet.publicKey}`);
+  } else if (subcommand === 'addresses') {
+    const file = option('--wallet', positional(1) ?? 'data/hd-wallet.json');
+    if (!fs.existsSync(file)) throw new Error(`wallet does not exist: ${file}`);
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    const count = Number(option('--count', '10'));
+    if (!Number.isInteger(count) || count < 1 || count > 1000) throw new Error('--count is out of range');
+    const { seed } = readHdWallet(file, passphrase);
+    for (let index = 0; index < count; index += 1) {
+      const wallet = deriveReceiveWallet(seed, index);
+      console.log(`${index}\t${wallet.address}\t${receivePath(index)}`);
+    }
+  } else if (subcommand === 'encrypt') {
+    const file = option('--wallet', positional(1) ?? walletFile);
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    if (!passphrase) throw new Error('--passphrase or REVOCOIN_PASSPHRASE is required');
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (isHdWallet(stored)) {
+      const { seed, data } = readHdWallet(file, stored.crypto ? passphrase : undefined);
+      if (data.crypto) {
+        console.log(`Wallet is already encrypted: ${file}`);
+      } else {
+        writeHdWallet(file, encryptHdData(data, seed, passphrase));
+        console.log(`Encrypted HD wallet: ${file}`);
+      }
+    } else {
+      const { data, wallet } = readWalletFile(file, passphrase);
+      if (isEncryptedWallet(data)) {
+        console.log(`Wallet is already encrypted: ${file}`);
+      } else {
+        writeWalletFile(file, wallet, passphrase);
+        console.log(`Encrypted wallet: ${file}`);
+      }
     }
   } else {
-    console.log('Usage: revocoin wallet <create|info> [file]');
+    console.log('Usage: revocoin wallet <create|hd-create|info|derive|addresses|encrypt> [file] [--passphrase PASS]');
     process.exitCode = 1;
   }
 } else if (command === 'mine') {
@@ -154,20 +241,37 @@ if (command === 'init') {
   console.log(`Saved chain to ${dataFile} at height ${node.height}`);
 } else if (command === 'send') {
   if (!fs.existsSync(dataFile)) throw new Error('chain file does not exist; mine first');
-  const wallet = loadWallet();
+  const walletPath = option('--wallet', walletFile);
+  if (!fs.existsSync(walletPath)) throw new Error(`wallet does not exist: ${walletPath}`);
+  const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
   const to = option('--to');
   const amount = parseAmount(option('--amount'));
   const feeText = option('--fee', '0');
   const fee = feeText === '0' ? 0 : parseAmount(feeText);
   const node = loadNode();
-  const transaction = createPayment(node, wallet, to, amount, fee);
-  node.addTransaction(transaction);
+  const stored = JSON.parse(fs.readFileSync(walletPath, 'utf8'));
+  let transaction;
+  let changeAddress = null;
+  if (isHdWallet(stored)) {
+    const { seed, data } = readHdWallet(walletPath, passphrase);
+    const payment = createHdPayment(node, seed, data, to, amount, fee);
+    transaction = payment.transaction;
+    changeAddress = payment.changeAddress;
+    node.addTransaction(transaction);
+    data.nextIndex = payment.nextIndex;
+    writeHdWallet(walletPath, data);
+  } else {
+    const wallet = loadWallet(walletPath);
+    transaction = createPayment(node, wallet, to, amount, fee);
+    node.addTransaction(transaction);
+  }
   saveNode(node);
   console.log('Transaction accepted into the mempool');
   console.log(`  txid:   ${txIdDisplay(transaction)}`);
   console.log(`  to:     ${to}`);
   console.log(`  amount: ${formatAmount(amount)} RVC`);
   console.log(`  fee:    ${formatAmount(fee)} RVC`);
+  if (changeAddress) console.log(`  change: ${changeAddress}`);
   console.log('Mine a block to confirm it.');
 } else if (command === 'balance') {
   const address = positional(0) ?? option('--address');
@@ -202,19 +306,33 @@ if (command === 'init') {
   console.log(`  recipient balance: ${formatAmount(node.balance(recipient.address))} RVC`);
   console.log(`  chain valid:      ${node.validateChain() ? 'yes' : 'no'}`);
   console.log('Genesis rewards are unspendable; this demo uses temporary wallets and is not a premine.');
+  const out = option('--out');
+  if (out) {
+    ensureParent(out);
+    fs.writeFileSync(out, JSON.stringify(node.toJSON(), null, 2));
+    console.log(`  saved demo chain:  ${out}`);
+  }
 } else if (command === 'start') {
   const node = loadNode();
-  const port = Number(option('--port', '28444'));
+  const port = Number(option('--port', process.env.PORT ?? '28444'));
+  const host = option('--host', process.env.HOST ?? '127.0.0.1');
   const peers = options('--peer').map((peer) => peer.replace(/\/+$/, ''));
-  await startServer(node, { port, peers, onChange: () => saveNode(node) });
-  console.log(`RevoCoin node listening on http://127.0.0.1:${port}`);
+  const readOnly = args.includes('--read-only') ||
+    ['1', 'true', 'yes'].includes(String(process.env.REVOCOIN_READ_ONLY ?? '').toLowerCase());
+  await startServer(node, { port, host, peers, readOnly, onChange: () => saveNode(node) });
+  console.log(`RevoCoin node listening on http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${readOnly ? ' (read-only)' : ''}`);
+  if (host === '0.0.0.0') console.log('Bound to all interfaces; use a firewall or reverse proxy in front of it.');
 } else {
   console.log('Usage: revocoin <init|start|demo|mine|send|balance|status|validate|wallet> [options]');
-  console.log('  wallet create [file]');
-  console.log('  wallet info [file]');
-  console.log('  demo');
+  console.log('  wallet create [file] [--passphrase PASS]');
+  console.log('  wallet hd-create [file] [--passphrase PASS]');
+  console.log('  wallet info [file] [--passphrase PASS]');
+  console.log('  wallet derive [file] [--index N] [--path PATH] [--passphrase PASS]');
+  console.log('  wallet addresses [file] [--count N] [--passphrase PASS]');
+  console.log('  wallet encrypt [file] [--passphrase PASS]');
+  console.log('  demo [--out FILE]');
   console.log('  mine --address ADDR [--blocks N]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
-  console.log('  start [--port PORT] [--peer URL]...');
+  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only]');
   process.exitCode = 1;
 }

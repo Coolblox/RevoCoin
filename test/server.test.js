@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { INITIAL_SUBSIDY, createWallet, hashToDisplay, txIdDisplay } from '../src/core.js';
+import { INITIAL_SUBSIDY, blockHash, createWallet, hashToDisplay, txIdDisplay } from '../src/core.js';
 import { RevoNode } from '../src/node.js';
 import { startServer } from '../src/server.js';
 
@@ -158,4 +158,44 @@ test('gossip delivers a mined block to a connected peer', async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(node.height, 1);
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
+});
+
+test('read-only mode serves the explorer but rejects every mutation', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  node.mine(alice.address);
+  const server = await startServer(node, { port: 0, readOnly: true });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  let response = await fetch(`${base}/health`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    height: 1,
+    tip: hashToDisplay(blockHash(node.tip)),
+    readOnly: true,
+  });
+
+  response = await fetch(`${base}/`);
+  assert.equal(response.status, 200);
+  response = await fetch(`${base}/status`);
+  assert.equal((await response.json()).readOnly, true);
+
+  for (const [path, body] of [
+    ['/mine', { address: alice.address }],
+    ['/transactions', {}],
+    ['/blocks', {}],
+  ]) {
+    response = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 403, `${path} should be disabled`);
+    assert.match((await response.json()).error, /read-only/);
+  }
+
+  assert.equal(node.height, 1);
+  assert.equal(node.mempool.size, 0);
 });

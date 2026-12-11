@@ -2,6 +2,52 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.3.0] — 2026-12-11
+
+### Added
+
+- C++ peer transport over HTTP/JSON with the same routes as the JavaScript node:
+  `/status`, `/chain`, `/mempool`, `/balance/:address`, `/utxos/:address`, and
+  `POST /transactions`, `/blocks`, and `/mine`.
+- `revocoin start` command with `--host`, `--port`, repeatable `--peer`, and
+  `--read-only`.
+- C++ chain pull, block and transaction gossip, cumulative-work fork choice, and
+  reorganization. The winning branch is fully replayed before the active state
+  is replaced; validated side branches are retained in memory.
+- Shared C++/JavaScript wire codec for blocks and transactions and an automated
+  two-node cross-language sync test (`test/p2p.test.js`).
+- Read-only public explorer mode: `--read-only`, `REVOCOIN_READ_ONLY=1`,
+  `GET /health`, `--host`, and `HOST`/`PORT` environment variables.
+- Dockerfile, `.dockerignore`, `render.yaml`, and `docs/DEPLOY.md` with Docker,
+  Render, TLS reverse-proxy, and Cloudflare Tunnel guidance.
+- Passphrase-encrypted JavaScript wallets using scrypt
+  (`N=32768, r=8, p=1`) and AES-256-GCM, with legacy plaintext wallets still
+  readable. New `wallet encrypt` command.
+- BIP32-style HD wallets with a RevoCoin-specific seed domain and coin type
+  `0x52` (`m/44'/82'/0'/0`), encrypted seed storage, address rotation, and
+  `wallet hd-create`, `derive`, and `addresses` commands.
+- `demo --out FILE` to save a fresh demo chain for the explorer.
+- C++ tests for the JSON wire format, two-node HTTP synchronization, gossip, and
+  read-only enforcement.
+
+### Changed
+
+- The C++ node now uses `cpp-httplib` v0.18.3 and `nlohmann/json` v3.11.3 in
+  addition to `libsecp256k1` v0.7.1.
+- Equal-work side branches no longer replace the active tip; only strictly more
+  cumulative work triggers a reorganization.
+- HD payments derive change on the next receive index and update `nextIndex`
+  after a successful send.
+- Version bumped to `0.3.0` across CMake, `package.json`, the whitepaper, and the
+  documentation.
+
+### Fixed
+
+- The JavaScript node's read-only mode rejects every POST route before parsing
+  or mutating state.
+- Read-only explorer deployments never expose mining or transaction submission.
+- HD spending works across coins received at multiple derived addresses.
+
 ## [0.2.0] — 2026-12-11
 
 ### Added

@@ -265,6 +265,89 @@ std::uint32_t next_work_required(std::uint32_t previous_bits, std::uint32_t firs
     return target_to_bits(target);
 }
 
+// Cumulative proof-of-work.  Each block contributes floor(2^256 / (target + 1)),
+// matching Bitcoin Core's GetBlockProof.  The value is kept in four little-
+// endian 64-bit limbs so a branch comparison never depends on floating point.
+using Work = std::array<std::uint64_t, 4>;
+
+int compare_work(const Work& left, const Work& right) {
+    for (int i = 3; i >= 0; --i) {
+        if (left[static_cast<std::size_t>(i)] < right[static_cast<std::size_t>(i)]) return -1;
+        if (left[static_cast<std::size_t>(i)] > right[static_cast<std::size_t>(i)]) return 1;
+    }
+    return 0;
+}
+
+Work add_work(const Work& left, const Work& right) {
+    Work result;
+    std::uint64_t carry = 0;
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        const std::uint64_t sum = left[i] + right[i];
+        const std::uint64_t carry_from_sum = sum < left[i] ? 1u : 0u;
+        const std::uint64_t total = sum + carry;
+        const std::uint64_t carry_from_total = total < sum ? 1u : 0u;
+        result[i] = total;
+        carry = carry_from_sum | carry_from_total;
+    }
+    // Like Bitcoin's arith_uint256, overflow beyond 256 bits is ignored.  No
+    // realistic RevoCoin chain approaches it.
+    return result;
+}
+
+Work work_from_bits(std::uint32_t bits) {
+    const Target target = target_from_bits(bits);
+
+    // Divisor = target + 1, widened to five limbs so the remainder can grow to
+    // 257 bits during long division.
+    std::array<std::uint64_t, 5> divisor{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        divisor[i] = (static_cast<std::uint64_t>(target.limb[i * 2 + 1]) << 32) |
+                     static_cast<std::uint64_t>(target.limb[i * 2]);
+    }
+    for (std::size_t i = 0; i < divisor.size(); ++i) {
+        if (++divisor[i] != 0) break;
+    }
+
+    std::array<std::uint64_t, 5> remainder{};
+    Work quotient{};
+    // Divide 2^256 by the divisor, one bit at a time.  The quotient is at most
+    // 2^256, but a real target is far smaller, so it always fits in four limbs.
+    for (int bit = 256; bit >= 0; --bit) {
+        std::uint64_t carry = 0;
+        for (std::size_t i = 0; i < remainder.size(); ++i) {
+            const std::uint64_t next = remainder[i] >> 63;
+            remainder[i] = (remainder[i] << 1) | carry;
+            carry = next;
+        }
+        if (bit == 256) remainder[0] |= 1;
+
+        int comparison = 0;
+        for (int i = 4; i >= 0; --i) {
+            if (remainder[static_cast<std::size_t>(i)] < divisor[static_cast<std::size_t>(i)]) {
+                comparison = -1;
+                break;
+            }
+            if (remainder[static_cast<std::size_t>(i)] > divisor[static_cast<std::size_t>(i)]) {
+                comparison = 1;
+                break;
+            }
+        }
+        if (comparison >= 0) {
+            std::uint64_t borrow = 0;
+            for (std::size_t i = 0; i < remainder.size(); ++i) {
+                const std::uint64_t old = remainder[i];
+                const std::uint64_t underflow =
+                    (old < divisor[i] || old - divisor[i] < borrow) ? 1u : 0u;
+                remainder[i] = old - divisor[i] - borrow;
+                borrow = underflow;
+            }
+            if (bit < 256) quotient[static_cast<std::size_t>(bit / 64)] |= 1ull << (bit % 64);
+        }
+    }
+    return quotient;
+}
+
+
 constexpr std::uint32_t GENESIS_TIMESTAMP = 1'735'689'600; // 2025-01-01 00:00:00 UTC
 constexpr char GENESIS_MESSAGE[] = "RevoCoin genesis: peer-to-peer electronic cash";
 constexpr char COINBASE_MESSAGE[] = "RevoCoin/1.0";
@@ -371,6 +454,9 @@ Hash256 Blockchain::genesis_hash() { return genesis_block().header.hash(); }
 Blockchain::Blockchain() {
     chain_.push_back(genesis_block());
     known_txids_.insert(genesis_block().transactions.front().id());
+    const auto& genesis = chain_.front();
+    blocks_[genesis.hash()] = genesis;
+    cumulative_work_[genesis.hash()] = work_from_bits(genesis.header.bits);
 }
 
 Hash256 Blockchain::merkle_root(const std::vector<SignedTransaction>& transactions) {
@@ -532,6 +618,13 @@ void Blockchain::connect_block(const Block& block) {
     utxos_ = std::move(working);
     for (const auto& transaction : block.transactions) known_txids_.insert(transaction.id());
     chain_.push_back(block);
+
+    const auto block_hash = block.hash();
+    blocks_[block_hash] = block;
+    const auto parent_work = cumulative_work_.find(block.header.previous_hash);
+    cumulative_work_[block_hash] = add_work(
+        parent_work == cumulative_work_.end() ? Work{} : parent_work->second,
+        work_from_bits(block.header.bits));
 }
 
 bool Blockchain::submit_transaction(const SignedTransaction& transaction, std::string* error) {
@@ -638,14 +731,148 @@ Block Blockchain::mine(const std::string& miner_address) {
 }
 
 bool Blockchain::accept_block(const Block& block, std::string* error) {
+    const auto block_hash = block.hash();
     try {
-        connect_block(block);
-        prune_mempool();
+        if (blocks_.contains(block_hash)) return true;
+        if (block.height == 0) throw std::runtime_error("genesis block is already known");
+
+        // The common case: the block extends the active tip, so it can be
+        // connected directly without replaying history.
+        if (block.header.previous_hash == tip().header.hash()) {
+            connect_block(block);
+            prune_mempool();
+            return true;
+        }
+
+        const auto parent = blocks_.find(block.header.previous_hash);
+        if (parent == blocks_.end()) throw std::runtime_error("orphan block: parent is unknown");
+        if (block.height != parent->second.height + 1) throw std::runtime_error("block has the wrong height");
+        if (block.header.bits != expected_bits_for(parent->second))
+            throw std::runtime_error("block has the wrong difficulty target");
+        if (!meets_target(block_hash, block.header.bits))
+            throw std::runtime_error("block does not meet its proof-of-work target");
+        if (block.header.timestamp <= median_time_past_for(parent->second))
+            throw std::runtime_error("block timestamp is too old");
+        if (block.header.timestamp > unix_time() + MAX_FUTURE_BLOCK_TIME)
+            throw std::runtime_error("block timestamp is too far in the future");
+        if (block.transactions.empty()) throw std::runtime_error("block has no transactions");
+        if (block.transactions.size() > MAX_BLOCK_TRANSACTIONS)
+            throw std::runtime_error("block has too many transactions");
+        if (block.serialized_size() > MAX_BLOCK_BYTES) throw std::runtime_error("block is too large");
+        if (block.header.merkle_root != merkle_root(block.transactions))
+            throw std::runtime_error("invalid merkle root");
+        if (!block.transactions.front().is_coinbase())
+            throw std::runtime_error("block does not start with a coinbase");
+        if (block.transactions.front().coinbase_height() != block.height)
+            throw std::runtime_error("coinbase does not commit to its height");
+
+        std::set<Hash256> in_block;
+        for (std::size_t i = 0; i < block.transactions.size(); ++i) {
+            if (block.transactions[i].is_coinbase() && i != 0)
+                throw std::runtime_error("block has more than one coinbase");
+            if (!in_block.insert(block.transactions[i].id()).second)
+                throw std::runtime_error("block contains a duplicate transaction");
+        }
+
+        // Keep the side branch even when it does not win.  A later extension can
+        // make it the most-work chain.
+        const auto work = add_work(cumulative_work_.at(parent->first), work_from_bits(block.header.bits));
+        blocks_[block_hash] = block;
+        cumulative_work_[block_hash] = work;
+        if (compare_work(work, chain_work()) <= 0) return true;
+
+        try {
+            activate_tip(block);
+        } catch (...) {
+            // The candidate lost validation during replay; forget it instead of
+            // leaving a block that can never become active.
+            blocks_.erase(block_hash);
+            cumulative_work_.erase(block_hash);
+            throw;
+        }
         return true;
     } catch (const std::exception& exception) {
         if (error != nullptr) *error = exception.what();
         return false;
     }
+}
+
+std::uint32_t Blockchain::median_time_past_for(const Block& block) const {
+    std::vector<std::uint32_t> times;
+    const Block* cursor = &block;
+    for (int i = 0; i < 11; ++i) {
+        times.push_back(cursor->header.timestamp);
+        if (cursor->height == 0) break;
+        const auto parent = blocks_.find(cursor->header.previous_hash);
+        if (parent == blocks_.end()) break;
+        cursor = &parent->second;
+    }
+    std::sort(times.begin(), times.end());
+    return times[times.size() / 2];
+}
+
+std::uint32_t Blockchain::expected_bits_for(const Block& parent) const {
+    const auto next_height = parent.height + 1;
+    if (next_height % RETARGET_INTERVAL != 0) return parent.header.bits;
+
+    // chain_[next_height - RETARGET_INTERVAL] is the first block of the
+    // interval, which is RETARGET_INTERVAL - 1 parents back from the parent.
+    const Block* cursor = &parent;
+    for (std::uint32_t i = 0; i + 1 < RETARGET_INTERVAL; ++i) {
+        const auto ancestor = blocks_.find(cursor->header.previous_hash);
+        if (ancestor == blocks_.end())
+            throw std::runtime_error("side branch is missing a retarget ancestor");
+        cursor = &ancestor->second;
+    }
+    return next_work_required(parent.header.bits, cursor->header.timestamp, parent.header.timestamp);
+}
+
+void Blockchain::activate_tip(const Block& candidate_tip) {
+    std::vector<Block> candidate;
+    const Block* cursor = &candidate_tip;
+    while (true) {
+        candidate.push_back(*cursor);
+        if (cursor->height == 0) break;
+        const auto parent = blocks_.find(cursor->header.previous_hash);
+        if (parent == blocks_.end()) throw std::runtime_error("candidate chain is disconnected");
+        cursor = &parent->second;
+    }
+    std::reverse(candidate.begin(), candidate.end());
+
+    // Replay the entire candidate branch before touching the active state.  A
+    // bad side branch therefore cannot corrupt the current UTXO set.
+    Blockchain replay;
+    for (std::size_t i = 1; i < candidate.size(); ++i) replay.connect_block(candidate[i]);
+
+    std::vector<SignedTransaction> pending;
+    pending.reserve(mempool_order_.size());
+    for (const auto& txid : mempool_order_) pending.push_back(mempool_.at(txid));
+
+    auto old_blocks = std::move(blocks_);
+    auto old_work = std::move(cumulative_work_);
+
+    chain_ = std::move(replay.chain_);
+    utxos_ = std::move(replay.utxos_);
+    known_txids_ = std::move(replay.known_txids_);
+
+    blocks_ = std::move(old_blocks);
+    for (auto& [hash, block] : replay.blocks_) blocks_.try_emplace(hash, std::move(block));
+    cumulative_work_ = std::move(old_work);
+    for (auto& [hash, work] : replay.cumulative_work_) cumulative_work_[hash] = work;
+
+    // Pending transactions are rechecked against the winning branch.  Conflicts
+    // and transactions confirmed by the new branch are dropped.
+    mempool_.clear();
+    mempool_order_.clear();
+    for (auto& transaction : pending) {
+        std::string ignored;
+        submit_transaction(transaction, &ignored);
+    }
+}
+
+std::array<std::uint64_t, 4> Blockchain::chain_work() const {
+    const auto found = cumulative_work_.find(tip().hash());
+    return found == cumulative_work_.end() ? Work{} : found->second;
 }
 
 void Blockchain::prune_mempool() {

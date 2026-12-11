@@ -330,7 +330,13 @@ function renderAddress(node, address) {
 
 // Minimal HTTP transport for local nodes and tests.  Consensus lives in
 // RevoNode; this layer only accepts, validates, serves, and gossips data.
-export function startServer(node, { port = 28444, peers = [], onChange = () => {} } = {}) {
+export function startServer(node, {
+  port = 28444,
+  host = '127.0.0.1',
+  peers = [],
+  readOnly = false,
+  onChange = () => {},
+} = {}) {
   const peerList = [...new Set(peers.map((peer) => peer.replace(/\/+$/, '')))];
   const broadcast = async (path, body) => Promise.allSettled(
     peerList.map((peer) => fetch(`${peer}${path}`, {
@@ -409,12 +415,21 @@ export function startServer(node, { port = 28444, peers = [], onChange = () => {
         return body ? sendHtml(response, 200, body) : notFound(response, 'That address is not a valid RevoCoin address.');
       }
 
+      if (request.method === 'GET' && path === '/health') {
+        return json(response, 200, {
+          ok: true,
+          height: node.height,
+          tip: hashToDisplay(blockHash(node.tip)),
+          readOnly,
+        });
+      }
       if (request.method === 'GET' && path === '/status') {
         const status = node.status();
         return json(response, 200, {
           ...status,
           tipDisplay: hashToDisplay(status.tip),
           genesisDisplay: hashToDisplay(status.genesis),
+          readOnly,
         });
       }
       if (request.method === 'GET' && path === '/chain') return json(response, 200, node.toJSON());
@@ -476,6 +491,9 @@ export function startServer(node, { port = 28444, peers = [], onChange = () => {
       }
       if (request.method === 'GET' && path === '/api/peers') return json(response, 200, { peers: peerList });
 
+      if (request.method === 'POST' && readOnly) {
+        return json(response, 403, { error: 'this explorer is read-only' });
+      }
       if (request.method === 'POST' && path === '/transactions') {
         const transaction = await readJson(request);
         const id = node.addTransaction(transaction);
@@ -509,7 +527,7 @@ export function startServer(node, { port = 28444, peers = [], onChange = () => {
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, host, () => {
       const timer = setInterval(() => { void syncPeers(); }, PEER_SYNC_INTERVAL_MS);
       timer.unref();
       server.on('close', () => clearInterval(timer));

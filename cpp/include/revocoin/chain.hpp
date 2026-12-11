@@ -109,6 +109,8 @@ public:
     [[nodiscard]] const std::vector<Block>& chain() const { return chain_; }
     [[nodiscard]] const std::map<OutPoint, Coin>& utxos() const { return utxos_; }
     [[nodiscard]] const std::map<Hash256, SignedTransaction>& mempool() const { return mempool_; }
+    // True for any known block, including a side branch that is not active.
+    [[nodiscard]] bool has_block(const Hash256& hash) const { return blocks_.contains(hash); }
 
     [[nodiscard]] std::int64_t balance(const std::string& address) const;
     [[nodiscard]] std::int64_t spendable_balance(const std::string& address) const;
@@ -123,7 +125,9 @@ public:
     Block mine(const std::string& miner_address);
 
     // Validates and appends a block produced elsewhere (used by the network
-    // layer and by tests).  The block must extend the current tip.
+    // layer and by tests).  A block that extends a known side branch is kept as
+    // a candidate; when it has more cumulative proof-of-work than the active
+    // tip, the active chain is replayed and reorganized.
     bool accept_block(const Block& block, std::string* error = nullptr);
 
     // Replays every block from genesis and checks all consensus rules.
@@ -131,6 +135,9 @@ public:
 
     [[nodiscard]] std::uint32_t next_bits() const;
     [[nodiscard]] std::uint32_t median_time_past() const;
+    // Cumulative work of the active chain.  Four little-endian 64-bit limbs,
+    // the same fixed-width arithmetic Bitcoin uses for fork choice.
+    [[nodiscard]] std::array<std::uint64_t, 4> chain_work() const;
 
     static std::int64_t subsidy(std::uint32_t height);
     static Hash256 merkle_root(const std::vector<SignedTransaction>& transactions);
@@ -143,8 +150,15 @@ private:
     std::map<Hash256, SignedTransaction> mempool_;
     std::vector<Hash256> mempool_order_;
     std::set<Hash256> known_txids_;
+    // Every block we have seen, including branches that are not active.  Side
+    // branches are kept in memory; the on-disk format stores the active chain.
+    std::map<Hash256, Block> blocks_;
+    std::map<Hash256, std::array<std::uint64_t, 4>> cumulative_work_;
 
     void connect_block(const Block& block);
+    void activate_tip(const Block& candidate_tip);
+    [[nodiscard]] std::uint32_t median_time_past_for(const Block& block) const;
+    [[nodiscard]] std::uint32_t expected_bits_for(const Block& block) const;
     void prune_mempool();
     static void apply_transaction_to(std::map<OutPoint, Coin>& view, const SignedTransaction& transaction,
                                      std::uint32_t height);

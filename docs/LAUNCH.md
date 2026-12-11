@@ -46,10 +46,11 @@ shown by the command.
 
 ## Announcement template
 
-> RevoCoin v0.2.0 is an educational Bitcoin-style chain built from the
+> RevoCoin v0.3.0 is an educational Bitcoin-style chain built from the
 > whitepaper's ideas: signed UTXO transactions, SHA-256 proof-of-work, Merkle
 > commitments, halving issuance, fees, a Qt wallet, a C++ node, a JavaScript
-> reference implementation, and a built-in explorer.
+> reference implementation, a built-in explorer, encrypted/HD wallets, and peer
+> sync in both implementations.
 >
 > It is a separate chain with its own genesis and address format. It does not
 > connect to Bitcoin. There was no premine: the genesis output is unspendable.
@@ -75,7 +76,8 @@ RevoCoin has no market and should not be presented as one.
 - Do not call RVC an investment, a security, or "the next Bitcoin".
 - Do not promise returns, scarcity, listings, partnerships, or adoption.
 - Do not run a presale, airdrop, or founder allocation.
-- Do not hide the lack of audit, script support, SPV, or production P2P.
+- Do not hide the lack of audit, script support, SPV, or production-grade peer
+  hardening.
 - Do not expose the local HTTP node directly to the public internet.
 - Do not ask people to custody real assets with this software.
 
@@ -86,7 +88,8 @@ RevoCoin has no market and should not be presented as one.
 - [ ] README, whitepaper, roadmap, and changelog are current.
 - [ ] `npm run demo` succeeds on a clean machine.
 - [ ] Explorer pages load for a block, transaction, and address.
-- [ ] Two nodes converge through `--peer`.
+- [ ] Two nodes converge through `--peer`, including one JavaScript and one C++
+      node.
 - [ ] Binaries are built in Release mode and checksummed.
 - [ ] The release notes repeat the "no monetary value" statement.
 - [ ] License and contribution guide are present.

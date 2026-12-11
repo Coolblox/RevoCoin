@@ -12,6 +12,7 @@ small peer network.
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
+- [Deploy the explorer](docs/DEPLOY.md)
 - [GitHub listing kit](docs/GITHUB.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
@@ -24,15 +25,17 @@ small peer network.
 - **Fair launch:** the genesis output is zero and unspendable. There is no
   premine, founder allocation, or initial sale. Every spendable coin is mined.
 - **Two implementations:** a C++20 node using Bitcoin Core's audited
-  `libsecp256k1`, and a readable JavaScript reference implementation.
+  `libsecp256k1`, and a readable JavaScript reference implementation. Both speak
+  the same HTTP/JSON peer protocol.
 - **Byte-level parity:** genesis, addresses, deterministic low-S signatures,
-  signature hashes, transaction ids, and Merkle roots agree across both.
+  signature hashes, transaction ids, Merkle roots, and block JSON agree across
+  both implementations.
 - **A real explorer:** blocks, transactions, addresses, UTXOs, mempool, and
   search are served locally without a database.
-- **Bitcoin-style fork choice:** the JavaScript node follows the branch with the
-  most cumulative proof-of-work and reorganizes when a better branch arrives.
-- **Honest limits:** no scripting language, no SPV wallet, no production P2P
-  discovery, no audit, and no real-world value.
+- **Bitcoin-style fork choice:** both nodes follow the branch with the most
+  cumulative proof-of-work and reorganize when a better branch arrives.
+- **Honest limits:** no scripting language, no SPV wallet, no automatic peer
+  discovery, no production hardening, no audit, and no real-world value.
 
 ## Quick start
 
@@ -60,7 +63,7 @@ block hash, and balances. It touches no persisted wallet or chain file.
 
 Requirements: CMake 3.24+, Visual Studio C++ build tools, Git, and an internet
 connection on first configure so CMake can fetch the pinned `libsecp256k1`
-v0.7.1 source.
+v0.7.1, `cpp-httplib` v0.18.3, and `nlohmann/json` v3.11.3 sources.
 
 Use the generator installed on your machine. The examples use the Visual Studio
 2026 generator; substitute `Visual Studio 17 2022` if that is what you have.
@@ -114,11 +117,21 @@ HTML pages:
 
 JSON endpoints:
 
-- `GET /status`, `GET /chain`, `GET /mempool`
+- `GET /status`, `GET /chain`, `GET /mempool`, `GET /health`
 - `GET /balance/:address`, `GET /utxos/:address`
 - `GET /api/block/:id`, `GET /api/tx/:id`, `GET /api/address/:address`
 - `GET /api/peers`
 - `POST /transactions`, `POST /blocks`, `POST /mine`
+
+For a public explorer, run with `--read-only` (or `REVOCOIN_READ_ONLY=1`),
+which disables every POST endpoint:
+
+```powershell
+node src/cli.js start --host 0.0.0.0 --port 8080 --read-only --data data/public.json
+```
+
+See [docs/DEPLOY.md](docs/DEPLOY.md) for Docker, Render, TLS, and tunnel
+instructions. Never expose the writable node directly to the public internet.
 
 The explorer derives address activity by scanning the chain and mempool; there
 is no separate address index yet.
@@ -132,19 +145,31 @@ node src/cli.js start --port 28444 --data data/node-a.json
 node src/cli.js start --port 28445 --peer http://127.0.0.1:28444 --data data/node-b.json
 ```
 
-The JavaScript node:
+The C++ node speaks the same HTTP/JSON protocol and defaults to port `28447`:
 
-- pulls `/chain` from each configured peer;
-- validates the candidate chain from genesis;
-- switches to it only when it has more cumulative proof-of-work;
-- revalidates pending transactions against the winning branch;
-- broadcasts new transactions and blocks with `POST`.
+```powershell
+# Node A: JavaScript
+node src/cli.js start --port 28444 --data data/node-a.json
 
-This is enough to demonstrate Bitcoin's network and fork-choice rules. Peers are
-static; there is no automatic discovery, NAT traversal, TLS, authentication, or
-public-network hardening. The C++ node and Qt wallet currently extend their own
-best chain and do not yet implement peer sync or reorganization. That work is on
-the [roadmap](docs/ROADMAP.md).
+# Node B: C++, pointed at node A
+.\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/cpp-node.dat
+```
+
+Point either implementation at the other and they converge. Both nodes:
+
+- pull `/chain` from each configured peer;
+- validate the candidate chain from genesis;
+- switch to it only when it has more cumulative proof-of-work;
+- revalidate pending transactions against the winning branch;
+- broadcast new transactions and blocks with `POST`.
+
+`test/p2p.test.js` starts both implementations, checks cross-language chain
+import, and verifies that a block mined on the C++ node is accepted by the
+JavaScript node.
+
+Peers are static; there is no automatic discovery, NAT traversal, TLS,
+authentication, or public-network hardening. The Qt desktop wallet still extends
+its own local chain and does not join the peer network.
 
 ## Consensus parameters
 
@@ -187,6 +212,9 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 .\build\Release\revocoin.exe wallet create --wallet data/alice.dat
 .\build\Release\revocoin.exe wallet info --wallet data/alice.dat --data data/revocoin-chain.dat
 
+# Serve the node, optionally pulling from one or more peers.
+.\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
+
 # Mine 101 blocks so the first coinbase rewards mature.
 .\build\Release\revocoin.exe mine --address ADDR --blocks 101 --data data/revocoin-chain.dat
 
@@ -200,6 +228,10 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 Other commands:
 
 - `selftest` runs crypto, mining, maturity, spending, and persistence checks.
+- `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address`,
+  `/utxos/:address`, and `/api/peers`, plus `POST /transactions`, `/blocks`, and
+  `/mine`. It binds to `127.0.0.1` by default; use `--read-only` to disable
+  mutations before putting a read-only explorer behind a proxy.
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
@@ -227,7 +259,19 @@ node src/cli.js validate --data data/revocoin-node.json
 node src/cli.js start --port 28444
 ```
 
-`--peer URL` may be repeated when starting a node.
+`--peer URL` may be repeated when starting a node. `--passphrase` (or
+`REVOCOIN_PASSPHRASE`) encrypts a wallet with scrypt and AES-256-GCM.
+
+HD wallets use a domain-separated BIP32-style scheme with coin type `82`:
+
+```powershell
+node src/cli.js wallet hd-create --wallet data/hd.json --passphrase "correct horse"
+node src/cli.js wallet addresses --wallet data/hd.json --count 5 --passphrase "correct horse"
+node src/cli.js send --wallet data/hd.json --passphrase "correct horse" --to ADDR --amount 10
+```
+
+The seed is encrypted in the wallet file. Back up the file: it controls every
+derived receive address.
 
 ## Tests and C++/JavaScript parity
 
@@ -251,8 +295,10 @@ npm.cmd test
   txid.
 
 The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-work
-fork choice, and chain reorganization. If the C++ binary is not present, the
-parity test is skipped and the rest of the suite still runs.
+fork choice, chain reorganization, and encrypted/HD wallets. `test/p2p.test.js`
+runs a real JavaScript node and a real C++ node together and checks cross-language
+chain import and block gossip. If the C++ binary is not present, the C++ tests are
+skipped and the rest of the suite still runs.
 
 ## Data formats
 
@@ -263,18 +309,24 @@ The two implementations do not share storage files:
 - **C++ wallet:** text file `RevoCoin wallet v1`, `secret=<hex>`,
   `address=<base58>`.
 - **JavaScript node:** JSON with the block array and mempool.
-- **JavaScript wallet:** JSON with the address, compressed public key, and
-  PKCS#8 PEM private key.
+- **JavaScript wallet:** JSON v1 with the address, compressed public key, and
+  PKCS#8 PEM private key, or v2 with the private key encrypted by scrypt and
+  AES-256-GCM. HD wallets use a v2 `type: "hd"` file containing an encrypted
+  32-byte seed.
 
-Private keys are stored unencrypted. The files are permission-restricted where
-the platform supports it, but this is not a hardware wallet or secure key store.
+JavaScript wallets can be encrypted with `wallet create --passphrase`,
+`wallet encrypt --passphrase`, or `REVOCOIN_PASSPHRASE`. C++ wallet files are
+still plaintext; the files are permission-restricted where the platform supports
+it, but this is not a hardware wallet or secure key store.
 
 ## Source layout
 
 - `cpp/include/revocoin/` — C++ interfaces.
 - `cpp/src/crypto.cpp` — SHA-256, RIPEMD-160, Base58Check, HASH160, secp256k1.
 - `cpp/src/chain.cpp` — serialization, signatures, blocks, Merkle roots,
-  proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence.
+  proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence,
+  cumulative-work fork choice, and reorganization.
+- `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, and gossip.
 - `cpp/src/wallet.cpp` — wallet files, coin selection, transaction construction.
 - `cpp/src/main.cpp` — C++ CLI, self-test, compatibility vectors.
 - `cpp/gui/` — Qt 6 desktop wallet.
@@ -282,6 +334,8 @@ the platform supports it, but this is not a hardware wallet or secure key store.
 - `src/core.js` — JavaScript consensus and cryptography.
 - `src/node.js` — JavaScript chain, UTXO set, mempool, reorgs, explorer lookups.
 - `src/server.js` — local HTTP transport, explorer, peer sync.
+- `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
+- `src/hd.js` — BIP32-style HD derivation and HD payments.
 - `src/cli.js` — JavaScript CLI and launch demo.
 - `docs/` — whitepaper, roadmap, and launch kit.
 - `test/` — Node test runner tests, including cross-implementation parity.
@@ -292,11 +346,12 @@ the platform supports it, but this is not a hardware wallet or secure key store.
 This is a learning project, not a currency:
 
 - No independent security audit, fuzzing, or formal verification.
-- No wallet encryption, hardware signing, or key backup flow.
+- No hardware signing or mnemonic backup flow. JavaScript wallets support
+  passphrase encryption and a seed-file HD scheme; C++ wallets are plaintext.
 - No automatic peer discovery, block relay incentives, eclipse/DoS defenses, or
-  public-network hardening.
-- The C++ node does not yet reorganize or sync from peers.
-- The HTTP node is a local development transport with no authentication or TLS.
+  public-network hardening. Peers are supplied explicitly with `--peer`.
+- Both HTTP nodes are local development transports with no authentication or TLS.
+  Run the explorer with `--read-only` behind a reverse proxy.
 - Proof-of-work is intentionally easy; the chain has no market scarcity.
 - Only compressed single-key P2PKH-style ownership is implemented. There is no
   script language, multisig, SegWit, or Taproot.

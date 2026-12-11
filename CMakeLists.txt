@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RevoCoin VERSION 0.2.0 LANGUAGES C CXX)
+project(RevoCoin VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,12 +16,30 @@ FetchContent_Declare(libsecp256k1
   GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(libsecp256k1)
 
+# The peer transport is ordinary HTTP plus JSON, so a node can be inspected
+# with curl and the JavaScript and C++ implementations can sync with each
+# other.  Both dependencies are header-only and pinned.
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(nlohmann_json
+  GIT_REPOSITORY https://github.com/nlohmann/json.git
+  GIT_TAG v3.11.3
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(nlohmann_json)
+
+FetchContent_Declare(httplib
+  GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+  GIT_TAG v0.18.3
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(httplib)
+
 add_library(revocoin_core
   cpp/src/chain.cpp
   cpp/src/crypto.cpp
+  cpp/src/p2p.cpp
   cpp/src/wallet.cpp)
 target_include_directories(revocoin_core PUBLIC cpp/include)
-target_link_libraries(revocoin_core PUBLIC secp256k1 bcrypt)
+target_link_libraries(revocoin_core PUBLIC secp256k1 bcrypt httplib::httplib nlohmann_json::nlohmann_json)
 if(MSVC)
   target_compile_options(revocoin_core PRIVATE /W4 /permissive-)
 else()

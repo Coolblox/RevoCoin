@@ -233,7 +233,7 @@ function modInverse(value, modulus) {
 // Affine point arithmetic.  A null point is the point at infinity.  This is
 // slower than the native C++ libsecp256k1 path, but it keeps the JavaScript
 // reference implementation dependency-free and byte-compatible.
-function pointAdd(left, right) {
+export function pointAdd(left, right) {
   if (left === null) return right;
   if (right === null) return left;
   if (left[0] === right[0]) {
@@ -247,7 +247,7 @@ function pointAdd(left, right) {
   return [x, mod(slope * (left[0] - x) - left[1])];
 }
 
-function scalarMultiply(scalar, point) {
+export function scalarMultiply(scalar, point) {
   let result = null;
   let addend = point;
   let remaining = mod(scalar, SECP256K1_N);
@@ -259,8 +259,7 @@ function scalarMultiply(scalar, point) {
   return result;
 }
 
-function decompressPublicKey(compressedHex) {
-  const compressed = Buffer.from(compressedHex, 'hex');
+function decompressPublicKey(compressedHex) {  const compressed = Buffer.from(compressedHex, 'hex');
   assert(compressed.length === 33 && (compressed[0] === 2 || compressed[0] === 3),
     'public key is not compressed secp256k1');
   const x = BigInt(`0x${compressed.subarray(1).toString('hex')}`);
@@ -272,8 +271,54 @@ function decompressPublicKey(compressedHex) {
   return [x, y];
 }
 
-function hmacSha256(key, ...parts) {
-  const mac = crypto.createHmac('sha256', key);
+// Curve parameters exposed for hierarchical deterministic derivation.  HD
+// wallets add child public keys to a parent point, so they need the same affine
+// arithmetic that signatures use.
+export const CURVE_ORDER = SECP256K1_N;
+export const CURVE_GENERATOR = SECP256K1_G;
+
+function bigIntTo32(value, label = 'value') {
+  const hex = value.toString(16);
+  assert(hex.length <= 64, `${label} does not fit in 32 bytes`);
+  return Buffer.from(hex.padStart(64, '0'), 'hex');
+}
+
+export function encodePoint(point) {
+  assert(point !== null, 'the point at infinity cannot be encoded');
+  return Buffer.concat([Buffer.from([(point[1] & 1n) === 1n ? 0x03 : 0x02]), bigIntTo32(point[0], 'point x')]);
+}
+
+export function publicKeyFromScalar(secret) {
+  const scalar = BigInt(secret);
+  assert(scalar > 0n && scalar < SECP256K1_N, 'private key is not a secp256k1 scalar');
+  return encodePoint(scalarMultiply(scalar, SECP256K1_G)).toString('hex');
+}
+
+// Converts a raw 32-byte scalar into the same PEM wallet shape that the rest of
+// the tooling uses, without relying on Node to generate the key.
+export function walletFromScalar(secret) {
+  const scalar = BigInt(secret);
+  assert(scalar > 0n && scalar < SECP256K1_N, 'private key is not a secp256k1 scalar');
+  const publicKey = publicKeyFromScalar(scalar);
+  const point = decompressPublicKey(publicKey);
+  const privateKey = crypto.createPrivateKey({
+    key: {
+      kty: 'EC',
+      crv: 'secp256k1',
+      d: bigIntTo32(scalar, 'private key').toString('base64url'),
+      x: bigIntTo32(point[0], 'point x').toString('base64url'),
+      y: bigIntTo32(point[1], 'point y').toString('base64url'),
+    },
+    format: 'jwk',
+  });
+  return {
+    address: encodeAddress(hash160(Buffer.from(publicKey, 'hex'))),
+    publicKey,
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  };
+}
+
+function hmacSha256(key, ...parts) {  const mac = crypto.createHmac('sha256', key);
   for (const part of parts) mac.update(part);
   return mac.digest();
 }

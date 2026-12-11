@@ -16,22 +16,22 @@ does not claim real monetary value.
 | Second implementation | JavaScript Node.js reference with byte-compatible consensus |
 | First transaction demo | `npm run demo` mines, pays, confirms, and verifies |
 | Fair launch | Genesis output is zero and unspendable; no premine or founder allocation |
-| Wallets | Create, receive, balance, send, history, coin selection, change |
+| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted and HD wallets in the JavaScript implementation |
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
-| Block explorer | Built-in HTML explorer and JSON API in the JavaScript node |
-| Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, reorganization |
+| Block explorer | Built-in HTML explorer, JSON API, and read-only public mode |
+| Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, and reorganization in both C++ and JavaScript |
 | Persistence | Binary C++ chain/wallet files; JSON JavaScript chain/wallet files |
-| Compatibility tests | Genesis, addresses, deterministic signatures, sighash, txids |
+| Compatibility tests | Genesis, addresses, deterministic signatures, sighash, txids, block JSON, and live cross-language sync |
 
 ## Bitcoin upgrades mapped to RevoCoin
 
 | Bitcoin upgrade | Why it mattered | RevoCoin plan |
 | --- | --- | --- |
-| Peer-to-peer network (2009) | Removed the central server | JavaScript sync exists; C++ P2P is the next protocol milestone |
-| Wallet encryption (2010) | Protected keys at rest | Add passphrase-encrypted wallet files with a memory-hard KDF |
-| Deterministic/HD wallets (2011–2013) | One backup for many addresses | Add BIP32-style derivation and address rotation |
+| Peer-to-peer network (2009) | Removed the central server | Implemented: C++ and JavaScript nodes sync over HTTP with cumulative-work fork choice |
+| Wallet encryption (2010) | Protected keys at rest | Implemented for JavaScript wallets with scrypt + AES-256-GCM; C++ wallet files remain plaintext |
+| Deterministic/HD wallets (2011–2013) | One backup for many addresses | Implemented as a domain-separated BIP32-style scheme with encrypted seed storage |
 | P2SH and multisig (2012) | Shared control and escrow | Add a minimal script or explicit multisig output type |
 | SegWit (2017) | Fixed malleability and increased capacity | Not applicable until RevoCoin has scripts; revisit with witness commitments |
 | Taproot (2021) | Flexible signatures and privacy | A future research milestone, not a near-term goal |
@@ -54,8 +54,13 @@ does not claim real monetary value.
 - Chain reorganization in the C++ node using cumulative work.
 - Encrypted wallets and passphrase handling.
 - HD wallet derivation and address rotation.
+- Read-only public explorer mode and deployment files.
+
+Remaining for the next patch release:
+
 - Better mempool policy: minimum fee, replacement rules, eviction.
 - Peer discovery via a small bootstrap list and address gossip.
+- Wallet encryption for the C++ wallet file and Qt application.
 
 ### v0.4.0 — Verification and tooling
 

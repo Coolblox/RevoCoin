@@ -2,7 +2,8 @@
 
 Copy-paste text for the repository page. Everything here is written to be
 accurate about what exists today: a real C++/JavaScript chain, a local explorer,
-and JavaScript peer sync. It never claims RVC has value.
+peer sync in both implementations, encrypted and HD wallets, and a read-only
+public explorer mode. It never claims RVC has value.
 
 ## Repository name
 
@@ -85,44 +86,45 @@ Image guidance: 1280×640 PNG, dark background (`#0c0f14`), orange accent
 (`#f7931a`), the wordmark `RevoCoin`, and the line
 `Educational chain · No monetary value`.
 
-## First release: v0.2.0
+## Latest release: v0.3.0
 
 Release title:
 
 ```text
-v0.2.0 — Foundation, explorer, and peer sync
+v0.3.0 — C++ peer sync, encrypted/HD wallets, public explorer mode
 ```
 
 Release notes:
 
 ```markdown
-RevoCoin v0.2.0 is the first public-facing release of an educational
-Bitcoin-whitepaper-style chain.
+RevoCoin v0.3.0 is an educational Bitcoin-whitepaper-style chain with two
+implementations that can sync with each other.
 
 ## Highlights
 
-- Whitepaper in Bitcoin's section structure: `docs/WHITEPAPER.md`
-- Fair launch: zero-value, unspendable genesis output; no premine, founder
-  allocation, or token sale
-- C++20 node with SHA-256d proof-of-work, UTXOs, Merkle roots, retargeting,
-  halving issuance, fees, and coinbase maturity
-- JavaScript reference implementation with byte-compatible consensus
-- Qt desktop wallet
+- C++ peer transport over HTTP/JSON: chain pull, block and transaction gossip,
+  cumulative-work fork choice, and reorganization
+- JavaScript node and C++ node interoperate directly; `test/p2p.test.js` runs
+  both and checks cross-language sync
+- Read-only public explorer mode (`--read-only`, `/health`, Dockerfile,
+  Render blueprint, and deployment guide)
+- Passphrase-encrypted JavaScript wallets using scrypt and AES-256-GCM
+- BIP32-style HD wallets with a RevoCoin-specific seed domain and coin type
+  `0x52`, encrypted seed storage, and address rotation
 - Built-in HTML block explorer with block, transaction, address, and search
   pages plus JSON endpoints
-- JavaScript peer sync: chain pull, transaction and block gossip,
-  cumulative-work fork choice, and reorganization
-- `npm run demo` — mines, pays a second wallet, confirms, and verifies in one
+- Fair launch: zero-value, unspendable genesis output; no premine, founder
+  allocation, or token sale
+- `npm run demo` mines, pays a second wallet, confirms, and verifies in one
   command
 
 ## Limitations
 
 - RVC has no monetary value and this software has not been audited.
-- The C++ node does not yet sync from peers or reorganize; that is
-  JavaScript-only in this release.
-- No scripting language, multisig, SegWit, Taproot, SPV wallet, or automatic
-  peer discovery.
-- The HTTP node is a local development transport with no TLS or authentication.
+- Peers are static; there is no automatic discovery, NAT traversal, TLS, or
+  authentication. The HTTP transport is for local development.
+- The Qt wallet and C++ wallet files do not yet use encrypted storage.
+- No scripting language, multisig, SegWit, Taproot, or SPV wallet.
 
 ## Verify
 
@@ -133,6 +135,9 @@ npm.cmd test
 node src/cli.js demo
 ```
 ```
+
+v0.2.0 was an internal foundation release and does not need to be published
+separately if v0.3.0 is the first public tag.
 
 ## Pinned repository blurb
 
@@ -155,8 +160,10 @@ It has:
 - signed UTXO transactions, SHA-256d proof-of-work, Merkle roots, halving
   issuance, fees, and coinbase maturity
 - a Qt desktop wallet
-- a built-in block explorer
-- JavaScript peer sync with cumulative-work fork choice and reorganization
+- a built-in block explorer with a read-only public mode
+- peer sync in both implementations: chain pull, block and transaction gossip,
+  cumulative-work fork choice, and reorganization
+- encrypted and HD wallets in the JavaScript implementation
 
 There is no premine. The genesis output is zero and unspendable, and every
 spendable coin is mined. The proof-of-work target is intentionally easy so a
@@ -174,7 +181,7 @@ Repo: <link>
 - [ ] Topics added (all 19 above).
 - [ ] Website left blank until the explorer is hosted.
 - [ ] Social preview image uploaded (1280×640).
-- [ ] Releases → Draft a new release → tag `v0.2.0`.
+- [ ] Releases → Draft a new release → tag `v0.3.0`.
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, `revocoin-qt.exe`.
 - [ ] Add SHA-256 checksums for each binary.

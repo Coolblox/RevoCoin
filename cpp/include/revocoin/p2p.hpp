@@ -1,0 +1,65 @@
+#pragma once
+
+#include "revocoin/chain.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace revocoin::p2p {
+
+// Wire encoding shared with the JavaScript node.  Hashes in block and
+// transaction JSON use the raw SHA-256 byte order, exactly like the JavaScript
+// implementation.  Use `hash_to_string` only for human-facing labels.
+[[nodiscard]] std::string encode_block(const Block& block);
+[[nodiscard]] Block decode_block(const std::string& text);
+[[nodiscard]] std::string encode_transaction(const SignedTransaction& transaction);
+[[nodiscard]] SignedTransaction decode_transaction(const std::string& text);
+
+// A small HTTP transport with the same routes as the JavaScript node.  Peer
+// sync pulls `/chain` and imports blocks in order; `accept_block` applies
+// cumulative-work fork choice, so a peer with a more-work branch causes a
+// reorganization without any transport-specific logic.
+class Server {
+public:
+    struct Options {
+        std::string host = "127.0.0.1";
+        // The JavaScript node defaults to 28444.  The C++ node uses a
+        // neighbouring port so both can run on one machine.
+        int port = 28447;
+        std::vector<std::string> peers;
+        bool read_only = false;
+        std::uint32_t sync_interval_ms = 15'000;
+        // Tests drive sync_once() directly instead of racing a background loop.
+        bool auto_sync = true;
+        std::function<void()> on_change = [] {};
+    };
+
+    Server(Blockchain& chain, Options options);
+    ~Server();
+
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+
+    // Binds the HTTP port and starts the listener plus the sync loop.  Pass a
+    // port of 0 to let the operating system choose one (used by tests).
+    bool start(std::string* error = nullptr);
+    void stop();
+    // Blocks until the HTTP listener exits.
+    void wait();
+
+    [[nodiscard]] int port() const;
+    [[nodiscard]] bool running() const;
+    // Pulls every configured peer once.  Returns true when the active tip
+    // changed, including after a reorganization.
+    bool sync_once();
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace revocoin::p2p

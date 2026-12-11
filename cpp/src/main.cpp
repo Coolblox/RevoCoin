@@ -1,5 +1,6 @@
 #include "revocoin/chain.hpp"
 #include "revocoin/crypto.hpp"
+#include "revocoin/p2p.hpp"
 #include "revocoin/wallet.hpp"
 
 #include <algorithm>
@@ -21,6 +22,13 @@ std::string option(const std::vector<std::string>& args, const std::string& name
 
 bool has_option(const std::vector<std::string>& args, const std::string& name) {
     return std::find(args.begin(), args.end(), name) != args.end();
+}
+
+std::vector<std::string> options(const std::vector<std::string>& args, const std::string& name) {
+    std::vector<std::string> values;
+    for (std::size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i] == name) values.push_back(args[i + 1]);
+    return values;
 }
 
 std::string positional(const std::vector<std::string>& args, std::size_t index) {
@@ -165,11 +173,12 @@ void run_compat(const std::vector<std::string>& args) {
 
 void usage() {
     std::cout <<
-        "RevoCoin 1.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
+        "RevoCoin 0.3.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
         "Usage:\n"
         "  revocoin selftest [--data FILE]\n"
         "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
         "  revocoin init [--data FILE]\n"
+        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE]\n"
@@ -204,6 +213,32 @@ int main(int argc, char** argv) {
             chain.save(data_path);
             std::cout << "Initialized RevoCoin chain at " << data_path.string() << "\n";
             std::cout << "Genesis: " << hash_to_string(Blockchain::genesis_hash()) << "\n";
+        } else if (command == "start") {
+            auto chain = load_or_create(data_path);
+            p2p::Server::Options server_options;
+            server_options.host = option(args, "--host", "127.0.0.1");
+            const auto port = std::stoi(option(args, "--port", "28447"));
+            if (port < 0 || port > 65'535) throw std::invalid_argument("--port is out of range");
+            server_options.port = port;
+            server_options.peers = options(args, "--peer");
+            server_options.read_only = has_option(args, "--read-only");
+            server_options.on_change = [&chain, &data_path] { chain.save(data_path); };
+
+            p2p::Server server(chain, std::move(server_options));
+            std::string error;
+            if (!server.start(&error)) throw std::runtime_error(error);
+            const auto display_host = option(args, "--host", "127.0.0.1") == "0.0.0.0"
+                                          ? "127.0.0.1"
+                                          : option(args, "--host", "127.0.0.1");
+            std::cout << "RevoCoin node listening on http://" << display_host << ":" << server.port();
+            if (has_option(args, "--read-only")) std::cout << " (read-only)";
+            std::cout << "\n";
+            if (has_option(args, "--host") && option(args, "--host") == "0.0.0.0" &&
+                !has_option(args, "--read-only"))
+                std::cout << "Warning: bound to all interfaces with mutation endpoints enabled; "
+                             "use --read-only or a firewall.\n";
+            for (const auto& peer : options(args, "--peer")) std::cout << "  peer: " << peer << "\n";
+            server.wait();
         } else if (command == "status") {
             const auto chain = load_or_create(data_path);
             print_status(chain);
