@@ -1,0 +1,94 @@
+# RevoCoin roadmap
+
+Bitcoin did not become useful through one release. It combined a published
+design, a fair genesis, a runnable node, an open network, wallets, an explorer,
+and years of careful maintenance. This roadmap follows the same sequence for
+RevoCoin, with one important difference: RevoCoin is an educational project and
+does not claim real monetary value.
+
+## What is already implemented
+
+| Bitcoin milestone | RevoCoin status |
+| --- | --- |
+| Published design paper | [`docs/WHITEPAPER.md`](WHITEPAPER.md) |
+| Genesis block | Pinned: `00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0` |
+| Reference node | C++20 CLI, C++ test suite, Qt desktop wallet |
+| Second implementation | JavaScript Node.js reference with byte-compatible consensus |
+| First transaction demo | `npm run demo` mines, pays, confirms, and verifies |
+| Fair launch | Genesis output is zero and unspendable; no premine or founder allocation |
+| Wallets | Create, receive, balance, send, history, coin selection, change |
+| Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
+| Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
+| Halving | 210,000-block interval, 21,000,000 RVC cap |
+| Block explorer | Built-in HTML explorer and JSON API in the JavaScript node |
+| Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, reorganization |
+| Persistence | Binary C++ chain/wallet files; JSON JavaScript chain/wallet files |
+| Compatibility tests | Genesis, addresses, deterministic signatures, sighash, txids |
+
+## Bitcoin upgrades mapped to RevoCoin
+
+| Bitcoin upgrade | Why it mattered | RevoCoin plan |
+| --- | --- | --- |
+| Peer-to-peer network (2009) | Removed the central server | JavaScript sync exists; C++ P2P is the next protocol milestone |
+| Wallet encryption (2010) | Protected keys at rest | Add passphrase-encrypted wallet files with a memory-hard KDF |
+| Deterministic/HD wallets (2011–2013) | One backup for many addresses | Add BIP32-style derivation and address rotation |
+| P2SH and multisig (2012) | Shared control and escrow | Add a minimal script or explicit multisig output type |
+| SegWit (2017) | Fixed malleability and increased capacity | Not applicable until RevoCoin has scripts; revisit with witness commitments |
+| Taproot (2021) | Flexible signatures and privacy | A future research milestone, not a near-term goal |
+| Lightning (2018+) | Off-chain fast payments | Out of scope until the base chain has a mature script and peer layer |
+
+## Release sequence
+
+### v0.2.0 — Foundation and public surface
+
+- Whitepaper in Bitcoin's section structure.
+- Fair-launch audit: no premine, zero-value genesis output.
+- Built-in block explorer with block, transaction, address, and search pages.
+- JavaScript peer pull, gossip, cumulative-work fork choice, and reorganization.
+- Launch demo that performs the first payment in a fresh chain.
+- Documentation, license, contribution guide, and CI.
+
+### v0.3.0 — Network and wallet maturity
+
+- C++ peer transport with block and transaction relay.
+- Chain reorganization in the C++ node using cumulative work.
+- Encrypted wallets and passphrase handling.
+- HD wallet derivation and address rotation.
+- Better mempool policy: minimum fee, replacement rules, eviction.
+- Peer discovery via a small bootstrap list and address gossip.
+
+### v0.4.0 — Verification and tooling
+
+- SPV wallet using the existing Merkle proof helpers.
+- Header-first synchronization and checkpoint support.
+- Chain pruning and compact storage.
+- Explorer charts, mempool fee visibility, and CSV/JSON export.
+- Reproducible release builds and signed binaries.
+
+### Future research
+
+- A small, deliberately limited script system.
+- Multisignature and time-locked outputs.
+- Privacy experiments that are clearly labeled as experimental.
+- A public test network with separate genesis and address prefix.
+
+## Launch checklist
+
+Code alone does not create adoption. Bitcoin's growth also required publishing,
+distribution, documentation, and a community. A credible RevoCoin launch should
+include:
+
+1. Publish the repository and whitepaper under an open-source license.
+2. Tag a release and attach reproducible Windows binaries.
+3. Host the explorer at a stable address and link it from the README.
+4. Publish the demo command and a short "first five minutes" guide.
+5. State clearly that RVC has no monetary value and is not an investment.
+6. Recruit independent builders to run nodes, report bugs, and review consensus
+   changes.
+7. Keep consensus changes behind compatibility tests and release notes.
+
+Popularity is not something software can guarantee. It depends on real users,
+maintainers, distribution, and time. RevoCoin can be built in Bitcoin's style,
+but it should not imitate Bitcoin's price speculation or make promises it cannot
+keep. See [`LAUNCH.md`](LAUNCH.md) for a responsible release and announcement
+checklist.

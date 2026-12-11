@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure C++
+        run: cmake -S . -B build -A x64
+
+      - name: Build C++
+        run: cmake --build build --config Release
+
+      - name: C++ self-test and unit suite
+        run: |
+          .\build\Release\revocoin.exe selftest
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: JavaScript tests and parity
+        run: npm.cmd test

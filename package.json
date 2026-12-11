@@ -1,0 +1,15 @@
+{
+  "name": "revocoin",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Educational peer-to-peer electronic cash node inspired by the Bitcoin whitepaper",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.js start",
+    "demo": "node src/cli.js demo",
+    "mine": "node src/cli.js mine",
+    "wallet": "node src/cli.js wallet"
+  },
+  "engines": { "node": ">=22" }
+}

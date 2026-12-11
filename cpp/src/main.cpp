@@ -1,0 +1,287 @@
+#include "revocoin/chain.hpp"
+#include "revocoin/crypto.hpp"
+#include "revocoin/wallet.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace revocoin;
+
+std::string option(const std::vector<std::string>& args, const std::string& name, const std::string& fallback = {}) {
+    for (std::size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i] == name) return args[i + 1];
+    return fallback;
+}
+
+bool has_option(const std::vector<std::string>& args, const std::string& name) {
+    return std::find(args.begin(), args.end(), name) != args.end();
+}
+
+std::string positional(const std::vector<std::string>& args, std::size_t index) {
+    std::size_t seen = 0;
+    for (const auto& arg : args) {
+        if (arg.starts_with("--")) continue;
+        if (seen == index) return arg;
+        ++seen;
+    }
+    return {};
+}
+
+Blockchain load_or_create(const std::filesystem::path& path) {
+    if (std::filesystem::exists(path)) return Blockchain::load(path);
+    return Blockchain();
+}
+
+void print_status(const Blockchain& chain) {
+    std::cout << "RevoCoin status\n";
+    std::cout << "  height:        " << chain.height() << "\n";
+    std::cout << "  best block:    " << hash_to_string(chain.tip().hash()) << "\n";
+    std::cout << "  genesis:       " << hash_to_string(Blockchain::genesis_hash()) << "\n";
+    std::cout << "  next bits:     0x" << std::hex << chain.next_bits() << std::dec << "\n";
+    std::cout << "  mempool:       " << chain.mempool().size() << " transaction(s)\n";
+    std::cout << "  UTXOs:         " << chain.utxos().size() << "\n";
+    std::cout << "  unspent total: " << format_amount(chain.total_unspent()) << " RVC\n";
+}
+
+void run_selftest() {
+    std::cout << "RevoCoin self-test\n";
+
+    const auto digest = hash256(std::span<const std::uint8_t>{});
+    if (hex(digest) != "5df6e0e2761359d30a8275058e299fcc0381534545f55cf43e41983f5d4c9456")
+        throw std::runtime_error("SHA-256 self-test failed");
+    const auto empty_hash160 = hash160(std::span<const std::uint8_t>{});
+    if (hex(empty_hash160) != "b472a266d0bd89c13706a4132ccfb16f7c3b9fcb")
+        throw std::runtime_error("RIPEMD-160 self-test failed");
+    const auto alice = KeyPair::generate();
+    const auto bob_key = KeyPair::generate();
+    const auto message = hash256(std::span<const std::uint8_t>{});
+    const auto signature = alice.sign(message);
+    if (!KeyPair::verify(alice.public_key(), message, signature)) throw std::runtime_error("ECDSA self-test failed");
+    const auto wrong = hash256(std::span<const std::uint8_t>{});
+    (void)wrong;
+    if (KeyPair::verify(bob_key.public_key(), message, signature)) throw std::runtime_error("ECDSA cross-key test failed");
+    if (!is_valid_address(alice.address())) throw std::runtime_error("address self-test failed");
+    const auto decoded = decode_address(alice.address());
+    if (!decoded.has_value() || *decoded != alice.pubkey_hash()) throw std::runtime_error("address checksum self-test failed");
+
+    Blockchain chain;
+    chain.mine(alice.address());
+    if (chain.balance(alice.address()) != INITIAL_SUBSIDY) throw std::runtime_error("mining reward self-test failed");
+    if (chain.spendable_balance(alice.address()) != 0) throw std::runtime_error("coinbase maturity self-test failed");
+    bool rejected_immature = false;
+    try {
+        create_transaction(chain, alice, {{alice.address(), COIN}}, 0);
+    } catch (const std::exception&) {
+        rejected_immature = true;
+    }
+    if (!rejected_immature) throw std::runtime_error("immature coinbase was spendable");
+
+    for (int i = 0; i < 100; ++i) chain.mine(alice.address());
+    if (chain.spendable_balance(alice.address()) == 0) throw std::runtime_error("mature coinbase was not spendable");
+    const auto payment = Payment{bob_key.address(), 10 * COIN};
+    const auto transaction = create_transaction(chain, alice, {payment}, COIN / 1000);
+    if (!chain.submit_transaction(transaction)) throw std::runtime_error("valid spend was rejected");
+    chain.mine(alice.address());
+    if (chain.balance(bob_key.address()) != 10 * COIN) throw std::runtime_error("payment did not arrive");
+    std::string error;
+    if (!chain.validate_chain(&error)) throw std::runtime_error("chain validation failed: " + error);
+
+    const auto temporary = std::filesystem::temp_directory_path() / "revocoin-selftest-chain.dat";
+    chain.save(temporary);
+    const auto loaded = Blockchain::load(temporary);
+    std::filesystem::remove(temporary);
+    if (loaded.tip().hash() != chain.tip().hash() || loaded.height() != chain.height())
+        throw std::runtime_error("persistence self-test failed");
+
+    std::cout << "  hash160 address: " << alice.address() << "\n";
+    std::cout << "  blocks mined:    " << chain.height() << "\n";
+    std::cout << "  alice balance:   " << format_amount(chain.balance(alice.address())) << " RVC\n";
+    std::cout << "  bob balance:     " << format_amount(chain.balance(bob_key.address())) << " RVC\n";
+    std::cout << "  ECDSA:           valid\n";
+    std::cout << "  persistence:     valid\n";
+    std::cout << "self-test passed\n";
+}
+
+// Prints deterministic vectors used by the JavaScript test suite to prove that
+// both implementations agree on keys, addresses, and signatures.  It also
+// verifies a signature supplied by the caller, so the check works in both
+// directions.
+void run_compat(const std::vector<std::string>& args) {
+    std::string secret_hex(64, '0');
+    secret_hex.back() = '1';
+    secret_hex = option(args, "--secret", secret_hex);
+    const auto key = KeyPair::from_secret_hex(secret_hex);
+    if (!key.has_value()) throw std::invalid_argument("--secret is not a valid secp256k1 secret key");
+
+    Hash256 digest{};
+    const auto digest_text = option(args, "--digest");
+    if (!digest_text.empty()) {
+        const auto parsed = from_hex(digest_text);
+        if (parsed.size() != digest.size()) throw std::invalid_argument("--digest must be 32 bytes of hex");
+        std::copy(parsed.begin(), parsed.end(), digest.begin());
+    }
+
+    const auto signature = key->sign(digest);
+    std::cout << "genesis=" << hash_to_string(Blockchain::genesis_hash()) << "\n";
+    std::cout << "address=" << key->address() << "\n";
+    std::cout << "public_key=" << hex(key->public_key()) << "\n";
+    std::cout << "signature=" << hex(signature) << "\n";
+
+    // A fixed transaction exercises serialization, the signature hash and the
+    // transaction id, not only the raw ECDSA primitive.
+    SignedTransaction transaction;
+    transaction.version = 1;
+    transaction.lock_time = 7;
+    TxIn input;
+    input.previous_output.txid.fill(0x11);
+    input.previous_output.index = 3;
+    input.public_key.assign(key->public_key().begin(), key->public_key().end());
+    transaction.inputs.push_back(input);
+    const auto destination = decode_address(key->address());
+    if (!destination.has_value()) throw std::runtime_error("cannot decode the compatibility destination address");
+    transaction.outputs.push_back(TxOut{1'234'567, *destination});
+    transaction.outputs.push_back(TxOut{2'000'000, PubKeyHash{}});
+    std::cout << "sighash=" << hash_to_string(transaction.signature_hash(0)) << "\n";
+    std::cout << "unsigned_txid=" << hash_to_string(transaction.id()) << "\n";
+    transaction.inputs[0].signature = key->sign(transaction.signature_hash(0));
+    std::cout << "tx_signature=" << hex(transaction.inputs[0].signature) << "\n";
+    std::cout << "txid=" << hash_to_string(transaction.id()) << "\n";
+
+    const auto check_signature = option(args, "--check-signature");
+    if (!check_signature.empty()) {
+        const auto check_public_key = option(args, "--check-public-key");
+        if (check_public_key.empty()) throw std::invalid_argument("--check-public-key is required with --check-signature");
+        std::cout << "verified="
+                  << (KeyPair::verify(from_hex(check_public_key), digest, from_hex(check_signature)) ? "yes" : "no")
+                  << "\n";
+    }
+}
+
+void usage() {
+    std::cout <<
+        "RevoCoin 1.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
+        "Usage:\n"
+        "  revocoin selftest [--data FILE]\n"
+        "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
+        "  revocoin init [--data FILE]\n"
+        "  revocoin status [--data FILE]\n"
+        "  revocoin validate [--data FILE]\n"
+        "  revocoin wallet create [--wallet FILE]\n"
+        "  revocoin wallet info [--wallet FILE] [--data FILE]\n"
+        "  revocoin mine --address ADDR [--blocks N] [--data FILE]\n"
+        "  revocoin send --wallet FILE --to ADDR --amount RVC [--fee RVC] [--data FILE]\n"
+        "  revocoin balance ADDR [--data FILE]\n\n"
+        "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        std::vector<std::string> args(argv + 1, argv + argc);
+        if (args.empty()) {
+            run_selftest();
+            return 0;
+        }
+        const auto command = args.front();
+        const auto data_path = std::filesystem::path(option(args, "--data", "data/revocoin-chain.dat"));
+        const auto wallet_path = std::filesystem::path(option(args, "--wallet", "data/wallet.dat"));
+
+        if (command == "help" || command == "--help" || command == "-h") {
+            usage();
+        } else if (command == "selftest") {
+            run_selftest();
+        } else if (command == "compat") {
+            run_compat(args);
+        } else if (command == "init") {
+            Blockchain chain;
+            chain.save(data_path);
+            std::cout << "Initialized RevoCoin chain at " << data_path.string() << "\n";
+            std::cout << "Genesis: " << hash_to_string(Blockchain::genesis_hash()) << "\n";
+        } else if (command == "status") {
+            const auto chain = load_or_create(data_path);
+            print_status(chain);
+        } else if (command == "validate") {
+            if (!std::filesystem::exists(data_path)) throw std::runtime_error("chain file does not exist");
+            const auto chain = Blockchain::load(data_path);
+            std::string error;
+            if (!chain.validate_chain(&error)) throw std::runtime_error("chain is invalid: " + error);
+            std::cout << "Chain is valid: " << hash_to_string(chain.tip().hash()) << " at height " << chain.height() << "\n";
+        } else if (command == "wallet") {
+            const auto subcommand = positional(args, 1);
+            if (subcommand == "create") {
+                const auto wallet = Wallet::create();
+                wallet.save(wallet_path);
+                std::cout << "Created wallet: " << wallet_path.string() << "\n";
+                std::cout << "Address: " << wallet.address() << "\n";
+            } else if (subcommand == "info") {
+                const auto wallet = Wallet::load(wallet_path);
+                std::cout << "Address: " << wallet.address() << "\n";
+                if (std::filesystem::exists(data_path)) {
+                    const auto chain = Blockchain::load(data_path);
+                    std::cout << "Balance: " << format_amount(chain.balance(wallet.address())) << " RVC\n";
+                    std::cout << "Spendable: " << format_amount(chain.spendable_balance(wallet.address())) << " RVC\n";
+                } else {
+                    std::cout << "Balance: 0.00000000 RVC (no chain file yet)\n";
+                }
+            } else {
+                usage();
+                return 1;
+            }
+        } else if (command == "mine") {
+            const auto address = option(args, "--address");
+            if (address.empty()) throw std::invalid_argument("--address is required");
+            if (!is_valid_address(address)) throw std::invalid_argument("--address is not a valid RevoCoin address");
+            const auto count_text = option(args, "--blocks", "1");
+            const auto count = std::stoul(count_text);
+            if (count == 0 || count > 1'000'000) throw std::invalid_argument("--blocks is out of range");
+            auto chain = load_or_create(data_path);
+            for (unsigned long i = 0; i < count; ++i) {
+                const auto block = chain.mine(address);
+                std::cout << "Mined " << block.height << ": " << hash_to_string(block.hash()) << "\n";
+            }
+            chain.save(data_path);
+            std::cout << "Saved chain to " << data_path.string() << " at height " << chain.height() << "\n";
+        } else if (command == "send") {
+            if (!std::filesystem::exists(data_path)) throw std::runtime_error("chain file does not exist; mine first");
+            const auto wallet = Wallet::load(wallet_path);
+            const auto to = option(args, "--to");
+            if (!is_valid_address(to)) throw std::invalid_argument("--to is not a valid RevoCoin address");
+            const auto amount = parse_amount(option(args, "--amount"));
+            const auto fee = option(args, "--fee", "0").empty() ? 0 : parse_amount(option(args, "--fee", "0"));
+            auto chain = Blockchain::load(data_path);
+            const auto transaction = create_transaction(chain, wallet.key(), {{to, amount}}, fee);
+            const auto txid = transaction.id();
+            std::string error;
+            if (!chain.submit_transaction(transaction, &error)) throw std::runtime_error("transaction rejected: " + error);
+            chain.save(data_path);
+            std::cout << "Transaction accepted into the mempool\n";
+            std::cout << "  txid:   " << hash_to_string(txid) << "\n";
+            std::cout << "  to:     " << to << "\n";
+            std::cout << "  amount: " << format_amount(amount) << " RVC\n";
+            std::cout << "  fee:    " << format_amount(fee) << " RVC\n";
+            std::cout << "Mine a block to confirm it.\n";
+        } else if (command == "balance") {
+            auto address = positional(args, 1);
+            if (address.empty()) address = option(args, "--address");
+            if (!is_valid_address(address)) throw std::invalid_argument("a valid address is required");
+            const auto chain = load_or_create(data_path);
+            std::cout << "Balance:   " << format_amount(chain.balance(address)) << " RVC\n";
+            std::cout << "Spendable: " << format_amount(chain.spendable_balance(address)) << " RVC\n";
+        } else {
+            std::cerr << "Unknown command: " << command << "\n";
+            usage();
+            return 1;
+        }
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "revocoin: " << error.what() << "\n";
+        return 1;
+    }
+}
