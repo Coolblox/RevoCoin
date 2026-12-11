@@ -3,4 +3,5 @@ data/
 .env
 build/
 build-qt/
+dist/
 aqtinstall.log

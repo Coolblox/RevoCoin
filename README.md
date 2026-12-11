@@ -300,6 +300,40 @@ runs a real JavaScript node and a real C++ node together and checks cross-langua
 chain import and block gossip. If the C++ binary is not present, the C++ tests are
 skipped and the rest of the suite still runs.
 
+## One-command GitHub release
+
+`scripts/publish-github.mjs` builds the C++ release binaries (including the Qt
+wallet when it has already been built), writes SHA-256 checksums, updates the
+repository description and topics, creates or updates the release for the
+version in `package.json`, uploads the assets, and optionally triggers a Render
+deploy. It uses only Node built-ins, so no `gh` CLI or npm packages are needed.
+
+Create a GitHub token (classic token with `repo`, or fine-grained token with
+Contents read/write and Administration read/write), then:
+
+```powershell
+copy .env.example .env
+# edit .env and set GITHUB_TOKEN
+npm.cmd run publish:github:dry
+npm.cmd run publish:github
+```
+
+The dry run prints every action without calling GitHub. The real run reads the
+release notes from `docs/releases/v<version>.md`, so bump the file and version
+before publishing a new release.
+
+Optional `.env` values:
+
+- `REVOCOIN_HOMEPAGE` — public explorer URL to show on the repository page.
+- `RENDER_DEPLOY_HOOK_URL` — Render deploy hook to trigger after publishing.
+
+Useful flags: `--skip-build`, `--skip-metadata`, `--skip-release`, `--no-qt`,
+`--allow-dirty`, `--repo owner/name`, `--tag vX.Y.Z`, `--notes path`,
+`--title text`, `--homepage URL`, and `--version X.Y.Z`. With npm, put flags
+after `--`, for example `npm.cmd run publish:github -- --skip-build`.
+
+Do not commit `.env`; it is gitignored.
+
 ## Data formats
 
 The two implementations do not share storage files:

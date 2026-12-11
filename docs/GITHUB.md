@@ -134,10 +134,35 @@ implementations that can sync with each other.
 npm.cmd test
 node src/cli.js demo
 ```
-```
 
 v0.2.0 was an internal foundation release and does not need to be published
 separately if v0.3.0 is the first public tag.
+
+## One-command publish
+
+`scripts/publish-github.mjs` performs the mechanical parts of this kit:
+
+```powershell
+copy .env.example .env
+# edit .env and set GITHUB_TOKEN
+npm.cmd run publish:github:dry
+npm.cmd run publish:github
+```
+
+It builds the Release binaries (the Qt wallet is included when it has already
+been built), writes `dist/SHA256SUMS.txt`, sets the description and all 19
+topics, creates or updates the release from `docs/releases/v0.3.0.md`, uploads
+the binaries and checksums, and triggers `RENDER_DEPLOY_HOOK_URL` if it is set.
+A classic token needs `repo`; a fine-grained token needs Contents read/write and
+Administration read/write. No `gh` CLI or third-party npm packages are used.
+The publisher refuses to run on a dirty working tree; commit and push first, or
+pass `--allow-dirty`.
+
+Pass `--skip-build`, `--skip-metadata`, `--skip-release`, `--no-qt`,
+`--allow-dirty`, `--repo owner/name`, `--tag vX.Y.Z`, `--notes path`,
+`--title text`, `--homepage URL`, or `--version X.Y.Z` to change individual
+steps. With npm, put flags after `--`, for example
+`npm.cmd run publish:github -- --skip-build`.
 
 ## Pinned repository blurb
 
@@ -177,16 +202,18 @@ Repo: <link>
 
 ## Repository settings checklist
 
-- [ ] Description pasted from the short description above.
-- [ ] Topics added (all 19 above).
-- [ ] Website left blank until the explorer is hosted.
-- [ ] Social preview image uploaded (1280×640).
-- [ ] Releases → Draft a new release → tag `v0.3.0`.
+Items marked automated are handled by `npm run publish:github`.
+
+- [ ] Description pasted from the short description above. (automated)
+- [ ] Topics added (all 19 above). (automated)
+- [ ] Website left blank until the explorer is hosted. (or set
+      `REVOCOIN_HOMEPAGE` before publishing)
+- [ ] Social preview image uploaded (1280×640). (manual)
+- [ ] Releases → Draft a new release → tag `v0.3.0`. (automated)
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
-      `revocoin_tests.exe`, `revocoin-qt.exe`.
-- [ ] Add SHA-256 checksums for each binary.
-- [ ] Confirm the release notes repeat the no-value disclaimer.
-- [ ] Pin the repository blurb or a "Start here" issue.
-- [ ] Enable Issues and Discussions if you want feedback channels.
-- [ ] Do not enable Sponsors or present RVC as an investment.
-```
+      `revocoin_tests.exe`, `revocoin-qt.exe`. (automated)
+- [ ] Add SHA-256 checksums for each binary. (automated)
+- [ ] Confirm the release notes repeat the no-value disclaimer. (automated)
+- [ ] Pin the repository blurb or a "Start here" issue. (manual)
+- [ ] Enable Issues and Discussions if you want feedback channels. (manual)
+- [ ] Do not enable Sponsors or present RVC as an investment. (manual)

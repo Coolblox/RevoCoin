@@ -9,7 +9,9 @@
     "start": "node src/cli.js start",
     "demo": "node src/cli.js demo",
     "mine": "node src/cli.js mine",
-    "wallet": "node src/cli.js wallet"
+    "wallet": "node src/cli.js wallet",
+    "publish:github": "node scripts/publish-github.mjs",
+    "publish:github:dry": "node scripts/publish-github.mjs --dry-run"
   },
   "engines": { "node": ">=22" }
 }
