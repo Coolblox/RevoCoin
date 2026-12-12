@@ -580,6 +580,78 @@ void http_peer_transport() {
     server_b.stop();
 }
 
+void public_relay_mode() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+
+    Blockchain chain;
+    p2p::Server::Options options;
+    options.port = 0;
+    options.auto_sync = false;
+    options.public_relay = true;
+    options.request_rate_limit = 0;
+    options.block_rate_limit = 0;
+    p2p::Server server(chain, options);
+    std::string error;
+    require(server.start(&error), "public relay failed to start: " + error);
+
+    httplib::Client client("http://127.0.0.1:" + std::to_string(server.port()));
+    const auto status = client.Get("/status");
+    require(status && status->status == 200, "public relay did not serve /status");
+    require(status->body.find("\"public\":true") != std::string::npos, "/status did not report public mode");
+    require(status->body.find("\"mode\":\"public\"") != std::string::npos, "/status has the wrong mode");
+
+    const auto mined = client.Post("/mine", "{\"address\":\"" + bob.address() + "\"}", "application/json");
+    require(mined && mined->status == 403, "public relay accepted POST /mine");
+    const auto transaction = client.Post("/transactions", "{}", "application/json");
+    require(transaction && transaction->status == 403, "public relay accepted POST /transactions");
+    require(chain.height() == 0, "public relay mutated its chain through a rejected route");
+
+    Blockchain source;
+    const auto block = source.mine(alice.address());
+    const auto submitted = client.Post("/blocks", p2p::encode_block(block), "application/json");
+    require(submitted && submitted->status == 201, "public relay rejected a valid block");
+    require(chain.height() == 1, "public relay did not connect the submitted block");
+    require(chain.balance(alice.address()) == INITIAL_SUBSIDY, "public relay lost the miner reward");
+
+    const auto duplicate = client.Post("/blocks", p2p::encode_block(block), "application/json");
+    require(duplicate && duplicate->status == 200, "public relay did not treat a duplicate block as known");
+    require(duplicate->body.find("\"known\":true") != std::string::npos, "duplicate response is missing known=true");
+    server.stop();
+
+    Blockchain conflicting_chain;
+    p2p::Server::Options conflicting_options;
+    conflicting_options.port = 0;
+    conflicting_options.auto_sync = false;
+    conflicting_options.read_only = true;
+    conflicting_options.public_relay = true;
+    p2p::Server conflicting(conflicting_chain, conflicting_options);
+    require(!conflicting.start(&error), "server accepted read-only and public relay together");
+
+    Blockchain limited_chain;
+    p2p::Server::Options limited_options;
+    limited_options.port = 0;
+    limited_options.auto_sync = false;
+    limited_options.public_relay = true;
+    limited_options.trust_proxy = true;
+    limited_options.request_rate_limit = 0;
+    limited_options.block_rate_limit = 1;
+    p2p::Server limited(limited_chain, limited_options);
+    require(limited.start(&error), "rate-limited relay failed to start: " + error);
+    httplib::Client limited_client("http://127.0.0.1:" + std::to_string(limited.port()));
+    const auto first = limited_client.Post("/blocks", "{}", "application/json");
+    require(first && first->status == 400, "invalid block was not rejected before the rate limit");
+    const auto second = limited_client.Post("/blocks", "{}", "application/json");
+    require(second && second->status == 429, "public relay did not rate limit block submissions");
+    require(second->has_header("Retry-After"), "rate-limited response has no Retry-After header");
+
+    httplib::Headers headers{{"X-Forwarded-For", "203.0.113.9"}};
+    const auto different_client = limited_client.Post("/blocks", headers, "{}", "application/json");
+    require(different_client && different_client->status == 400,
+            "trusted proxy clients did not receive separate rate-limit buckets");
+    limited.stop();
+}
+
 } // namespace
 
 int main() {
@@ -609,6 +681,7 @@ int main() {
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);
+    run("public relay mode", public_relay_mode);
     if (failures != 0) {
         std::cout << failures << " test(s) failed\n";
         return 1;

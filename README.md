@@ -13,6 +13,7 @@ small peer network.
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
 - [Deploy the explorer](docs/DEPLOY.md)
+- [Mine RVC and run a public relay](docs/MINING.md)
 - [Security policy](SECURITY.md)
 - [GitHub listing kit](docs/GITHUB.md)
 - [Changelog](CHANGELOG.md)
@@ -62,6 +63,25 @@ node src/cli.js demo
 This runs entirely in memory: it mines 101 blocks, pays a second wallet
 10 RVC, confirms the payment, checks the chain, and prints the addresses, txid,
 block hash, and balances. It touches no persisted wallet or chain file.
+
+### Mine through a public relay
+
+A public block relay serves the chain and accepts finished blocks without holding
+a wallet or exposing mining and transaction endpoints:
+
+```powershell
+# On the relay host (ideally behind an outbound tunnel).
+node src/cli.js start --public --trust-proxy --port 28446 --data data/public-relay.json
+```
+
+```powershell
+# On a miner's machine. The chain is fetched and validated locally; proof-of-work
+# runs locally; only the finished block is submitted.
+node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --blocks 1
+```
+
+See [docs/MINING.md](docs/MINING.md) for continuous mining, local transaction
+workflow, rate limits, and Cloudflare Tunnel setup.
 
 ### Build the C++ node
 
@@ -126,7 +146,8 @@ JSON endpoints:
 - `GET /balance/:address`, `GET /utxos/:address`
 - `GET /api/block/:id`, `GET /api/tx/:id`, `GET /api/address/:address`
 - `GET /api/peers`
-- `POST /transactions`, `POST /blocks`, `POST /mine`
+- `POST /transactions`, `POST /blocks`, `POST /mine` (writable only; a public
+  relay accepts only `POST /blocks`)
 
 For a public explorer, run with `--read-only` (or `REVOCOIN_READ_ONLY=1`),
 which disables every POST endpoint:
@@ -135,8 +156,19 @@ which disables every POST endpoint:
 node src/cli.js start --host 0.0.0.0 --port 8080 --read-only --data data/public.json
 ```
 
-See [docs/DEPLOY.md](docs/DEPLOY.md) for Docker, Render, TLS, and tunnel
-instructions. Never expose the writable node directly to the public internet.
+To let other people mine against your node, use public relay mode instead. It
+keeps `POST /mine` and `POST /transactions` disabled but accepts validated
+finished blocks at `POST /blocks`:
+
+```powershell
+node src/cli.js start --public --host 127.0.0.1 --port 28446 --data data/public-relay.json
+```
+
+Public mode applies per-client-IP rate limits, sends security headers, and only
+trusts proxy headers when `--trust-proxy` is enabled. Bind it to loopback and
+publish it through an outbound Cloudflare Tunnel or a VPS reverse proxy; never
+expose the writable node. See [docs/DEPLOY.md](docs/DEPLOY.md) and
+[docs/MINING.md](docs/MINING.md).
 
 The explorer derives address activity by scanning the chain and mempool; there
 is no separate address index yet.
@@ -173,8 +205,11 @@ import, and verifies that a block mined on the C++ node is accepted by the
 JavaScript node.
 
 Peers are static; there is no automatic discovery, NAT traversal, TLS,
-authentication, or public-network hardening. The Qt desktop wallet still extends
-its own local chain and does not join the peer network.
+authentication, or public-network hardening. A public block relay is a
+convenience seed and block-submission endpoint, not a trusted service: miners
+fetch and validate the chain locally, then submit only their finished block. The
+Qt desktop wallet still extends its own local chain and does not join the peer
+network.
 
 ## Consensus parameters
 
@@ -231,6 +266,12 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 # Serve the node, optionally pulling from one or more peers.
 .\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
 
+# Public block relay: read routes plus validated POST /blocks, no /mine or /transactions.
+.\build\Release\revocoin.exe start --public --host 127.0.0.1 --port 28447 --data data/public-relay.dat
+
+# Mine locally, then submit the finished block to a relay over HTTP.
+.\build\Release\revocoin.exe mine --node http://127.0.0.1:28447 --address ADDR --blocks 1
+
 # Mine 101 blocks so the first coinbase rewards mature.
 .\build\Release\revocoin.exe mine --address ADDR --blocks 101 --data data/revocoin-chain.dat
 
@@ -256,8 +297,10 @@ Other commands:
 - `selftest` runs crypto, mining, maturity, spending, and persistence checks.
 - `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address`,
   `/utxos/:address`, and `/api/peers`, plus `POST /transactions`, `/blocks`, and
-  `/mine`. It binds to `127.0.0.1` by default; use `--read-only` to disable
-  mutations before putting a read-only explorer behind a proxy.
+  `/mine`. It binds to `127.0.0.1` by default; use `--read-only` to disable every
+  mutation, or `--public` to accept only finished blocks from remote miners.
+  `--trust-proxy` enables `CF-Connecting-IP`/`X-Forwarded-For` rate-limit keys;
+  `--rate-limit` and `--block-rate-limit` tune the public limits.
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
@@ -282,16 +325,25 @@ node src/cli.js wallet create --wallet data/bob.json
 node src/cli.js demo
 
 node src/cli.js mine --address ADDR --blocks 101 --data data/revocoin-node.json
+node src/cli.js mine --node https://your-relay.example.com --address ADDR --blocks 1
+node src/cli.js mine --node https://your-relay.example.com --address ADDR --blocks 0 --interval 30
 node src/cli.js balance ADDR --data data/revocoin-node.json
 node src/cli.js send --wallet data/alice.json --to ADDR --amount 12.5 --fee 0.001 --data data/revocoin-node.json
-node src/cli.js mine --address ADDR --data data/revocoin-node.json
+node src/cli.js mine --node https://your-relay.example.com --address ADDR --data data/revocoin-node.json
 node src/cli.js status --data data/revocoin-node.json
 node src/cli.js validate --data data/revocoin-node.json
 node src/cli.js start --port 28444
+node src/cli.js start --public --port 28446 --data data/public-relay.json
 ```
 
 `--peer URL` may be repeated when starting a node. `--passphrase` (or
 `REVOCOIN_PASSPHRASE`) encrypts a wallet with scrypt and AES-256-GCM.
+
+`mine --node URL` fetches and validates the relay's chain, mines locally, and
+submits only the finished block. `--blocks 0` mines until interrupted, and
+`--interval S` pauses between blocks. If `--data FILE` is supplied, the miner also
+carries that local chain file's pending transactions onto the relay's tip and
+saves the resulting chain after acceptance.
 
 HD wallets use a domain-separated BIP32-style scheme with coin type `82`:
 
@@ -326,12 +378,14 @@ npm.cmd test
   txid.
 
 The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-work
-fork choice, chain reorganization, and encrypted/HD wallets. Both suites contain
-the same fixed HD derivation vector, so a change that breaks cross-language key
-derivation fails in C++ and JavaScript. `test/p2p.test.js` runs a real JavaScript
-node and a real C++ node together and checks cross-language chain import and
-block gossip. If the C++ binary is not present, the C++ tests are skipped and the
-rest of the suite still runs.
+fork choice, chain reorganization, encrypted/HD wallets, public-relay policy,
+per-IP rate limiting, proxy-header handling, and remote mining. Both suites
+contain the same fixed HD derivation vector, so a change that breaks
+cross-language key derivation fails in C++ and JavaScript. `test/p2p.test.js` and
+`test/public.test.js` run real JavaScript and C++ nodes together and check
+cross-language chain import, block gossip, public-mode enforcement, and remote
+mining. If the C++ binary is not present, the C++ tests are skipped and the rest
+of the suite still runs.
 
 ## One-command GitHub release
 
@@ -413,11 +467,12 @@ supports it, but this is not a hardware wallet or secure key store.
 - `cpp/tests/core_tests.cpp` — C++ test suite.
 - `src/core.js` — JavaScript consensus and cryptography.
 - `src/node.js` — JavaScript chain, UTXO set, mempool, reorgs, explorer lookups.
-- `src/server.js` — local HTTP transport, explorer, peer sync.
+- `src/server.js` — local HTTP transport, explorer, public relay, peer sync.
+- `src/miner.js` — standalone remote miner: fetch, validate, mine, submit.
 - `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
 - `src/hd.js` — BIP32-style HD derivation and HD payments.
 - `src/cli.js` — JavaScript CLI and launch demo.
-- `docs/` — whitepaper, roadmap, and launch kit.
+- `docs/` — whitepaper, roadmap, launch kit, deployment, and mining guides.
 - `test/` — Node test runner tests, including cross-implementation parity.
 - `.github/workflows/ci.yml` — Windows C++ and JavaScript CI.
 
@@ -431,7 +486,9 @@ This is a learning project, not a currency:
 - No automatic peer discovery, block relay incentives, eclipse/DoS defenses, or
   public-network hardening. Peers are supplied explicitly with `--peer`.
 - Both HTTP nodes are local development transports with no authentication or TLS.
-  Run the explorer with `--read-only` behind a reverse proxy.
+  Publish a read-only explorer or a block-only public relay behind a reverse
+  proxy. Public mode rate limits are per process and are not a complete DoS
+  defense.
 - Proof-of-work is intentionally easy; the chain has no market scarcity.
 - Only compressed single-key P2PKH-style ownership is implemented. There is no
   script language, multisig, SegWit, or Taproot.

@@ -20,8 +20,9 @@ does not claim real monetary value.
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
-| Block explorer | Built-in HTML explorer, JSON API, and read-only public mode |
+| Block explorer | Built-in HTML explorer, JSON API, read-only mode, and public block relay mode |
 | Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, and reorganization in both C++ and JavaScript |
+| Remote mining | Standalone JavaScript miner and C++ `mine --node`: fetch, validate, mine locally, submit a finished block |
 | Persistence | Binary C++ chain/wallet files; JSON JavaScript chain/wallet files |
 | Compatibility tests | Genesis, addresses, deterministic signatures, sighash, txids, block JSON, and live cross-language sync |
 
@@ -67,6 +68,23 @@ does not claim real monetary value.
 - Qt HD wallet creation, a one-click new receive address, aggregated balances,
   and HD payments.
 - Fixed cross-language derivation vectors and a multi-address spend test.
+
+### v0.5.0 — Public block relay and remote mining
+
+- Public relay mode (`--public`, `REVOCOIN_PUBLIC=1`) in JavaScript and C++:
+  GET routes and `POST /blocks` only; `POST /mine` and `POST /transactions`
+  return 403.
+- Per-client-IP token buckets for requests and block submissions, proxy-aware
+  keys behind `--trust-proxy`, security headers, body limits, and timeouts.
+- Idempotent duplicate block submission so a timed-out miner can retry safely.
+- Standalone JavaScript miner (`mine --node URL`) that fetches and validates the
+  chain, mines locally, retries stale tips and rate limits, and submits only the
+  finished block.
+- C++ remote mining over `http://` with the same retry behavior.
+- Optional `--data FILE` on both miners to carry a local wallet's pending
+  transactions onto the relay tip and save the updated chain.
+- Deployment and mining guides covering read-only vs public relay, Cloudflare
+  Tunnel, VPS reverse proxies, Docker, and operational limits.
 
 Next up:
 

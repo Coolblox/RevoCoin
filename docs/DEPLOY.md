@@ -1,10 +1,20 @@
-# Deploying the RevoCoin explorer
+# Deploying the RevoCoin explorer and public relay
 
-The explorer is served by the JavaScript node (`src/server.js`). By default it
-binds to `127.0.0.1` and allows mining and transaction submission. A public
-deployment should run in **read-only** mode behind TLS.
+The explorer is served by the JavaScript node (`src/server.js`) or the C++ node
+(`cpp/src/p2p.cpp`). By default both bind to `127.0.0.1` and allow local mining
+and transaction submission. Public deployments should use one of two policies:
 
-## Read-only mode
+| Policy | Use it for | Mutation endpoints |
+| --- | --- | --- |
+| Read-only | A pure explorer or demo | All `POST` routes return `403` |
+| Public block relay | Letting other people mine | Only `POST /blocks` is accepted |
+| Writable | Local wallet and mining | All routes are open; never expose it |
+
+Read-only mode is the safest choice when nobody needs to submit blocks. Public
+relay mode is the safe way to run a real seed node: it holds no wallet, does not
+mine for other people, and rejects `POST /mine` and `POST /transactions`.
+
+## Read-only explorer
 
 ```powershell
 node src/cli.js start --host 0.0.0.0 --port 8080 --read-only --data data/public.json
@@ -14,7 +24,7 @@ node src/cli.js start --host 0.0.0.0 --port 8080 --read-only --data data/public.
 `POST /blocks`. All HTML pages and JSON reads continue to work. `/health`
 returns a small readiness document for load balancers.
 
-Equivalent environment variables (used by the Docker image):
+Equivalent environment variables (used by the default Docker image):
 
 ```text
 HOST=0.0.0.0
@@ -22,6 +32,50 @@ PORT=8080
 REVOCOIN_READ_ONLY=1
 REVOCOIN_DATA=/data/revocoin-node.json
 ```
+
+C++ equivalent:
+
+```powershell
+.\build\Release\revocoin.exe start --host 0.0.0.0 --port 28447 --read-only --data data/public.dat
+```
+
+## Public block relay
+
+Run the relay on loopback and publish it through an outbound tunnel or a VPS
+reverse proxy. Do not forward a router port to your home machine.
+
+```powershell
+node src/cli.js start --public --host 127.0.0.1 --port 28446 --data data/public-relay.json
+```
+
+`--public` allows `GET` routes and `POST /blocks`, rejects `POST /mine` and
+`POST /transactions`, and applies per-client-IP token buckets. The defaults are
+240 requests/minute and 30 block submissions/minute:
+
+```text
+REVOCOIN_PUBLIC=1
+REVOCOIN_RATE_LIMIT=240
+REVOCOIN_BLOCK_RATE_LIMIT=30
+```
+
+Set either limit to `0` to disable it. When a trusted proxy is the only path to
+the origin, add `--trust-proxy` (or `REVOCOIN_TRUST_PROXY=1`) so limits use
+`CF-Connecting-IP` or the first `X-Forwarded-For` entry. Never enable it on an
+origin that clients can reach directly; they could spoof the header.
+
+C++ equivalent:
+
+```powershell
+.\build\Release\revocoin.exe start --public --host 127.0.0.1 --port 28447 --trust-proxy --data data/public-relay.dat
+```
+
+A public relay starts at genesis when its data file is missing. To seed it from a
+chain you already mined, stop the writable node or copy its data file, then point
+the relay at the copy. A relay can also follow another node with `--peer URL`, so
+a small VPS can mirror a home chain without exposing the home machine.
+
+See [`MINING.md`](MINING.md) for the miner commands, transaction workflow, and
+rate-limit behavior.
 
 ## What data will the explorer show?
 
@@ -37,7 +91,7 @@ generated in memory and thrown away, so the mined coins are unspendable. This is
 a labeled demo chain, not a premine or a token distribution.
 
 To show a real chain you already mined, stop the writable node or copy its data
-file, then point the read-only node at the copy:
+file, then point the public process at the copy:
 
 ```powershell
 Copy-Item data/revocoin-node.json data/public.json
@@ -56,9 +110,25 @@ Then open `http://127.0.0.1:8080/`.
 The image defaults to read-only mode, binds `0.0.0.0`, and stores chain data in
 the `/data` volume. A volume without a chain file starts at genesis.
 
+To run a public relay instead, override the image's read-only default:
+
+```powershell
+docker run --rm -p 8080:8080 `
+  -e REVOCOIN_READ_ONLY=0 `
+  -e REVOCOIN_PUBLIC=1 `
+  -e REVOCOIN_TRUST_PROXY=1 `
+  -e REVOCOIN_DATA=/data/revocoin-node.json `
+  -v revocoin-data:/data `
+  revocoin-explorer
+```
+
+The container has no wallet. `POST /mine` and `POST /transactions` stay disabled.
+Put TLS and any additional rate limiting in front of it; do not publish the
+container port directly to the internet on a home connection.
+
 ## Render
 
-The repository includes `render.yaml`:
+The repository includes `render.yaml` for a read-only explorer:
 
 1. Push the repository to GitHub.
 2. In Render, choose **New → Blueprint** and select the repository.
@@ -67,7 +137,7 @@ The repository includes `render.yaml`:
 
 Render's free plan has no persistent disk, so the chain resets on deploy or
 restart. That is acceptable for a demo explorer but not for a persistent public
-node. Add a paid disk and set `REVOCOIN_DATA` to a path on that disk when you
+relay. Add a paid disk and set `REVOCOIN_DATA` to a path on that disk when you
 need persistence.
 
 ## Any Docker host or VPS
@@ -81,36 +151,50 @@ explorer.example.com {
 }
 ```
 
-Caddy obtains and renews the certificate automatically. Do not expose the Node
-process directly to the internet without TLS and rate limiting.
+Caddy obtains and renews the certificate automatically. Run the node on loopback
+(or bind the container only to loopback), open only ports 80/443 on the VPS, and
+set `REVOCOIN_TRUST_PROXY=1` when Caddy is the only path to the node.
+
+Do not expose the Node or C++ process directly to the internet without TLS and
+rate limiting. Public mode helps with mutation safety, but it is not a complete
+denial-of-service defense.
 
 ## Cloudflare Tunnel from your own machine
 
-If the chain lives on your PC and you want a temporary public URL without
-opening a port:
+A tunnel is outbound-only: it hides your home IP and needs no router port
+forwarding. This is the recommended home setup.
 
 ```powershell
-# Read-only copy, separate from the writable node.
+# Read-only explorer on loopback.
 Copy-Item data/revocoin-node.json data/public.json
 node src/cli.js start --port 28446 --read-only --data data/public.json
 
-# In another terminal, with cloudflared installed:
+# Or a public block relay on loopback.
+node src/cli.js start --public --trust-proxy --port 28447 --data data/public-relay.json
+
+# In another terminal, with cloudflared installed.  Point the tunnel at the
+# process you started: 28446 for read-only, 28447 for a public relay.
 cloudflared tunnel --url http://127.0.0.1:28446
 ```
 
 Cloudflare prints a `https://<random>.trycloudflare.com` URL. The URL changes
 each run and the PC must stay awake. Use a named tunnel and your own domain for
-a stable address.
+a stable address. Keep the node bound to `127.0.0.1`, not `0.0.0.0`, when the
+tunnel is the only public path.
 
 Do **not** tunnel the writable node: its `POST /mine`, `/transactions`, and
 `/blocks` endpoints are unauthenticated.
 
 ## Security checklist
 
-- [ ] `REVOCOIN_READ_ONLY=1` is set.
-- [ ] TLS terminates at a reverse proxy.
-- [ ] The writable node is not publicly reachable.
+- [ ] The node is bound to `127.0.0.1` behind the tunnel/proxy, or firewalled.
+- [ ] TLS terminates at a reverse proxy or tunnel.
+- [ ] `REVOCOIN_READ_ONLY=1` or `REVOCOIN_PUBLIC=1` is set.
+- [ ] If public, `POST /mine` and `POST /transactions` return `403`.
+- [ ] `REVOCOIN_TRUST_PROXY=1` is set only when the origin is unreachable directly.
+- [ ] Rate limits are enabled and the proxy has its own abuse controls.
 - [ ] Wallet files and private keys are never copied into the image or repo.
-- [ ] The data file is a copy or a demo file, not your only wallet backup.
+- [ ] The public host has no wallet and no wallet RPC.
+- [ ] The data file is a copy or a public relay file, not your only wallet backup.
 - [ ] The deployment states that RVC has no monetary value.
 - [ ] `/health` is used for readiness checks.

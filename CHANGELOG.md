@@ -2,6 +2,54 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.5.0] — 2026-12-12
+
+### Added
+
+- Public block relay mode in both implementations: `--public` /
+  `REVOCOIN_PUBLIC=1` serves the explorer and JSON API, accepts validated
+  `POST /blocks`, and returns `403` for `POST /mine` and `POST /transactions`.
+  The relay host holds no wallet or private key.
+- Per-client-IP token buckets in public mode: 240 requests/minute and 30 block
+  submissions/minute by default, with `--rate-limit`, `--block-rate-limit`, and
+  `0` to disable. Bucket tables are bounded in memory.
+- `--trust-proxy` / `REVOCOIN_TRUST_PROXY=1` for `CF-Connecting-IP` and
+  `X-Forwarded-For` rate-limit keys behind a tunnel or reverse proxy.
+- Security headers, an 8 MB request body limit, request and keep-alive
+  timeouts, and idempotent duplicate block submissions on the public relay.
+- Standalone JavaScript miner: `mine --node URL --address ADDR [--blocks N]
+  [--interval S]`. It fetches `/chain`, replays and validates it locally, mines,
+  and submits only the finished block. Stale-tip and `429` responses retry with
+  a fresh chain.
+- C++ remote miner: `mine --node URL` over plain HTTP with the same retry
+  behavior, plus explicit guidance when an `https://` relay is requested from a
+  build without TLS.
+- Optional `--data FILE` on both remote miners: pending transactions from a
+  local chain are carried onto the relay's tip, and the accepted chain is saved
+  back to the local file.
+- `/health` and `/status` now report `mode`, `public`, and `readOnly` in both
+  implementations.
+- `docs/MINING.md` with relay operation, remote mining, transaction workflow,
+  Cloudflare Tunnel setup, and limits; `docs/DEPLOY.md` rewritten for the
+  read-only and public-relay deployment policies.
+- Tests for public-route policy, rate limiting, proxy headers, duplicate blocks,
+  remote mining, local mempool carry-over, CLI mining, and the C++ relay.
+
+### Changed
+
+- `POST /blocks` treats a known block as success (`200`, `known: true`) instead
+  of a validation error.
+- Docker documentation now distinguishes the default read-only image from an
+  opt-in public relay (`REVOCOIN_READ_ONLY=0` plus `REVOCOIN_PUBLIC=1`).
+- Version bumped to `0.5.0`.
+
+### Security
+
+- Public mode never exposes a writable node: mining and transaction submission
+  remain local, and only finished blocks cross the public boundary.
+- Rate limiting and proxy handling are documented as an abuse brake, not a
+  complete denial-of-service defense.
+
 ## [0.4.0] — 2026-12-12
 
 ### Added

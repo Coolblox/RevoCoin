@@ -32,6 +32,15 @@ public:
         int port = 28447;
         std::vector<std::string> peers;
         bool read_only = false;
+        // Public relays serve the explorer and accept only finished blocks.
+        // Mining and transaction submission stay on a local writable node.
+        bool public_relay = false;
+        // Only enable when a trusted reverse proxy sets CF-Connecting-IP or
+        // X-Forwarded-For; otherwise clients could spoof their rate-limit key.
+        bool trust_proxy = false;
+        // Per client IP and per minute.  Zero disables a limiter.
+        std::uint32_t request_rate_limit = 240;
+        std::uint32_t block_rate_limit = 30;
         std::uint32_t sync_interval_ms = 15'000;
         // Tests drive sync_once() directly instead of racing a background loop.
         bool auto_sync = true;

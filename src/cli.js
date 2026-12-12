@@ -7,6 +7,7 @@ import {
   hashToDisplay, isAddress, parseAmount, signTransaction, txIdDisplay,
 } from './core.js';
 import { RevoNode } from './node.js';
+import { mineRemote } from './miner.js';
 import { startServer } from './server.js';
 import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
 import {
@@ -35,6 +36,7 @@ const options = (name) => {
   }
   return values;
 };
+const envFlag = (name) => ['1', 'true', 'yes', 'on'].includes(String(process.env[name] ?? '').toLowerCase());
 const dataFile = option('--data', process.env.REVOCOIN_DATA ?? 'data/revocoin-node.json');
 const walletFile = option('--wallet', process.env.REVOCOIN_WALLET ?? 'data/wallet.json');
 
@@ -230,15 +232,42 @@ if (command === 'init') {
 } else if (command === 'mine') {
   const address = option('--address');
   if (!isAddress(address)) throw new Error('--address is required and must be a RevoCoin address');
+  const nodeUrl = option('--node');
   const count = Number(option('--blocks', '1'));
-  if (!Number.isInteger(count) || count < 1 || count > 1_000_000) throw new Error('--blocks is out of range');
-  const node = loadNode();
-  for (let i = 0; i < count; i += 1) {
-    const block = node.mine(address);
-    console.log(`Mined ${block.height}: ${blockHashDisplay(block)}`);
+  const minimum = nodeUrl ? 0 : 1;
+  if (!Number.isInteger(count) || count < minimum || count > 1_000_000) {
+    throw new Error(nodeUrl
+      ? '--blocks must be 0 (mine continuously) or a positive integer'
+      : '--blocks is out of range');
   }
-  saveNode(node);
-  console.log(`Saved chain to ${dataFile} at height ${node.height}`);
+  if (nodeUrl) {
+    const interval = Number(option('--interval', '0'));
+    if (!Number.isFinite(interval) || interval < 0) throw new Error('--interval must be zero or a positive number of seconds');
+    const useLocalData = args.includes('--data') || process.env.REVOCOIN_DATA !== undefined;
+    let accepted = 0;
+    console.log(`Mining ${count === 0 ? 'continuously' : `${count} block(s)`} against ${nodeUrl}`);
+    if (useLocalData) console.log(`Carrying local mempool from ${dataFile}`);
+    await mineRemote({
+      node: nodeUrl,
+      address,
+      blocks: count,
+      interval,
+      dataFile: useLocalData ? dataFile : undefined,
+      onMined: (block) => {
+        accepted += 1;
+        console.log(`Mined ${block.height}: ${blockHashDisplay(block)} (accepted)`);
+      },
+    });
+    console.log(`Accepted ${accepted} block(s) by ${nodeUrl}`);
+  } else {
+    const node = loadNode();
+    for (let i = 0; i < count; i += 1) {
+      const block = node.mine(address);
+      console.log(`Mined ${block.height}: ${blockHashDisplay(block)}`);
+    }
+    saveNode(node);
+    console.log(`Saved chain to ${dataFile} at height ${node.height}`);
+  }
 } else if (command === 'send') {
   if (!fs.existsSync(dataFile)) throw new Error('chain file does not exist; mine first');
   const walletPath = option('--wallet', walletFile);
@@ -317,11 +346,34 @@ if (command === 'init') {
   const port = Number(option('--port', process.env.PORT ?? '28444'));
   const host = option('--host', process.env.HOST ?? '127.0.0.1');
   const peers = options('--peer').map((peer) => peer.replace(/\/+$/, ''));
-  const readOnly = args.includes('--read-only') ||
-    ['1', 'true', 'yes'].includes(String(process.env.REVOCOIN_READ_ONLY ?? '').toLowerCase());
-  await startServer(node, { port, host, peers, readOnly, onChange: () => saveNode(node) });
-  console.log(`RevoCoin node listening on http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${readOnly ? ' (read-only)' : ''}`);
-  if (host === '0.0.0.0') console.log('Bound to all interfaces; use a firewall or reverse proxy in front of it.');
+  const readOnly = args.includes('--read-only') || envFlag('REVOCOIN_READ_ONLY');
+  const publicMode = args.includes('--public') || envFlag('REVOCOIN_PUBLIC');
+  if (readOnly && publicMode) throw new Error('--read-only and --public cannot be combined');
+  const trustProxy = args.includes('--trust-proxy') || envFlag('REVOCOIN_TRUST_PROXY');
+  const requestRateLimit = Number(option('--rate-limit', process.env.REVOCOIN_RATE_LIMIT ?? '240'));
+  const blockRateLimit = Number(option('--block-rate-limit', process.env.REVOCOIN_BLOCK_RATE_LIMIT ?? '30'));
+  if (!Number.isFinite(requestRateLimit) || requestRateLimit < 0) throw new Error('--rate-limit must be zero or a positive number');
+  if (!Number.isFinite(blockRateLimit) || blockRateLimit < 0) throw new Error('--block-rate-limit must be zero or a positive number');
+  await startServer(node, {
+    port,
+    host,
+    peers,
+    readOnly,
+    publicMode,
+    trustProxy,
+    requestRateLimit,
+    blockRateLimit,
+    onChange: () => saveNode(node),
+  });
+  const mode = readOnly ? ' (read-only)' : publicMode ? ' (public block relay)' : '';
+  console.log(`RevoCoin node listening on http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${mode}`);
+  if (host === '0.0.0.0' && publicMode) {
+    console.log('Public relay bound to all interfaces: POST /mine and POST /transactions are disabled; use TLS and a rate-limiting proxy.');
+  } else if (host === '0.0.0.0' && readOnly) {
+    console.log('Bound to all interfaces in read-only mode; use a firewall or reverse proxy in front of it.');
+  } else if (host === '0.0.0.0') {
+    console.log('Bound to all interfaces with mutation endpoints enabled; use a firewall or reverse proxy in front of it.');
+  }
 } else {
   console.log('Usage: revocoin <init|start|demo|mine|send|balance|status|validate|wallet> [options]');
   console.log('  wallet create [file] [--passphrase PASS]');
@@ -332,7 +384,8 @@ if (command === 'init') {
   console.log('  wallet encrypt [file] [--passphrase PASS]');
   console.log('  demo [--out FILE]');
   console.log('  mine --address ADDR [--blocks N]');
+  console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
-  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only]');
+  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N]');
   process.exitCode = 1;
 }

@@ -1,0 +1,360 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  COINBASE_MATURITY, GENESIS_HASH, INITIAL_SUBSIDY, blockHash, createWallet,
+  hashToDisplay, signTransaction,
+} from '../src/core.js';
+import { mineRemote } from '../src/miner.js';
+import { RevoNode } from '../src/node.js';
+import { startServer } from '../src/server.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const cli = path.join(root, 'src', 'cli.js');
+const binary = [
+  process.env.REVOCOIN_BIN,
+  path.join(root, 'build', 'Release', 'revocoin.exe'),
+  path.join(root, 'build', 'revocoin.exe'),
+  path.join(root, 'build', 'revocoin'),
+].filter(Boolean).find((candidate) => fs.existsSync(candidate));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const close = (server) => new Promise((resolve) => server.close(resolve));
+const baseUrl = (server) => `http://127.0.0.1:${server.address().port}`;
+
+async function getJson(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  return response.json();
+}
+
+async function postJson(url, body, headers = {}) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+async function waitFor(predicate, message, timeout = 25_000) {
+  const deadline = Date.now() + timeout;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      if (await predicate()) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(100);
+  }
+  throw new Error(`${message}${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+async function run(command, arguments_, options = {}) {
+  const child = spawn(command, arguments_, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  const code = await new Promise((resolve) => child.once('exit', resolve));
+  return { code, stdout, stderr };
+}
+
+test('a public relay accepts blocks but not mining or transaction submission', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    requestRateLimit: 0,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  const health = await getJson(`${base}/health`);
+  assert.equal(health.mode, 'public');
+  assert.equal(health.public, true);
+  assert.equal(health.readOnly, false);
+
+  for (const [route, body, pattern] of [
+    ['/mine', { address: alice.address }, /local-only/],
+    ['/transactions', {}, /disabled/],
+  ]) {
+    const response = await postJson(`${base}${route}`, body);
+    assert.equal(response.status, 403, `${route} should be disabled`);
+    assert.match((await response.json()).error, pattern);
+  }
+
+  // A miner builds the block locally.  The relay only sees the finished block.
+  const source = new RevoNode();
+  const block = source.mine(alice.address);
+  let response = await postJson(`${base}/blocks`, block);
+  assert.equal(response.status, 201);
+  assert.equal(node.height, 1);
+  assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
+  assert.equal(node.validateChain(), true);
+
+  // Retrying an accepted block is idempotent, so a timed-out miner can safely
+  // send it again.
+  response = await postJson(`${base}/blocks`, block);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).known, true);
+  assert.equal(node.height, 1);
+
+  response = await postJson(`${base}/blocks`, { height: 99 });
+  assert.equal(response.status, 400);
+  assert.equal(node.height, 1);
+});
+
+test('the remote miner fetches the chain, mines locally, and submits blocks', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    requestRateLimit: 0,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  const accepted = [];
+  const blocks = await mineRemote({
+    node: base,
+    address: alice.address,
+    blocks: 2,
+    onMined: (block) => accepted.push(block.height),
+  });
+
+  assert.equal(blocks.length, 2);
+  assert.deepEqual(accepted, [1, 2]);
+  assert.equal(node.height, 2);
+  assert.equal(node.balance(alice.address), INITIAL_SUBSIDY * 2);
+  assert.equal(node.validateChain(), true);
+
+  const state = await getJson(`${base}/chain`);
+  assert.equal(state.chain.length, 3);
+  assert.equal(hashToDisplay(blockHash(state.chain[0])), GENESIS_HASH);
+  assert.equal(blockHash(state.chain[2]), blockHash(node.tip));
+});
+
+test('the remote miner carries a local wallet mempool onto the relay tip', async (t) => {
+  const miner = createWallet();
+  const recipient = createWallet();
+  const local = new RevoNode();
+  for (let height = 0; height <= COINBASE_MATURITY; height += 1) local.mine(miner.address);
+
+  const coin = local.getUtxos(miner.address).find((candidate) => !candidate.coinbase ||
+    (local.height + 1 >= candidate.height &&
+      local.height + 1 - candidate.height >= COINBASE_MATURITY));
+  assert.ok(coin, 'mature coin not found');
+  const transaction = signTransaction({
+    version: 1,
+    lockTime: 0,
+    inputs: [{
+      txId: coin.txId,
+      outputIndex: coin.outputIndex,
+      publicKey: miner.publicKey,
+      signature: '',
+    }],
+    outputs: [{ address: recipient.address, amount: 1_000_000 }],
+  }, miner.privateKey);
+  local.addTransaction(transaction);
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-miner-'));
+  const file = path.join(directory, 'local.json');
+  fs.writeFileSync(file, JSON.stringify(local.toJSON(), null, 2));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+  // The relay knows the chain but not the local wallet's pending payment.
+  const relay = new RevoNode({ chain: local.chain });
+  const server = await startServer(relay, {
+    port: 0,
+    publicMode: true,
+    requestRateLimit: 0,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+
+  await mineRemote({
+    node: baseUrl(server),
+    address: miner.address,
+    blocks: 1,
+    dataFile: file,
+  });
+
+  assert.equal(relay.height, COINBASE_MATURITY + 2);
+  assert.equal(relay.balance(recipient.address), 1_000_000);
+  assert.equal(relay.tip.transactions.length, 2);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.chain.length, relay.chain.length);
+  assert.equal(saved.mempool.length, 0);
+});
+
+test('public block submissions are rate limited per client and trust proxy headers', async (t) => {
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    trustProxy: true,
+    requestRateLimit: 0,
+    blockRateLimit: 1,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  const submit = (address) => postJson(`${base}/blocks`, {}, { 'x-forwarded-for': address });
+
+  let response = await submit('203.0.113.5');
+  assert.equal(response.status, 400);
+  response = await submit('203.0.113.5');
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get('retry-after')) >= 1);
+  const limited = await response.json();
+  assert.match(limited.error, /rate limit/);
+
+  // A different forwarded client has its own bucket.
+  response = await submit('203.0.113.6');
+  assert.equal(response.status, 400);
+});
+
+test('public reads are rate limited per client and honor Cloudflare headers', async (t) => {
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    trustProxy: true,
+    requestRateLimit: 1,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  let response = await fetch(`${base}/health`, { headers: { 'cf-connecting-ip': '198.51.100.7' } });
+  assert.equal(response.status, 200);
+  response = await fetch(`${base}/health`, { headers: { 'cf-connecting-ip': '198.51.100.7' } });
+  assert.equal(response.status, 429);
+
+  response = await fetch(`${base}/health`, { headers: { 'cf-connecting-ip': '198.51.100.8' } });
+  assert.equal(response.status, 200);
+});
+
+test('the CLI remote miner submits a block to a public relay', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    requestRateLimit: 0,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  const result = await run(process.execPath, [
+    cli, 'mine', '--node', base, '--address', alice.address, '--blocks', '1',
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Mined 1:/);
+  assert.match(result.stdout, /Accepted 1 block\(s\)/);
+  assert.equal(node.height, 1);
+  assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
+});
+
+test('the C++ public relay rejects mining but accepts blocks and remote mining', {
+  skip: binary ? false : 'C++ binary not built (run cmake --build build --config Release)',
+}, async (t) => {
+  const alice = createWallet();
+  const bob = createWallet();
+  const carol = createWallet();
+  const node = new RevoNode();
+  node.mine(alice.address);
+
+  const javascript = await startServer(node, { port: 0 });
+  t.after(() => close(javascript));
+  const javascriptUrl = baseUrl(javascript);
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-public-'));
+  const cppPort = await freePort();
+  const child = spawn(binary, [
+    'start',
+    '--host', '127.0.0.1',
+    '--port', String(cppPort),
+    '--peer', javascriptUrl,
+    '--public',
+    '--data', path.join(directory, 'chain.dat'),
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  const cppUrl = `http://127.0.0.1:${cppPort}`;
+  await waitFor(async () => {
+    const status = await getJson(`${cppUrl}/status`);
+    return status.height === 1 && status.public === true;
+  }, `C++ public relay did not sync${stderr ? ` (${stderr.trim()})` : ''}`);
+
+  let response = await postJson(`${cppUrl}/mine`, { address: bob.address });
+  assert.equal(response.status, 403, 'C++ public relay must reject POST /mine');
+  response = await postJson(`${cppUrl}/transactions`, {});
+  assert.equal(response.status, 403, 'C++ public relay must reject POST /transactions');
+
+  const block = node.mine(bob.address);
+  response = await postJson(`${cppUrl}/blocks`, block);
+  assert.equal(response.status, 201);
+  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === 2,
+    'C++ public relay did not accept the submitted block');
+
+  const mined = await run(binary, [
+    'mine', '--node', cppUrl, '--address', carol.address, '--blocks', '1',
+  ]);
+  assert.equal(mined.code, 0, mined.stderr);
+  assert.match(mined.stdout, /Accepted 1 block\(s\)/);
+
+  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === 3,
+    'C++ remote miner did not submit a block');
+  await waitFor(() => node.height === 3, 'JavaScript peer did not receive the C++ block');
+  assert.equal(node.balance(carol.address), INITIAL_SUBSIDY);
+});
+
+test('read-only and public modes cannot be combined', () => {
+  assert.throws(
+    () => startServer(new RevoNode(), { port: 0, readOnly: true, publicMode: true }),
+    /mutually exclusive/,
+  );
+});
+
+test('read-only mode still rejects block submissions', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const server = await startServer(node, { port: 0, readOnly: true });
+  t.after(() => close(server));
+
+  const source = new RevoNode();
+  const block = source.mine(alice.address);
+  const response = await postJson(`${baseUrl(server)}/blocks`, block);
+  assert.equal(response.status, 403);
+  assert.equal(node.height, 0);
+});

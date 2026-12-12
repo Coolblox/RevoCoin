@@ -72,11 +72,26 @@ bug bounty and no guaranteed response time.
 - Peer transport is plain HTTP with JSON. There is no TLS, authentication, peer
   discovery, NAT traversal, eclipse defense, or production DoS hardening.
   Peers are configured explicitly with `--peer`.
-- The writable node must not be exposed to the public internet. Run a public
-  explorer with `--read-only` (or `REVOCOIN_READ_ONLY=1`) behind a TLS reverse
-  proxy. See [`docs/DEPLOY.md`](docs/DEPLOY.md).
-- Read-only mode rejects every mutation endpoint with HTTP 403. It does not make
-  GET endpoints cheap: address lookups scan the chain and can be expensive.
+- Two public policies exist. Read-only mode (`--read-only` or
+  `REVOCOIN_READ_ONLY=1`) rejects every mutation endpoint with HTTP 403. Public
+  relay mode (`--public` or `REVOCOIN_PUBLIC=1`) accepts GET routes and
+  `POST /blocks`, but rejects `POST /mine` and `POST /transactions`. A public
+  relay host must not hold a wallet or private key.
+- Public mode applies per-client-IP token buckets (240 requests/minute and 30
+  block submissions/minute by default), an 8 MB body limit, request and
+  keep-alive timeouts, and security headers. These are abuse brakes, not a
+  distributed denial-of-service defense; keep the origin behind a tunnel or
+  proxy with its own limits.
+- `--trust-proxy` (or `REVOCOIN_TRUST_PROXY=1`) makes rate limits use
+  `CF-Connecting-IP` or the first `X-Forwarded-For` entry. Enable it only when the
+  origin cannot be reached directly; otherwise clients can spoof the header and
+  choose their own bucket. Rate-limit state is in memory and resets on restart.
+- Public mode never solicits a private key. Miners fetch `/chain`, validate it
+  locally, mine locally, and submit only a finished block. The relay validates
+  the block against its own chain before accepting it.
+- Read-only mode does not make GET endpoints cheap: address lookups scan the
+  chain and can be expensive. Use rate limits and a caching proxy for a busy
+  explorer.
 - The explorer has no accounts, cookies, or server-side secrets.
 
 ### Desktop wallet
@@ -97,7 +112,14 @@ bug bounty and no guaranteed response time.
 - No independent security audit, fuzzing, or formal verification.
 - No scripting language, multisig, SegWit, Taproot, or SPV wallet.
 - No hardware wallet or mnemonic recovery flow. HD backups are seed files.
-- No automatic peer discovery or public-network hardening.
+- No automatic peer discovery, NAT traversal, or eclipse resistance. A public
+  relay is one seed, not the whole network.
+- No mining pool, share accounting, or payout service. A public relay does not
+  mine for clients and never receives a private key.
+- No persistent or distributed rate-limit state. Public-mode limits reset on
+  restart and do not stop a determined distributed denial-of-service attack.
+- No TLS in either node or in the C++ remote miner. Terminate TLS at a tunnel or
+  reverse proxy, and use the JavaScript miner for `https://` relays.
 - No signed release binaries yet; releases include SHA-256 checksums.
 - Consensus changes can invalidate stored development chains. Delete local data
   after pulling incompatible changes.
@@ -107,6 +129,13 @@ bug bounty and no guaranteed response time.
 1. Encrypt wallet files with a unique passphrase.
 2. Keep offline backups of wallet files and HD seeds.
 3. Run the writable node only on a trusted local network.
-4. Publish only read-only explorers, behind TLS.
-5. Verify SHA-256 checksums before running release binaries.
-6. Treat RVC as a learning token with no monetary value.
+4. To publish an explorer, use `--read-only` behind TLS. To let others mine,
+   use `--public`, which accepts only finished blocks.
+5. Bind a public relay to `127.0.0.1` and expose it through an outbound
+   Cloudflare Tunnel or a VPS reverse proxy. Do not forward a router port.
+6. Add `--trust-proxy` only when the tunnel or proxy is the sole path to the
+   origin. Otherwise clients can spoof `CF-Connecting-IP`/`X-Forwarded-For`.
+7. Keep the public host free of wallets, private keys, and wallet RPC.
+8. Keep the rate limits enabled and add the proxy's own abuse controls.
+9. Verify SHA-256 checksums before running release binaries.
+10. Treat RVC as a learning token with no monetary value.

@@ -4,13 +4,20 @@
 #include "revocoin/p2p.hpp"
 #include "revocoin/wallet.hpp"
 
+#include <nlohmann/json.hpp>
+#include <httplib.h>
+
 #include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -49,6 +56,165 @@ std::string wallet_passphrase(const std::vector<std::string>& args) {
     if (!passphrase.empty()) return passphrase;
     const char* environment = std::getenv("REVOCOIN_PASSPHRASE");
     return environment == nullptr ? std::string{} : std::string(environment);
+}
+
+bool env_flag(const char* name) {
+    const char* value = std::getenv(name);
+    if (value == nullptr) return false;
+    std::string text(value);
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    return text == "1" || text == "true" || text == "yes" || text == "on";
+}
+
+std::uint32_t rate_option(const std::vector<std::string>& args, const std::string& name,
+                          const char* environment, std::uint32_t fallback) {
+    auto text = option(args, name);
+    if (text.empty()) {
+        const char* value = std::getenv(environment);
+        if (value != nullptr && *value != '\0') text = value;
+    }
+    if (text.empty()) return fallback;
+    const auto number = std::stoll(text);
+    if (number < 0 || number > 1'000'000)
+        throw std::invalid_argument(name + " must be between 0 and 1000000");
+    return static_cast<std::uint32_t>(number);
+}
+
+struct RemoteSubmission {
+    bool accepted = false;
+    int status = 0;
+    std::string error;
+    int retry_after = 0;
+};
+
+Blockchain fetch_remote_chain(const std::string& node) {
+    httplib::Client client(node);
+    client.set_connection_timeout(5, 0);
+    client.set_read_timeout(30, 0);
+    const auto response = client.Get("/chain");
+    if (!response) throw std::runtime_error("cannot reach " + node + "/chain");
+    if (response->status != 200)
+        throw std::runtime_error("cannot fetch " + node + "/chain: HTTP " + std::to_string(response->status));
+
+    nlohmann::json state;
+    try {
+        state = nlohmann::json::parse(response->body);
+    } catch (const std::exception&) {
+        throw std::runtime_error(node + "/chain did not return valid JSON");
+    }
+    if (!state.is_object() || !state.contains("chain") || !state.at("chain").is_array())
+        throw std::runtime_error(node + "/chain did not return a blockchain");
+
+    Blockchain chain;
+    for (const auto& item : state.at("chain")) {
+        std::string error;
+        const auto block = p2p::decode_block(item.dump());
+        if (!chain.accept_block(block, &error))
+            throw std::runtime_error("node returned an invalid chain: " + error);
+    }
+    if (state.contains("mempool") && state.at("mempool").is_array()) {
+        for (const auto& item : state.at("mempool")) {
+            try {
+                std::string ignored;
+                (void)chain.submit_transaction(p2p::decode_transaction(item.dump()), &ignored);
+            } catch (const std::exception&) {
+                // A stale mempool entry is not fatal; the chain is authoritative.
+            }
+        }
+    }
+    return chain;
+}
+
+RemoteSubmission submit_remote_block(const std::string& node, const Block& block) {
+    httplib::Client client(node);
+    client.set_connection_timeout(5, 0);
+    client.set_read_timeout(30, 0);
+    const auto response = client.Post("/blocks", p2p::encode_block(block), "application/json");
+    if (!response) return {false, 0, "cannot reach " + node + "/blocks", 0};
+
+    RemoteSubmission result;
+    result.status = response->status;
+    result.accepted = response->status >= 200 && response->status < 300;
+    try {
+        const auto body = nlohmann::json::parse(response->body);
+        if (body.contains("error") && body.at("error").is_string())
+            result.error = body.at("error").get<std::string>();
+    } catch (const std::exception&) {
+        // The status code is still useful when a proxy returns non-JSON text.
+    }
+    if (response->has_header("Retry-After")) {
+        try {
+            result.retry_after = std::stoi(response->get_header_value("Retry-After"));
+        } catch (const std::exception&) {
+            result.retry_after = 0;
+        }
+    }
+    return result;
+}
+
+void mine_remote(const std::string& node, const std::string& address,
+                 unsigned long count, unsigned long interval_seconds,
+                 const std::filesystem::path& data_file) {
+#ifndef CPPHTTPLIB_OPENSSL_SUPPORT
+    if (node.starts_with("https://"))
+        throw std::runtime_error("this C++ build has no TLS support; use the JavaScript miner "
+                                 "or point --node at an http:// relay");
+#endif
+    std::vector<SignedTransaction> pending;
+    if (!data_file.empty() && std::filesystem::exists(data_file)) {
+        const auto local = Blockchain::load(data_file);
+        for (const auto& [txid, transaction] : local.mempool()) {
+            (void)txid;
+            pending.push_back(transaction);
+        }
+        std::cout << "Carrying local mempool from " << data_file.string() << "\n";
+    }
+
+    constexpr int attempts = 3;
+    unsigned long accepted = 0;
+    const auto mine_one = [&]() {
+        for (int attempt = 1; attempt <= attempts; ++attempt) {
+            auto chain = fetch_remote_chain(node);
+            for (const auto& transaction : pending) {
+                std::string ignored;
+                (void)chain.submit_transaction(transaction, &ignored);
+            }
+            const auto block = chain.mine(address);
+            const auto result = submit_remote_block(node, block);
+            if (result.accepted) {
+                ++accepted;
+                if (!data_file.empty()) chain.save(data_file);
+                std::cout << "Mined " << block.height << ": " << hash_to_string(block.hash()) << " (accepted)\n";
+                return;
+            }
+            if (result.status == 403)
+                throw std::runtime_error(result.error.empty() ? "node does not accept block submissions" : result.error);
+            if (result.status == 429) {
+                if (attempt == attempts)
+                    throw std::runtime_error(result.error.empty() ? "node rate limited the miner" : result.error);
+                std::this_thread::sleep_for(std::chrono::seconds(std::max(1, result.retry_after)));
+                continue;
+            }
+            if (result.status == 400 || result.status == 409) {
+                if (attempt == attempts)
+                    throw std::runtime_error(result.error.empty() ? "node rejected the block" : result.error);
+                std::this_thread::sleep_for(std::chrono::milliseconds(250 * attempt));
+                continue;
+            }
+            throw std::runtime_error(result.error.empty()
+                                         ? "node rejected the block: HTTP " + std::to_string(result.status)
+                                         : "node rejected the block: " + result.error);
+        }
+    };
+
+    while (count == 0 || accepted < count) {
+        mine_one();
+        if (count != 0 && accepted >= count) break;
+        if (interval_seconds > 0)
+            std::this_thread::sleep_for(std::chrono::seconds(interval_seconds));
+    }
+    std::cout << "Accepted " << accepted << " block(s) by " << node << "\n";
 }
 
 Blockchain load_or_create(const std::filesystem::path& path) {
@@ -188,12 +354,12 @@ void run_compat(const std::vector<std::string>& args) {
 
 void usage() {
     std::cout <<
-        "RevoCoin 0.4.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
+        "RevoCoin 0.5.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
         "Usage:\n"
         "  revocoin selftest [--data FILE]\n"
         "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
         "  revocoin init [--data FILE]\n"
-        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only] [--data FILE]\n"
+        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE] [--passphrase TEXT] [--hd] [--seed HEX]\n"
@@ -201,11 +367,13 @@ void usage() {
         "  revocoin wallet encrypt [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin wallet seed [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin mine --address ADDR [--blocks N] [--data FILE]\n"
+        "  revocoin mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE]\n"
         "  revocoin send --wallet FILE --to ADDR --amount RVC [--fee RVC] [--data FILE] [--passphrase TEXT]\n"
         "  revocoin balance ADDR [--data FILE]\n\n"
         "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
         "HD wallets derive m/44'/82'/0'/0/index and rotate receive addresses.\n"
-        "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n";
+        "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n"
+        "Public relays accept only POST /blocks; mining and transaction submission stay local.\n";
 }
 
 } // namespace
@@ -235,27 +403,42 @@ int main(int argc, char** argv) {
         } else if (command == "start") {
             auto chain = load_or_create(data_path);
             p2p::Server::Options server_options;
-            server_options.host = option(args, "--host", "127.0.0.1");
+            const auto host = option(args, "--host", "127.0.0.1");
+            server_options.host = host;
             const auto port = std::stoi(option(args, "--port", "28447"));
             if (port < 0 || port > 65'535) throw std::invalid_argument("--port is out of range");
             server_options.port = port;
             server_options.peers = options(args, "--peer");
-            server_options.read_only = has_option(args, "--read-only");
+            const bool read_only = has_option(args, "--read-only") || env_flag("REVOCOIN_READ_ONLY");
+            const bool public_relay = has_option(args, "--public") || env_flag("REVOCOIN_PUBLIC");
+            if (read_only && public_relay)
+                throw std::invalid_argument("--read-only and --public cannot be combined");
+            server_options.read_only = read_only;
+            server_options.public_relay = public_relay;
+            server_options.trust_proxy = has_option(args, "--trust-proxy") || env_flag("REVOCOIN_TRUST_PROXY");
+            server_options.request_rate_limit =
+                rate_option(args, "--rate-limit", "REVOCOIN_RATE_LIMIT", 240);
+            server_options.block_rate_limit =
+                rate_option(args, "--block-rate-limit", "REVOCOIN_BLOCK_RATE_LIMIT", 30);
             server_options.on_change = [&chain, &data_path] { chain.save(data_path); };
 
             p2p::Server server(chain, std::move(server_options));
             std::string error;
             if (!server.start(&error)) throw std::runtime_error(error);
-            const auto display_host = option(args, "--host", "127.0.0.1") == "0.0.0.0"
-                                          ? "127.0.0.1"
-                                          : option(args, "--host", "127.0.0.1");
+            const auto display_host = host == "0.0.0.0" ? "127.0.0.1" : host;
             std::cout << "RevoCoin node listening on http://" << display_host << ":" << server.port();
-            if (has_option(args, "--read-only")) std::cout << " (read-only)";
+            if (read_only) std::cout << " (read-only)";
+            else if (public_relay) std::cout << " (public block relay)";
             std::cout << "\n";
-            if (has_option(args, "--host") && option(args, "--host") == "0.0.0.0" &&
-                !has_option(args, "--read-only"))
+            if (host == "0.0.0.0" && public_relay)
+                std::cout << "Warning: public relay bound to all interfaces; POST /mine and "
+                             "POST /transactions are disabled. Use TLS and a rate-limiting proxy.\n";
+            else if (host == "0.0.0.0" && read_only)
+                std::cout << "Warning: bound to all interfaces in read-only mode; use a firewall "
+                             "or reverse proxy.\n";
+            else if (host == "0.0.0.0")
                 std::cout << "Warning: bound to all interfaces with mutation endpoints enabled; "
-                             "use --read-only or a firewall.\n";
+                             "use --read-only, --public, or a firewall.\n";
             for (const auto& peer : options(args, "--peer")) std::cout << "  peer: " << peer << "\n";
             server.wait();
         } else if (command == "status") {
@@ -358,14 +541,26 @@ int main(int argc, char** argv) {
             if (!is_valid_address(address)) throw std::invalid_argument("--address is not a valid RevoCoin address");
             const auto count_text = option(args, "--blocks", "1");
             const auto count = std::stoul(count_text);
-            if (count == 0 || count > 1'000'000) throw std::invalid_argument("--blocks is out of range");
-            auto chain = load_or_create(data_path);
-            for (unsigned long i = 0; i < count; ++i) {
-                const auto block = chain.mine(address);
-                std::cout << "Mined " << block.height << ": " << hash_to_string(block.hash()) << "\n";
+            if (count > 1'000'000) throw std::invalid_argument("--blocks is out of range");
+            const auto node_url = option(args, "--node");
+            if (!node_url.empty()) {
+                const auto interval = std::stoul(option(args, "--interval", "0"));
+                if (interval > 86'400) throw std::invalid_argument("--interval is out of range");
+                const bool use_local_data =
+                    has_option(args, "--data") || std::getenv("REVOCOIN_DATA") != nullptr;
+                mine_remote(node_url, address, count, interval,
+                            use_local_data ? data_path : std::filesystem::path{});
+            } else {
+                if (count == 0)
+                    throw std::invalid_argument("--blocks must be positive when mining a local chain; use 0 only with --node");
+                auto chain = load_or_create(data_path);
+                for (unsigned long i = 0; i < count; ++i) {
+                    const auto block = chain.mine(address);
+                    std::cout << "Mined " << block.height << ": " << hash_to_string(block.hash()) << "\n";
+                }
+                chain.save(data_path);
+                std::cout << "Saved chain to " << data_path.string() << " at height " << chain.height() << "\n";
             }
-            chain.save(data_path);
-            std::cout << "Saved chain to " << data_path.string() << " at height " << chain.height() << "\n";
         } else if (command == "send") {
             if (!std::filesystem::exists(data_path)) throw std::runtime_error("chain file does not exist; mine first");
             const auto passphrase = wallet_passphrase(args);

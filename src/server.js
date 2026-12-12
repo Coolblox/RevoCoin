@@ -16,29 +16,104 @@ import {
 const MAX_BODY_BYTES = 8_000_000;
 const PEER_SYNC_INTERVAL_MS = 15_000;
 const PEER_TIMEOUT_MS = 3_000;
+const RATE_BUCKET_LIMIT = 10_000;
 
-const json = (response, status, body) => {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+// The explorer renders no JavaScript and loads no third-party resources.  These
+// headers are safe for every route and make a public deployment less useful as
+// a phishing frame or content-sniffing target.
+const SECURITY_HEADERS = {
+  'content-security-policy': "default-src 'self'; base-uri 'none'; connect-src 'self'; " +
+    "form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; " +
+    "script-src 'none'; style-src 'self' 'unsafe-inline'",
+  'permissions-policy': 'camera=(), geolocation=(), microphone=()',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+};
+
+const json = (response, status, body, headers = {}) => {
+  response.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'content-type': 'application/json; charset=utf-8',
+    ...headers,
+  });
   response.end(JSON.stringify(body));
 };
 
 const sendHtml = (response, status, body) => {
   response.writeHead(status, {
+    ...SECURITY_HEADERS,
     'content-type': 'text/html; charset=utf-8',
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
   });
   response.end(body);
 };
 
 const readJson = async (request) => {
-  let body = '';
+  const chunks = [];
+  let bytes = 0;
   for await (const chunk of request) {
-    body += chunk;
-    if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw new Error('request body is too large');
+    bytes += chunk.length;
+    if (bytes > MAX_BODY_BYTES) throw new Error('request body is too large');
+    chunks.push(chunk);
   }
-  return JSON.parse(body || '{}');
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 };
+
+// A small token bucket.  It bounds memory by evicting the oldest key when the
+// table is full, so a spoofed proxy header cannot grow it without limit.
+const createRateLimiter = (perMinute, burst = Math.max(1, Math.ceil(perMinute / 2))) => {
+  if (!Number.isFinite(perMinute) || perMinute <= 0) return null;
+  const buckets = new Map();
+  const refillPerMs = perMinute / 60_000;
+
+  return (key) => {
+    const timestamp = Date.now();
+    if (!buckets.has(key) && buckets.size >= RATE_BUCKET_LIMIT) {
+      const oldest = buckets.keys().next().value;
+      if (oldest !== undefined) buckets.delete(oldest);
+    }
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { tokens: burst, updated: timestamp };
+      buckets.set(key, bucket);
+    } else {
+      bucket.tokens = Math.min(burst, bucket.tokens + (timestamp - bucket.updated) * refillPerMs);
+      bucket.updated = timestamp;
+    }
+    if (bucket.tokens >= 1) {
+      bucket.tokens -= 1;
+      return { allowed: true, retryAfter: 0 };
+    }
+    return {
+      allowed: false,
+      retryAfter: Math.max(1, Math.ceil((1 - bucket.tokens) / refillPerMs / 1000)),
+    };
+  };
+};
+
+const normalizedIp = (value) => String(value ?? '').trim().replace(/^::ffff:/i, '');
+
+// Proxy headers are trusted only when the operator explicitly enables
+// --trust-proxy.  Cloudflare Tunnel supplies CF-Connecting-IP; conventional
+// reverse proxies use the first X-Forwarded-For entry.
+const clientIp = (request, trustProxy) => {
+  if (trustProxy) {
+    const cloudflare = request.headers['cf-connecting-ip'];
+    if (typeof cloudflare === 'string' && cloudflare.trim()) return normalizedIp(cloudflare);
+    const forwarded = request.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      return normalizedIp(forwarded.split(',')[0]);
+    }
+  }
+  return normalizedIp(request.socket.remoteAddress) || 'unknown';
+};
+
+const tooManyRequests = (response, retryAfter, message) => json(
+  response,
+  429,
+  { error: message, retryAfter },
+  { 'retry-after': String(retryAfter) },
+);
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   '&': '&amp;',
@@ -335,9 +410,18 @@ export function startServer(node, {
   host = '127.0.0.1',
   peers = [],
   readOnly = false,
+  publicMode = false,
+  trustProxy = false,
+  // Rate limits are per client IP and per minute.  Zero disables a limiter.
+  requestRateLimit = 240,
+  blockRateLimit = 30,
   onChange = () => {},
 } = {}) {
+  if (readOnly && publicMode) throw new Error('read-only and public relay modes are mutually exclusive');
   const peerList = [...new Set(peers.map((peer) => peer.replace(/\/+$/, '')))];
+  const mode = readOnly ? 'read-only' : publicMode ? 'public' : 'writable';
+  const requestLimiter = publicMode ? createRateLimiter(requestRateLimit) : null;
+  const blockLimiter = publicMode ? createRateLimiter(blockRateLimit) : null;
   const broadcast = async (path, body) => Promise.allSettled(
     peerList.map((peer) => fetch(`${peer}${path}`, {
       method: 'POST',
@@ -378,6 +462,20 @@ export function startServer(node, {
       const url = new URL(request.url, `http://${request.headers.host ?? '127.0.0.1'}`);
       const path = url.pathname;
 
+      if (publicMode) {
+        const client = clientIp(request, trustProxy);
+        const requestLimit = requestLimiter?.(client);
+        if (requestLimit && !requestLimit.allowed) {
+          return tooManyRequests(response, requestLimit.retryAfter, 'request rate limit exceeded');
+        }
+        if (request.method === 'POST') {
+          const limit = blockLimiter?.(client);
+          if (limit && !limit.allowed) {
+            return tooManyRequests(response, limit.retryAfter, 'block submission rate limit exceeded');
+          }
+        }
+      }
+
       if (request.method === 'GET' && (path === '/' || path === '/explorer')) {
         return sendHtml(response, 200, renderDashboard(node));
       }
@@ -397,7 +495,7 @@ export function startServer(node, {
           }
         }
         if (location) {
-          response.writeHead(302, { location });
+          response.writeHead(302, { ...SECURITY_HEADERS, location });
           return response.end();
         }
         return notFound(response, `No block, transaction, or address matches “${query}”.`);
@@ -420,6 +518,8 @@ export function startServer(node, {
           ok: true,
           height: node.height,
           tip: hashToDisplay(blockHash(node.tip)),
+          mode,
+          public: publicMode,
           readOnly,
         });
       }
@@ -429,6 +529,8 @@ export function startServer(node, {
           ...status,
           tipDisplay: hashToDisplay(status.tip),
           genesisDisplay: hashToDisplay(status.genesis),
+          mode,
+          public: publicMode,
           readOnly,
         });
       }
@@ -491,8 +593,23 @@ export function startServer(node, {
       }
       if (request.method === 'GET' && path === '/api/peers') return json(response, 200, { peers: peerList });
 
-      if (request.method === 'POST' && readOnly) {
-        return json(response, 403, { error: 'this explorer is read-only' });
+      if (request.method === 'POST') {
+        if (readOnly) return json(response, 403, { error: 'this explorer is read-only' });
+        if (publicMode && path !== '/blocks') {
+          if (path === '/mine') {
+            return json(response, 403, {
+              error: 'mining is local-only on a public relay; run the miner with --node <relay>',
+            });
+          }
+          if (path === '/transactions') {
+            return json(response, 403, {
+              error: 'transaction submission is disabled on this public block relay',
+            });
+          }
+          return json(response, 403, {
+            error: 'this public node accepts only block submissions at POST /blocks',
+          });
+        }
       }
       if (request.method === 'POST' && path === '/transactions') {
         const transaction = await readJson(request);
@@ -503,10 +620,21 @@ export function startServer(node, {
       }
       if (request.method === 'POST' && path === '/blocks') {
         const block = await readJson(request);
+        const hash = blockHash(block);
+        // A miner may retry after a timeout even though the relay already
+        // accepted the block.  Treat an exact duplicate as success instead of
+        // replaying validation and returning an error.
+        if (node.findBlock(hash)) {
+          return json(response, 200, {
+            hash,
+            hashDisplay: hashToDisplay(hash),
+            known: true,
+          });
+        }
         node.addBlock(block);
         onChange();
         await broadcast('/blocks', block);
-        return json(response, 201, { hash: blockHash(block), hashDisplay: hashToDisplay(blockHash(block)) });
+        return json(response, 201, { hash, hashDisplay: hashToDisplay(hash) });
       }
       if (request.method === 'POST' && path === '/mine') {
         const { address } = await readJson(request);
@@ -524,6 +652,12 @@ export function startServer(node, {
       return json(response, 400, { error: error.message });
     }
   });
+
+  // Bound slow or stalled clients even when the process is behind a proxy.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 20_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 100;
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);

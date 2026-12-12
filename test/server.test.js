@@ -174,6 +174,8 @@ test('read-only mode serves the explorer but rejects every mutation', async (t) 
     ok: true,
     height: 1,
     tip: hashToDisplay(blockHash(node.tip)),
+    mode: 'read-only',
+    public: false,
     readOnly: true,
   });
 

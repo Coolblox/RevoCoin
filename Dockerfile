@@ -1,8 +1,9 @@
-# RevoCoin read-only explorer image.
+# RevoCoin explorer image.
 #
 # The explorer only needs the Node runtime and the source tree.  Mutating
-# endpoints are disabled at runtime, so a public deployment cannot mine or
-# submit transactions through the HTTP interface.
+# endpoints are disabled by default at runtime, so a public deployment cannot
+# mine or submit transactions through the HTTP interface.  Set
+# REVOCOIN_READ_ONLY=0 and REVOCOIN_PUBLIC=1 to run a block-only public relay.
 FROM node:22-alpine
 
 WORKDIR /app

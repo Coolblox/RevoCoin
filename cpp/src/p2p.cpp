@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <iostream>
@@ -14,6 +15,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 
 namespace revocoin::p2p {
@@ -178,6 +180,74 @@ std::string normalize_peer(std::string peer) {
     return peer;
 }
 
+std::string trim(std::string value) {
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \t\r\n");
+    value = value.substr(first, last - first + 1);
+    if (value.starts_with("::ffff:")) value.erase(0, 7);
+    return value;
+}
+
+std::string client_ip(const httplib::Request& request, bool trust_proxy) {
+    if (trust_proxy) {
+        const auto cloudflare = request.get_header_value("CF-Connecting-IP");
+        if (!cloudflare.empty()) return trim(cloudflare);
+        const auto forwarded = request.get_header_value("X-Forwarded-For");
+        if (!forwarded.empty()) return trim(forwarded.substr(0, forwarded.find(',')));
+    }
+    return request.remote_addr.empty() ? std::string("unknown") : trim(request.remote_addr);
+}
+
+// A bounded token bucket shared by all HTTP worker threads.  It is deliberately
+// small: a public relay needs a cheap abuse brake, not a full API gateway.
+class RateLimiter {
+public:
+    struct Decision {
+        bool allowed;
+        int retry_after;
+    };
+
+    RateLimiter() = default;
+    RateLimiter(double per_minute, double burst)
+        : per_minute_(per_minute),
+          burst_(std::max(1.0, burst)),
+          refill_per_second_(per_minute / 60.0) {}
+
+    Decision consume(const std::string& key) {
+        if (per_minute_ <= 0.0) return {true, 0};
+        std::lock_guard lock(mutex_);
+        const auto now = std::chrono::steady_clock::now();
+        if (buckets_.size() >= 10'000 && buckets_.find(key) == buckets_.end())
+            buckets_.erase(buckets_.begin());
+        auto [iterator, inserted] = buckets_.try_emplace(key, Bucket{burst_, now});
+        auto& bucket = iterator->second;
+        if (!inserted) {
+            const auto elapsed = std::chrono::duration<double>(now - bucket.updated).count();
+            bucket.tokens = std::min(burst_, bucket.tokens + elapsed * refill_per_second_);
+            bucket.updated = now;
+        }
+        if (bucket.tokens >= 1.0) {
+            bucket.tokens -= 1.0;
+            return {true, 0};
+        }
+        const auto seconds = (1.0 - bucket.tokens) / refill_per_second_;
+        return {false, std::max(1, static_cast<int>(std::ceil(seconds)))};
+    }
+
+private:
+    struct Bucket {
+        double tokens = 0.0;
+        std::chrono::steady_clock::time_point updated{};
+    };
+
+    std::mutex mutex_;
+    std::unordered_map<std::string, Bucket> buckets_;
+    double per_minute_ = 0.0;
+    double burst_ = 0.0;
+    double refill_per_second_ = 0.0;
+};
+
 } // namespace
 
 std::string encode_block(const Block& block) { return block_to_json(block).dump(); }
@@ -194,7 +264,13 @@ SignedTransaction decode_transaction(const std::string& text) {
 
 class Server::Impl {
 public:
-    Impl(Blockchain& chain, Options options) : chain_(chain), options_(std::move(options)) {
+    Impl(Blockchain& chain, Options options)
+        : chain_(chain),
+          options_(std::move(options)),
+          request_limiter_(options_.request_rate_limit,
+                            std::max(1.0, std::ceil(options_.request_rate_limit / 2.0))),
+          block_limiter_(options_.block_rate_limit,
+                         std::max(1.0, std::ceil(options_.block_rate_limit / 2.0))) {
         std::vector<std::string> peers;
         for (auto& peer : options_.peers) {
             auto normalized = normalize_peer(std::move(peer));
@@ -208,6 +284,11 @@ public:
 
     bool start(std::string* error) {
         if (running_) return true;
+        if (options_.read_only && options_.public_relay) {
+            if (error != nullptr)
+                *error = "read-only and public relay modes are mutually exclusive";
+            return false;
+        }
         configure_routes();
 
         if (options_.port == 0) {
@@ -345,12 +426,47 @@ private:
     }
 
     void configure_routes() {
+        // Bound request memory and slow clients for every mode.  Public mode is
+        // the reason these exist, but a writable local node benefits too.
+        http_.set_payload_max_length(8'000'000);
+        http_.set_read_timeout(20, 0);
+        http_.set_write_timeout(20, 0);
+        http_.set_keep_alive_timeout(5);
+
+        http_.set_pre_routing_handler([this](const httplib::Request& request, httplib::Response& response) {
+            response.set_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+            response.set_header("Permissions-Policy", "camera=(), geolocation=(), microphone=()");
+            response.set_header("Referrer-Policy", "no-referrer");
+            response.set_header("X-Content-Type-Options", "nosniff");
+            response.set_header("X-Frame-Options", "DENY");
+
+            if (!options_.public_relay) return httplib::Server::HandlerResponse::Unhandled;
+            const auto client = client_ip(request, options_.trust_proxy);
+            const auto request_decision = request_limiter_.consume("request:" + client);
+            if (!request_decision.allowed) {
+                response.set_header("Retry-After", std::to_string(request_decision.retry_after));
+                send_error(response, 429, "request rate limit exceeded");
+                return httplib::Server::HandlerResponse::Handled;
+            }
+            if (request.method == "POST") {
+                const auto block_decision = block_limiter_.consume("block:" + client);
+                if (!block_decision.allowed) {
+                    response.set_header("Retry-After", std::to_string(block_decision.retry_after));
+                    send_error(response, 429, "block submission rate limit exceeded");
+                    return httplib::Server::HandlerResponse::Handled;
+                }
+            }
+            return httplib::Server::HandlerResponse::Unhandled;
+        });
+
         http_.Get("/health", [this](const httplib::Request&, httplib::Response& response) {
             std::lock_guard lock(mutex_);
             send_json(response, 200, json{
                 {"ok", true},
                 {"height", chain_.height()},
                 {"tip", hash_to_string(chain_.tip().hash())},
+                {"mode", options_.read_only ? "read-only" : options_.public_relay ? "public" : "writable"},
+                {"public", options_.public_relay},
                 {"readOnly", options_.read_only},
             });
         });
@@ -368,6 +484,8 @@ private:
                 {"nextBits", chain_.next_bits()},
                 {"tipDisplay", hash_to_string(tip)},
                 {"genesisDisplay", hash_to_string(Blockchain::genesis_hash())},
+                {"mode", options_.read_only ? "read-only" : options_.public_relay ? "public" : "writable"},
+                {"public", options_.public_relay},
                 {"readOnly", options_.read_only},
             });
         });
@@ -431,6 +549,8 @@ private:
         http_.Post("/transactions", [this](const httplib::Request& request, httplib::Response& response) {
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
+                if (options_.public_relay)
+                    return send_error(response, 403, "transaction submission is disabled on this public block relay");
                 const auto transaction = transaction_from_json(parse_body(request.body));
                 std::string error;
                 {
@@ -479,6 +599,8 @@ private:
         http_.Post("/mine", [this](const httplib::Request& request, httplib::Response& response) {
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
+                if (options_.public_relay)
+                    return send_error(response, 403, "mining is local-only on a public relay; run the miner with --node <relay>");
                 const auto body = parse_body(request.body);
                 if (!body.contains("address") || !body.at("address").is_string())
                     return send_error(response, 400, "an address is required");
@@ -505,6 +627,8 @@ private:
 
     Blockchain& chain_;
     Options options_;
+    RateLimiter request_limiter_;
+    RateLimiter block_limiter_;
     httplib::Server http_;
     std::mutex mutex_;
     mutable std::mutex wake_mutex_;

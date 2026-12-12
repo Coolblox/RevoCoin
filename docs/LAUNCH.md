@@ -78,7 +78,9 @@ RevoCoin has no market and should not be presented as one.
 - Do not run a presale, airdrop, or founder allocation.
 - Do not hide the lack of audit, script support, SPV, or production-grade peer
   hardening.
-- Do not expose the local HTTP node directly to the public internet.
+- Do not expose a writable HTTP node directly to the public internet. Publish a
+  read-only explorer or a block-only public relay through TLS and a tunnel or
+  reverse proxy.
 - Do not ask people to custody real assets with this software.
 
 ## Release checklist
@@ -90,6 +92,8 @@ RevoCoin has no market and should not be presented as one.
 - [ ] Explorer pages load for a block, transaction, and address.
 - [ ] Two nodes converge through `--peer`, including one JavaScript and one C++
       node.
+- [ ] A public relay rejects `POST /mine` and `POST /transactions` and accepts a
+      finished block at `POST /blocks`.
 - [ ] Binaries are built in Release mode and checksummed.
 - [ ] The release notes repeat the "no monetary value" statement.
 - [ ] License and contribution guide are present.
