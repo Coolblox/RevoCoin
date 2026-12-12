@@ -154,9 +154,10 @@ been built), writes `dist/SHA256SUMS.txt`, sets the description and all 19
 topics, creates or updates the release from `docs/releases/v0.3.0.md`, uploads
 the binaries and checksums, and triggers `RENDER_DEPLOY_HOOK_URL` if it is set.
 A classic token needs `repo`; a fine-grained token needs Contents read/write and
-Administration read/write. No `gh` CLI or third-party npm packages are used.
-The publisher refuses to run on a dirty working tree; commit and push first, or
-pass `--allow-dirty`.
+Administration read/write. Create a classic token with the
+[`repo` scope prefilled](https://github.com/settings/tokens/new?scopes=repo&description=RevoCoin%20publisher).
+No `gh` CLI or third-party npm packages are used. The publisher refuses to run
+on a dirty working tree; commit and push first, or pass `--allow-dirty`.
 
 Pass `--skip-build`, `--skip-metadata`, `--skip-release`, `--no-qt`,
 `--allow-dirty`, `--repo owner/name`, `--tag vX.Y.Z`, `--notes path`,

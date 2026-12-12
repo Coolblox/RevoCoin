@@ -145,8 +145,11 @@ if (dirty) {
 const needsApi = !skipMetadata || !skipRelease;
 if (!dryRun && !token && needsApi) {
   console.error('error: GITHUB_TOKEN or GH_TOKEN is required.');
-  console.error('Create a token with Contents: read/write and Administration: read/write,');
-  console.error('then set it in the environment or in .env. See docs/GITHUB.md.');
+  console.error('Create a classic token with the repo scope:');
+  console.error('  https://github.com/settings/tokens/new?scopes=repo&description=RevoCoin%20publisher');
+  console.error('Then copy .env.example to .env and set GITHUB_TOKEN, or export it.');
+  console.error('Fine-grained tokens need Contents and Administration read/write.');
+  console.error('See docs/GITHUB.md for details.');
   process.exit(1);
 }
 

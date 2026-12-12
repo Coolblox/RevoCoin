@@ -309,7 +309,9 @@ version in `package.json`, uploads the assets, and optionally triggers a Render
 deploy. It uses only Node built-ins, so no `gh` CLI or npm packages are needed.
 
 Create a GitHub token (classic token with `repo`, or fine-grained token with
-Contents read/write and Administration read/write), then:
+Contents read/write and Administration read/write). The quickest option is a
+[classic token prefilled with the `repo` scope](https://github.com/settings/tokens/new?scopes=repo&description=RevoCoin%20publisher).
+Then:
 
 ```powershell
 copy .env.example .env
