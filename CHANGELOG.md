@@ -23,6 +23,10 @@ All notable changes to RevoCoin are documented here.
 - Passphrase-encrypted JavaScript wallets using scrypt
   (`N=32768, r=8, p=1`) and AES-256-GCM, with legacy plaintext wallets still
   readable. New `wallet encrypt` command.
+- Passphrase-encrypted C++ wallets using PBKDF2-HMAC-SHA256 (600,000
+  iterations), a 128-bit salt, and AES-256-GCM with a 128-bit tag. Wallet files
+  are replaced atomically, `wallet encrypt` upgrades v1 files, and the Qt wallet
+  prompts for the passphrase. Legacy v1 plaintext files remain readable.
 - BIP32-style HD wallets with a RevoCoin-specific seed domain and coin type
   `0x52` (`m/44'/82'/0'/0`), encrypted seed storage, address rotation, and
   `wallet hd-create`, `derive`, and `addresses` commands.
@@ -32,8 +36,9 @@ All notable changes to RevoCoin are documented here.
 
 ### Changed
 
-- The C++ node now uses `cpp-httplib` v0.18.3 and `nlohmann/json` v3.11.3 in
-  addition to `libsecp256k1` v0.7.1.
+- The C++ node now uses `cpp-httplib` v0.18.3, `nlohmann/json` v3.11.3, and
+  `mbedTLS` v3.6.8 (wallet cryptography only) in addition to `libsecp256k1`
+  v0.7.1.
 - Equal-work side branches no longer replace the active tip; only strictly more
   cumulative work triggers a reorganization.
 - HD payments derive change on the next receive index and update `nextIndex`

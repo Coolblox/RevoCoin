@@ -4,6 +4,7 @@
 #include "revocoin/wallet.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -39,6 +40,13 @@ std::string positional(const std::vector<std::string>& args, std::size_t index) 
         ++seen;
     }
     return {};
+}
+
+std::string wallet_passphrase(const std::vector<std::string>& args) {
+    const auto passphrase = option(args, "--passphrase");
+    if (!passphrase.empty()) return passphrase;
+    const char* environment = std::getenv("REVOCOIN_PASSPHRASE");
+    return environment == nullptr ? std::string{} : std::string(environment);
 }
 
 Blockchain load_or_create(const std::filesystem::path& path) {
@@ -181,12 +189,14 @@ void usage() {
         "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
-        "  revocoin wallet create [--wallet FILE]\n"
-        "  revocoin wallet info [--wallet FILE] [--data FILE]\n"
+        "  revocoin wallet create [--wallet FILE] [--passphrase TEXT]\n"
+        "  revocoin wallet info [--wallet FILE] [--data FILE] [--passphrase TEXT]\n"
+        "  revocoin wallet encrypt [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin mine --address ADDR [--blocks N] [--data FILE]\n"
-        "  revocoin send --wallet FILE --to ADDR --amount RVC [--fee RVC] [--data FILE]\n"
+        "  revocoin send --wallet FILE --to ADDR --amount RVC [--fee RVC] [--data FILE] [--passphrase TEXT]\n"
         "  revocoin balance ADDR [--data FILE]\n\n"
-        "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n";
+        "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
+        "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n";
 }
 
 } // namespace
@@ -251,13 +261,18 @@ int main(int argc, char** argv) {
         } else if (command == "wallet") {
             const auto subcommand = positional(args, 1);
             if (subcommand == "create") {
+                const auto passphrase = wallet_passphrase(args);
                 const auto wallet = Wallet::create();
-                wallet.save(wallet_path);
+                wallet.save(wallet_path, passphrase);
                 std::cout << "Created wallet: " << wallet_path.string() << "\n";
                 std::cout << "Address: " << wallet.address() << "\n";
+                std::cout << "Encrypted: " << (passphrase.empty() ? "no" : "yes") << "\n";
+                if (passphrase.empty())
+                    std::cout << "Use --passphrase or REVOCOIN_PASSPHRASE to encrypt a new wallet.\n";
             } else if (subcommand == "info") {
-                const auto wallet = Wallet::load(wallet_path);
+                const auto wallet = Wallet::load(wallet_path, wallet_passphrase(args));
                 std::cout << "Address: " << wallet.address() << "\n";
+                std::cout << "Encrypted: " << (Wallet::is_encrypted(wallet_path) ? "yes" : "no") << "\n";
                 if (std::filesystem::exists(data_path)) {
                     const auto chain = Blockchain::load(data_path);
                     std::cout << "Balance: " << format_amount(chain.balance(wallet.address())) << " RVC\n";
@@ -265,6 +280,18 @@ int main(int argc, char** argv) {
                 } else {
                     std::cout << "Balance: 0.00000000 RVC (no chain file yet)\n";
                 }
+            } else if (subcommand == "encrypt") {
+                if (!std::filesystem::exists(wallet_path))
+                    throw std::runtime_error("wallet file does not exist: " + wallet_path.string());
+                if (Wallet::is_encrypted(wallet_path))
+                    throw std::runtime_error("wallet is already encrypted");
+                const auto passphrase = wallet_passphrase(args);
+                if (passphrase.empty())
+                    throw std::invalid_argument("--passphrase or REVOCOIN_PASSPHRASE is required");
+                const auto wallet = Wallet::load(wallet_path);
+                wallet.save(wallet_path, passphrase);
+                std::cout << "Encrypted wallet: " << wallet_path.string() << "\n";
+                std::cout << "Address: " << wallet.address() << "\n";
             } else {
                 usage();
                 return 1;
@@ -285,7 +312,7 @@ int main(int argc, char** argv) {
             std::cout << "Saved chain to " << data_path.string() << " at height " << chain.height() << "\n";
         } else if (command == "send") {
             if (!std::filesystem::exists(data_path)) throw std::runtime_error("chain file does not exist; mine first");
-            const auto wallet = Wallet::load(wallet_path);
+            const auto wallet = Wallet::load(wallet_path, wallet_passphrase(args));
             const auto to = option(args, "--to");
             if (!is_valid_address(to)) throw std::invalid_argument("--to is not a valid RevoCoin address");
             const auto amount = parse_amount(option(args, "--amount"));

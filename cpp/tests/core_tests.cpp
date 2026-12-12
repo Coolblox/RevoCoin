@@ -6,7 +6,9 @@
 #include <httplib.h>
 
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -289,10 +291,69 @@ void wallet_file_roundtrip() {
     const auto path = std::filesystem::temp_directory_path() / "revocoin-wallet-test.dat";
     const auto wallet = Wallet::create();
     wallet.save(path);
+    require(!Wallet::is_encrypted(path), "plaintext wallet was reported as encrypted");
     const auto loaded = Wallet::load(path);
     std::filesystem::remove(path);
     require(loaded.address() == wallet.address(), "wallet address changed after reload");
     require(loaded.key().secret_hex() == wallet.key().secret_hex(), "wallet secret changed after reload");
+}
+
+void encrypted_wallet_roundtrip() {
+    const auto path = std::filesystem::temp_directory_path() / "revocoin-wallet-encrypted-test.dat";
+    const auto wallet = Wallet::create();
+    const std::string passphrase = "correct horse battery staple";
+    wallet.save(path, passphrase);
+    require(Wallet::is_encrypted(path), "encrypted wallet was not recognized");
+
+    {
+        std::ifstream stream(path, std::ios::binary);
+        const std::string contents((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        require(contents.find(wallet.key().secret_hex()) == std::string::npos,
+                "encrypted wallet contains the plaintext secret");
+        require(contents.find("ciphertext=") != std::string::npos, "encrypted wallet has no ciphertext");
+    }
+
+    bool rejected = false;
+    try {
+        Wallet::load(path);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "encrypted wallet loaded without a passphrase");
+
+    const auto loaded = Wallet::load(path, passphrase);
+    require(loaded.address() == wallet.address(), "encrypted wallet address changed after reload");
+    require(loaded.key().secret_hex() == wallet.key().secret_hex(), "encrypted wallet secret changed after reload");
+
+    rejected = false;
+    try {
+        Wallet::load(path, "wrong passphrase");
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "wrong passphrase accepted");
+
+    std::string contents;
+    {
+        std::ifstream stream(path, std::ios::binary);
+        contents.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    }
+    const auto marker = contents.find("ciphertext=");
+    require(marker != std::string::npos, "encrypted wallet ciphertext disappeared");
+    const auto first_digit = marker + std::string("ciphertext=").size();
+    contents[first_digit] = contents[first_digit] == '0' ? '1' : '0';
+    {
+        std::ofstream stream(path, std::ios::trunc | std::ios::binary);
+        stream << contents;
+    }
+    rejected = false;
+    try {
+        Wallet::load(path, passphrase);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "tampered wallet was accepted");
+    std::filesystem::remove(path);
 }
 
 void merkle_commitment() {
@@ -412,6 +473,7 @@ int main() {
     run("fork choice reorganization", fork_choice_reorganization);
     run("javascript compatibility vector", javascript_compatibility_vector);
     run("wallet file roundtrip", wallet_file_roundtrip);
+    run("encrypted wallet roundtrip", encrypted_wallet_roundtrip);
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);

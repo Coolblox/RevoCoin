@@ -17,8 +17,12 @@ struct Payment {
 class Wallet {
 public:
     static Wallet create();
-    static Wallet load(const std::filesystem::path& path);
-    void save(const std::filesystem::path& path) const;
+    // Reads a v1 plaintext wallet or a v2 passphrase-encrypted wallet.  The
+    // passphrase is ignored for v1 files but required for v2 files.
+    static Wallet load(const std::filesystem::path& path, const std::string& passphrase = {});
+    // Writes v1 plaintext when the passphrase is empty, otherwise v2 encrypted.
+    void save(const std::filesystem::path& path, const std::string& passphrase = {}) const;
+    static bool is_encrypted(const std::filesystem::path& path);
 
     [[nodiscard]] const KeyPair& key() const { return key_; }
     [[nodiscard]] std::string address() const { return key_.address(); }

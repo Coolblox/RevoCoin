@@ -16,7 +16,7 @@ does not claim real monetary value.
 | Second implementation | JavaScript Node.js reference with byte-compatible consensus |
 | First transaction demo | `npm run demo` mines, pays, confirms, and verifies |
 | Fair launch | Genesis output is zero and unspendable; no premine or founder allocation |
-| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted and HD wallets in the JavaScript implementation |
+| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted wallets in both implementations; HD wallets in JavaScript |
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
@@ -30,7 +30,7 @@ does not claim real monetary value.
 | Bitcoin upgrade | Why it mattered | RevoCoin plan |
 | --- | --- | --- |
 | Peer-to-peer network (2009) | Removed the central server | Implemented: C++ and JavaScript nodes sync over HTTP with cumulative-work fork choice |
-| Wallet encryption (2010) | Protected keys at rest | Implemented for JavaScript wallets with scrypt + AES-256-GCM; C++ wallet files remain plaintext |
+| Wallet encryption (2010) | Protected keys at rest | Implemented in both implementations: JavaScript scrypt + AES-256-GCM; C++ PBKDF2-HMAC-SHA256 + AES-256-GCM; legacy v1 plaintext wallets remain readable |
 | Deterministic/HD wallets (2011–2013) | One backup for many addresses | Implemented as a domain-separated BIP32-style scheme with encrypted seed storage |
 | P2SH and multisig (2012) | Shared control and escrow | Add a minimal script or explicit multisig output type |
 | SegWit (2017) | Fixed malleability and increased capacity | Not applicable until RevoCoin has scripts; revisit with witness commitments |
@@ -52,7 +52,7 @@ does not claim real monetary value.
 
 - C++ peer transport with block and transaction relay.
 - Chain reorganization in the C++ node using cumulative work.
-- Encrypted wallets and passphrase handling.
+- Encrypted wallets and passphrase handling in both implementations.
 - HD wallet derivation and address rotation.
 - Read-only public explorer mode and deployment files.
 
@@ -60,7 +60,6 @@ Remaining for the next patch release:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.
 - Peer discovery via a small bootstrap list and address gossip.
-- Wallet encryption for the C++ wallet file and Qt application.
 
 ### v0.4.0 — Verification and tooling
 

@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -274,8 +275,24 @@ void MainWindow::load_state() {
     } catch (const std::exception& error) {
         report_error("Could not load the chain", QString::fromUtf8(error.what()));
     }
+    if (!QFile::exists(wallet_path_)) return;
     try {
-        if (QFile::exists(wallet_path_)) wallet_ = revocoin::Wallet::load(wallet_path_.toStdString());
+        if (!revocoin::Wallet::is_encrypted(wallet_path_.toStdString())) {
+            wallet_ = revocoin::Wallet::load(wallet_path_.toStdString());
+            return;
+        }
+        while (!wallet_) {
+            bool accepted = false;
+            const auto passphrase = QInputDialog::getText(
+                this, "Unlock wallet", "Wallet passphrase:", QLineEdit::Password, QString(), &accepted);
+            if (!accepted) break;
+            try {
+                wallet_ = revocoin::Wallet::load(wallet_path_.toStdString(), passphrase.toStdString());
+                wallet_passphrase_ = passphrase;
+            } catch (const std::exception& error) {
+                report_error("Could not open wallet", QString::fromUtf8(error.what()));
+            }
+        }
     } catch (const std::exception& error) {
         report_error("Could not load the wallet", QString::fromUtf8(error.what()));
     }
@@ -283,7 +300,7 @@ void MainWindow::load_state() {
 
 void MainWindow::save_state() {
     chain_.save(chain_path_.toStdString());
-    if (wallet_) wallet_->save(wallet_path_.toStdString());
+    if (wallet_) wallet_->save(wallet_path_.toStdString(), wallet_passphrase_.toStdString());
 }
 
 void MainWindow::report_error(const QString& title, const QString& message) {
@@ -296,12 +313,31 @@ void MainWindow::create_wallet() {
                                                   "The existing wallet file will be replaced. Its private key cannot be recovered. Continue?");
         if (answer != QMessageBox::Yes) return;
     }
+
+    bool accepted = false;
+    const auto passphrase = QInputDialog::getText(
+        this, "Wallet passphrase",
+        "Optional passphrase (leave blank for an unencrypted wallet):",
+        QLineEdit::Password, QString(), &accepted);
+    if (!accepted) return;
+    if (!passphrase.isEmpty()) {
+        bool confirmed = false;
+        const auto again = QInputDialog::getText(
+            this, "Confirm passphrase", "Repeat the passphrase:", QLineEdit::Password, QString(), &confirmed);
+        if (!confirmed) return;
+        if (again != passphrase) {
+            report_error("Passphrase mismatch", "The passphrases do not match.");
+            return;
+        }
+    }
+
     try {
         wallet_ = revocoin::Wallet::create();
-        wallet_->save(wallet_path_.toStdString());
+        wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
+        wallet_passphrase_ = passphrase;
         send_status_->clear();
         refresh();
-        statusBar()->showMessage("Wallet created");
+        statusBar()->showMessage(passphrase.isEmpty() ? "Wallet created" : "Encrypted wallet created");
     } catch (const std::exception& error) {
         report_error("Could not create the wallet", QString::fromUtf8(error.what()));
     }

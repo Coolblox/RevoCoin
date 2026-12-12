@@ -13,6 +13,7 @@ small peer network.
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
 - [Deploy the explorer](docs/DEPLOY.md)
+- [Security policy](SECURITY.md)
 - [GitHub listing kit](docs/GITHUB.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
@@ -46,8 +47,10 @@ small peer network.
 ```
 
 Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
-a payment and mine a block to confirm it. The GUI stores state under Qt's
-per-user `AppDataLocation` (typically `%APPDATA%\RevoCoin\RevoCoin`).
+a payment and mine a block to confirm it. You can set a passphrase when creating
+the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
+stores state under Qt's per-user `AppDataLocation` (typically
+`%APPDATA%\RevoCoin\RevoCoin`).
 
 ### First transaction demo
 
@@ -63,7 +66,8 @@ block hash, and balances. It touches no persisted wallet or chain file.
 
 Requirements: CMake 3.24+, Visual Studio C++ build tools, Git, and an internet
 connection on first configure so CMake can fetch the pinned `libsecp256k1`
-v0.7.1, `cpp-httplib` v0.18.3, and `nlohmann/json` v3.11.3 sources.
+v0.7.1, `cpp-httplib` v0.18.3, `nlohmann/json` v3.11.3, and `mbedTLS` v3.6.8
+sources.
 
 Use the generator installed on your machine. The examples use the Visual Studio
 2026 generator; substitute `Visual Studio 17 2022` if that is what you have.
@@ -212,6 +216,11 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 .\build\Release\revocoin.exe wallet create --wallet data/alice.dat
 .\build\Release\revocoin.exe wallet info --wallet data/alice.dat --data data/revocoin-chain.dat
 
+# Encrypted wallet: create one with a passphrase, or upgrade an existing wallet.
+.\build\Release\revocoin.exe wallet create --wallet data/alice.dat --passphrase "correct horse"
+.\build\Release\revocoin.exe wallet encrypt --wallet data/alice.dat --passphrase "correct horse"
+.\build\Release\revocoin.exe wallet info --wallet data/alice.dat --passphrase "correct horse"
+
 # Serve the node, optionally pulling from one or more peers.
 .\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
 
@@ -219,11 +228,14 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 .\build\Release\revocoin.exe mine --address ADDR --blocks 101 --data data/revocoin-chain.dat
 
 .\build\Release\revocoin.exe balance ADDR --data data/revocoin-chain.dat
-.\build\Release\revocoin.exe send --wallet data/alice.dat --to ADDR --amount 12.5 --fee 0.001 --data data/revocoin-chain.dat
+.\build\Release\revocoin.exe send --wallet data/alice.dat --passphrase "correct horse" --to ADDR --amount 12.5 --fee 0.001 --data data/revocoin-chain.dat
 .\build\Release\revocoin.exe mine --address ADDR --data data/revocoin-chain.dat
 .\build\Release\revocoin.exe status --data data/revocoin-chain.dat
 .\build\Release\revocoin.exe validate --data data/revocoin-chain.dat
 ```
+
+Set `REVOCOIN_PASSPHRASE` instead of passing `--passphrase` to keep the
+passphrase out of shell history.
 
 Other commands:
 
@@ -235,6 +247,8 @@ Other commands:
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
+- `wallet encrypt` upgrades a plaintext v1 wallet to an encrypted v2 wallet and
+  refuses to overwrite an already encrypted file.
 
 The chain file stores the full block history and mempool in a versioned binary
 format (`RVCC`). Loading replays and validates every block before accepting the
@@ -342,18 +356,20 @@ The two implementations do not share storage files:
 
 - **C++ chain:** binary `RVCC` file with block history and mempool. Loading
   replays all blocks.
-- **C++ wallet:** text file `RevoCoin wallet v1`, `secret=<hex>`,
-  `address=<base58>`.
+- **C++ wallet:** `RevoCoin wallet v1` text with `secret=<hex>` and
+  `address=<base58>`, or `RevoCoin wallet v2` with PBKDF2-HMAC-SHA256
+  (600,000 iterations) and AES-256-GCM ciphertext.
 - **JavaScript node:** JSON with the block array and mempool.
 - **JavaScript wallet:** JSON v1 with the address, compressed public key, and
   PKCS#8 PEM private key, or v2 with the private key encrypted by scrypt and
   AES-256-GCM. HD wallets use a v2 `type: "hd"` file containing an encrypted
   32-byte seed.
 
-JavaScript wallets can be encrypted with `wallet create --passphrase`,
-`wallet encrypt --passphrase`, or `REVOCOIN_PASSPHRASE`. C++ wallet files are
-still plaintext; the files are permission-restricted where the platform supports
-it, but this is not a hardware wallet or secure key store.
+Both implementations support passphrase encryption with `wallet create
+--passphrase`, `wallet encrypt --passphrase`, or `REVOCOIN_PASSPHRASE`. Legacy
+plaintext wallets are still readable and can be upgraded in place. Wallet files
+are permission-restricted where the platform supports it, but this is not a
+hardware wallet or secure key store.
 
 ## Source layout
 
@@ -363,7 +379,8 @@ it, but this is not a hardware wallet or secure key store.
   proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence,
   cumulative-work fork choice, and reorganization.
 - `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, and gossip.
-- `cpp/src/wallet.cpp` — wallet files, coin selection, transaction construction.
+- `cpp/src/wallet.cpp` — wallet files, passphrase encryption, coin selection,
+  transaction construction.
 - `cpp/src/main.cpp` — C++ CLI, self-test, compatibility vectors.
 - `cpp/gui/` — Qt 6 desktop wallet.
 - `cpp/tests/core_tests.cpp` — C++ test suite.
@@ -382,8 +399,8 @@ it, but this is not a hardware wallet or secure key store.
 This is a learning project, not a currency:
 
 - No independent security audit, fuzzing, or formal verification.
-- No hardware signing or mnemonic backup flow. JavaScript wallets support
-  passphrase encryption and a seed-file HD scheme; C++ wallets are plaintext.
+- No hardware signing or mnemonic backup flow. Both implementations support
+  passphrase encryption; HD backups are seed files.
 - No automatic peer discovery, block relay incentives, eclipse/DoS defenses, or
   public-network hardening. Peers are supplied explicitly with `--peer`.
 - Both HTTP nodes are local development transports with no authentication or TLS.

@@ -29,6 +29,7 @@ private:
     std::optional<revocoin::Wallet> wallet_;
     QString chain_path_;
     QString wallet_path_;
+    QString wallet_passphrase_;
 
     QLabel* balance_{};
     QLabel* spendable_{};
