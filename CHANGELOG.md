@@ -2,6 +2,30 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.4.0] — 2026-12-12
+
+### Added
+
+- C++ HD wallets using the same domain-separated, BIP32-style derivation as the
+  JavaScript implementation: `m/44'/82'/0'/0/index`, coin type `0x52`.
+- `wallet create --hd [--seed HEX]`, `wallet seed`, HD-aware `wallet info`, and
+  HD spending that selects coins across the receive chain and rotates change to
+  a fresh address.
+- Passphrase-encrypted HD seed storage using PBKDF2-HMAC-SHA256 and
+  AES-256-GCM, with the same atomic replacement and legacy-file handling as the
+  single-key wallet.
+- Qt wallet support for creating HD wallets, deriving new receive addresses with
+  a button, aggregating balances across the receive chain, and spending from any
+  derived address.
+- HMAC-SHA512, secp256k1 tweak-add, and OS randomness helpers in the C++ crypto
+  layer, plus a fixed C++/JavaScript HD derivation vector and a multi-address
+  spending test.
+
+### Changed
+
+- Single-key and HD wallet files now share one audited encryption module.
+- Version bumped to `0.4.0`.
+
 ## [0.3.0] — 2026-12-11
 
 ### Added

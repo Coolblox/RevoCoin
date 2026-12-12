@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RevoCoin VERSION 0.3.0 LANGUAGES C CXX)
+project(RevoCoin VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,8 +49,10 @@ FetchContent_MakeAvailable(mbedtls)
 add_library(revocoin_core
   cpp/src/chain.cpp
   cpp/src/crypto.cpp
+  cpp/src/hd.cpp
   cpp/src/p2p.cpp
-  cpp/src/wallet.cpp)
+  cpp/src/wallet.cpp
+  cpp/src/wallet_crypto.cpp)
 target_include_directories(revocoin_core PUBLIC cpp/include)
 target_link_libraries(revocoin_core PUBLIC secp256k1 bcrypt httplib::httplib nlohmann_json::nlohmann_json mbedcrypto)
 if(MSVC)

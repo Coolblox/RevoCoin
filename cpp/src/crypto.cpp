@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <bcrypt.h>
+#include <mbedtls/md.h>
 #include <secp256k1.h>
 
 #include <algorithm>
@@ -201,6 +202,33 @@ PubKeyHash hash160(std::span<const std::uint8_t> data) {
     return ripemd160(first);
 }
 
+Sha512 hmac_sha512(std::span<const std::uint8_t> key, std::span<const std::uint8_t> data) {
+    Sha512 result{};
+    const auto* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA512);
+    if (info == nullptr ||
+        mbedtls_md_hmac(info, key.data(), key.size(), data.data(), data.size(), result.data()) != 0)
+        throw std::runtime_error("cannot compute HMAC-SHA512");
+    return result;
+}
+
+std::array<std::uint8_t, 32> seckey_tweak_add(std::span<const std::uint8_t> secret,
+                                             std::span<const std::uint8_t> tweak) {
+    if (secret.size() != 32 || tweak.size() != 32)
+        throw std::invalid_argument("a secret key and tweak must both be 32 bytes");
+    std::array<std::uint8_t, 32> result{};
+    std::copy(secret.begin(), secret.end(), result.begin());
+    if (!secp256k1_ec_seckey_tweak_add(context(), result.data(), tweak.data()))
+        throw std::runtime_error("invalid HD child key");
+    return result;
+}
+
+void random_bytes(std::span<std::uint8_t> bytes) {
+    if (!bytes.empty())
+        checked(BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()),
+                                BCRYPT_USE_SYSTEM_PREFERRED_RNG),
+                "cannot generate random bytes");
+}
+
 std::string hex(std::span<const std::uint8_t> bytes) {
     static constexpr char digits[] = "0123456789abcdef";
     std::string result;
@@ -324,9 +352,7 @@ bool is_valid_address(const std::string& address) {
 KeyPair KeyPair::generate() {
     KeyPair key;
     do {
-        checked(BCryptGenRandom(nullptr, key.secret_bytes_.data(), static_cast<ULONG>(key.secret_bytes_.size()),
-                                BCRYPT_USE_SYSTEM_PREFERRED_RNG),
-                "cannot generate secret key");
+        random_bytes(key.secret_bytes_);
     } while (!secp256k1_ec_seckey_verify(context(), key.secret_bytes_.data()));
     return from_secret(key.secret_bytes_);
 }

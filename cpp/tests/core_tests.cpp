@@ -1,5 +1,6 @@
 #include "revocoin/chain.hpp"
 #include "revocoin/crypto.hpp"
+#include "revocoin/hd.hpp"
 #include "revocoin/p2p.hpp"
 #include "revocoin/wallet.hpp"
 
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -51,6 +53,16 @@ void crypto_vectors() {
     bad_address.back() = bad_address.back() == '1' ? '2' : '1';
     require(!decode_address(bad_address).has_value(), "checksum accepted a corrupted address");
     require(!decode_address("not-an-address").has_value(), "garbage accepted as an address");
+
+    std::array<std::uint8_t, 20> hmac_key{};
+    hmac_key.fill(0x0b);
+    const std::string hmac_data = "Hi There";
+    require(hex(hmac_sha512(hmac_key, std::span<const std::uint8_t>(
+                                             reinterpret_cast<const std::uint8_t*>(hmac_data.data()),
+                                             hmac_data.size()))) ==
+                "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cde"
+                "daa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
+            "HMAC-SHA512 vector");
 }
 
 void amount_roundtrip() {
@@ -356,6 +368,123 @@ void encrypted_wallet_roundtrip() {
     std::filesystem::remove(path);
 }
 
+void hd_derivation_vectors() {
+    // Fixed vector produced by src/hd.js for the same seed.  A change here
+    // means the C++ and JavaScript implementations no longer derive the same
+    // keys.
+    const auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    require(wallet.address(0) == "aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY", "HD address 0 vector changed");
+    require(wallet.address(1) == "aMrVarerwN9DzK6RterWEpNW2bpEz5dpfi", "HD address 1 vector changed");
+    require(wallet.address(2) == "aKWeVx7RPhkFmJhv9i2XsyJRX2sxgt3fbU", "HD address 2 vector changed");
+    require(hex(wallet.derive(0).public_key()) ==
+                "035af2c1e1c9ae42d618a6ec5a95287576aff5ad844a67ce536d742a67d94f2b9d",
+            "HD public key vector changed");
+    require(wallet.derive_path(DEFAULT_HD_PATH).address() == wallet.address(0),
+            "default HD path does not match receive index 0");
+}
+
+void hd_wallet_roundtrip() {
+    const auto path = std::filesystem::temp_directory_path() / "revocoin-hd-wallet-test.dat";
+    const std::string passphrase = "hd wallet passphrase";
+    auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    wallet.set_next_index(3);
+    wallet.save(path, passphrase);
+
+    require(HdWallet::is_hd(path), "HD wallet header not recognized");
+    require(HdWallet::is_encrypted(path), "encrypted HD wallet not recognized");
+    {
+        std::ifstream stream(path, std::ios::binary);
+        const std::string contents((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        require(contents.find(wallet.seed_hex()) == std::string::npos,
+                "encrypted HD wallet contains the plaintext seed");
+        require(contents.find("ciphertext=") != std::string::npos, "encrypted HD wallet has no ciphertext");
+    }
+
+    bool rejected = false;
+    try {
+        HdWallet::load(path);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "encrypted HD wallet loaded without a passphrase");
+
+    rejected = false;
+    try {
+        HdWallet::load(path, "wrong passphrase");
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "wrong HD passphrase accepted");
+
+    const auto loaded = HdWallet::load(path, passphrase);
+    require(loaded.default_address() == wallet.default_address(), "HD wallet address changed after reload");
+    require(loaded.next_index() == 3, "HD wallet receive index changed after reload");
+    require(loaded.seed_hex() == wallet.seed_hex(), "HD wallet seed changed after reload");
+
+    std::string contents;
+    {
+        std::ifstream stream(path, std::ios::binary);
+        contents.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    }
+    const auto marker = contents.find("ciphertext=");
+    require(marker != std::string::npos, "HD wallet ciphertext disappeared");
+    const auto first_digit = marker + std::string("ciphertext=").size();
+    contents[first_digit] = contents[first_digit] == '0' ? '1' : '0';
+    {
+        std::ofstream stream(path, std::ios::trunc | std::ios::binary);
+        stream << contents;
+    }
+    rejected = false;
+    try {
+        HdWallet::load(path, passphrase);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    require(rejected, "tampered HD wallet was accepted");
+
+    wallet.save(path);
+    require(!HdWallet::is_encrypted(path), "plaintext HD wallet reported as encrypted");
+    const auto plaintext = HdWallet::load(path);
+    require(plaintext.default_address() == wallet.default_address(), "plaintext HD wallet address changed");
+    std::filesystem::remove(path);
+}
+
+void hd_payment_across_addresses() {
+    auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    wallet.set_next_index(2);
+
+    Blockchain chain;
+    for (int block = 0; block < 101; ++block) chain.mine(wallet.address(0));
+    for (int block = 0; block < 201; ++block) chain.mine(wallet.address(1));
+
+    const auto bob = KeyPair::generate();
+    std::uint32_t next = wallet.next_index();
+    const auto transaction = create_hd_transaction(
+        chain, wallet, {{bob.address(), 6000 * COIN}}, parse_amount("0.001"), &next);
+    require(next == 3, "HD change address did not advance the receive index");
+    require(transaction.inputs.size() > 101, "HD payment did not select coins across addresses");
+
+    std::set<std::string> allowed;
+    for (std::uint32_t index = 0; index < 3; ++index) allowed.insert(hex(wallet.derive(index).public_key()));
+    std::set<std::string> used;
+    for (const auto& input : transaction.inputs) {
+        require(allowed.contains(hex(input.public_key)), "HD input used a key outside the receive chain");
+        used.insert(hex(input.public_key));
+    }
+    require(used.size() >= 2, "HD payment did not spend across derived addresses");
+
+    std::string error;
+    require(chain.submit_transaction(transaction, &error), "HD transaction rejected: " + error);
+    chain.mine(wallet.address(0));
+
+    require(chain.balance(bob.address()) == 6000 * COIN, "HD payment did not reach the destination");
+    require(chain.balance(wallet.address(2)) == 4'999'900'000LL, "HD change did not land on the next address");
+    require(chain.validate_chain(&error), "chain invalid after HD payment: " + error);
+}
+
 void merkle_commitment() {
     const auto alice = KeyPair::generate();
     Blockchain chain;
@@ -474,6 +603,9 @@ int main() {
     run("javascript compatibility vector", javascript_compatibility_vector);
     run("wallet file roundtrip", wallet_file_roundtrip);
     run("encrypted wallet roundtrip", encrypted_wallet_roundtrip);
+    run("HD derivation vectors", hd_derivation_vectors);
+    run("HD wallet roundtrip", hd_wallet_roundtrip);
+    run("HD payment across addresses", hd_payment_across_addresses);
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);

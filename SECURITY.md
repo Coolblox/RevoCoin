@@ -32,10 +32,15 @@ bug bounty and no guaranteed response time.
 - JavaScript wallets use scrypt (`N=32768, r=8, p=1`) with a 128-bit salt and
   AES-256-GCM. The address is bound as associated data.
 - C++ wallet files can be encrypted with PBKDF2-HMAC-SHA256 (600,000
-  iterations), a 128-bit salt, and AES-256-GCM with a 128-bit tag. The address
-  is bound as associated data.
+  iterations), a 128-bit salt, and AES-256-GCM with a 128-bit tag. Single-key
+  files bind the address as associated data; HD files bind the default receive
+  address. Both use the same audited encryption module and atomic replacement.
+- C++ HD wallets store a 32-byte seed. That seed derives every address in the
+  receive chain, so compromising the file or seed compromises the whole wallet,
+  not just one address.
 - C++ and JavaScript wallet files use different formats. Neither implementation
-  can open the other's wallet file directly.
+  can open the other's wallet file directly. HD keys agree when the same seed is
+  imported into either implementation.
 - Legacy C++ `RevoCoin wallet v1` and JavaScript v1 wallets are plaintext. They
   remain readable so existing users are not locked out. Use
   `wallet encrypt --passphrase ...` (JavaScript or C++) to upgrade a wallet.
@@ -78,6 +83,10 @@ bug bounty and no guaranteed response time.
 
 - The Qt wallet prompts for the passphrase when opening an encrypted C++ wallet
   and keeps the passphrase in memory while the wallet is unlocked.
+- The Qt wallet can create HD wallets and derive new receive addresses. The
+  decrypted seed stays in process memory while the wallet is unlocked; there is
+  no separate seed export screen in the GUI. Use the CLI `wallet seed` command
+  for an explicit backup.
 - There is no auto-lock, idle timeout, hardware signing, or secure enclave
   integration. Close the application when finished.
 - The Qt wallet stores its chain and wallet under the platform application data

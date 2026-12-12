@@ -16,7 +16,7 @@ does not claim real monetary value.
 | Second implementation | JavaScript Node.js reference with byte-compatible consensus |
 | First transaction demo | `npm run demo` mines, pays, confirms, and verifies |
 | Fair launch | Genesis output is zero and unspendable; no premine or founder allocation |
-| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted wallets in both implementations; HD wallets in JavaScript |
+| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted wallets and HD wallets with address rotation in both implementations |
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
@@ -53,16 +53,25 @@ does not claim real monetary value.
 - C++ peer transport with block and transaction relay.
 - Chain reorganization in the C++ node using cumulative work.
 - Encrypted wallets and passphrase handling in both implementations.
-- HD wallet derivation and address rotation.
+- JavaScript HD wallet derivation, encrypted seed storage, and address rotation.
 - Read-only public explorer mode and deployment files.
 
-Remaining for the next patch release:
+### v0.4.0 — HD wallets in C++
+
+- Domain-separated BIP32-style HD wallets in C++ with the same
+  `m/44'/82'/0'/0/index` path as JavaScript.
+- Passphrase-encrypted 32-byte seed storage with PBKDF2-HMAC-SHA256 and
+  AES-256-GCM, plus a shared C++ wallet-encryption module.
+- CLI creation, seed backup, HD-aware balance reporting, and spending across
+  derived addresses with change-address rotation.
+- Qt HD wallet creation, a one-click new receive address, aggregated balances,
+  and HD payments.
+- Fixed cross-language derivation vectors and a multi-address spend test.
+
+Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.
 - Peer discovery via a small bootstrap list and address gossip.
-
-### v0.4.0 — Verification and tooling
-
 - SPV wallet using the existing Merkle proof helpers.
 - Header-first synchronization and checkpoint support.
 - Chain pruning and compact storage.

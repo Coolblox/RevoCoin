@@ -29,8 +29,8 @@ small peer network.
   `libsecp256k1`, and a readable JavaScript reference implementation. Both speak
   the same HTTP/JSON peer protocol.
 - **Byte-level parity:** genesis, addresses, deterministic low-S signatures,
-  signature hashes, transaction ids, Merkle roots, and block JSON agree across
-  both implementations.
+  signature hashes, transaction ids, Merkle roots, block JSON, and HD key
+  derivation agree across both implementations.
 - **A real explorer:** blocks, transactions, addresses, UTXOs, mempool, and
   search are served locally without a database.
 - **Bitcoin-style fork choice:** both nodes follow the branch with the most
@@ -48,9 +48,10 @@ small peer network.
 
 Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
 a payment and mine a block to confirm it. You can set a passphrase when creating
-the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
-stores state under Qt's per-user `AppDataLocation` (typically
-`%APPDATA%\RevoCoin\RevoCoin`).
+the wallet; the GUI asks for it whenever it opens an encrypted wallet. Choose an
+HD wallet to derive a fresh receive address with one button; the balance covers
+every derived address. The GUI stores state under Qt's per-user `AppDataLocation`
+(typically `%APPDATA%\RevoCoin\RevoCoin`).
 
 ### First transaction demo
 
@@ -221,6 +222,12 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 .\build\Release\revocoin.exe wallet encrypt --wallet data/alice.dat --passphrase "correct horse"
 .\build\Release\revocoin.exe wallet info --wallet data/alice.dat --passphrase "correct horse"
 
+# HD wallet: seed-derived receive chain m/44'/82'/0'/0/index.
+.\build\Release\revocoin.exe wallet create --wallet data/hd.dat --hd --passphrase "correct horse"
+.\build\Release\revocoin.exe wallet create --wallet data/restored.dat --hd --seed HEX --passphrase "correct horse"
+.\build\Release\revocoin.exe wallet seed --wallet data/hd.dat --passphrase "correct horse"
+.\build\Release\revocoin.exe wallet info --wallet data/hd.dat --passphrase "correct horse" --data data/revocoin-chain.dat
+
 # Serve the node, optionally pulling from one or more peers.
 .\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
 
@@ -237,6 +244,13 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 Set `REVOCOIN_PASSPHRASE` instead of passing `--passphrase` to keep the
 passphrase out of shell history.
 
+C++ HD wallets derive `m/44'/82'/0'/0/index`, the same domain-separated scheme
+the JavaScript implementation uses. `wallet info` scans the receive chain with a
+20-address gap limit and reports the aggregated balance. `send` selects coins
+from any derived address and sends change to the next receive address, so the
+wallet advances its receive index after every payment. `wallet seed` prints the
+32-byte seed that restores the whole chain; treat it like the wallet itself.
+
 Other commands:
 
 - `selftest` runs crypto, mining, maturity, spending, and persistence checks.
@@ -248,7 +262,10 @@ Other commands:
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
 - `wallet encrypt` upgrades a plaintext v1 wallet to an encrypted v2 wallet and
-  refuses to overwrite an already encrypted file.
+  refuses to overwrite an already encrypted file. It works for both single-key
+  and HD wallet files.
+- `wallet seed` prints an HD wallet's raw 32-byte backup seed after
+  authentication. Single-key wallets have no seed and are backed up as files.
 
 The chain file stores the full block history and mempool in a versioned binary
 format (`RVCC`). Loading replays and validates every block before accepting the
@@ -309,10 +326,12 @@ npm.cmd test
   txid.
 
 The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-work
-fork choice, chain reorganization, and encrypted/HD wallets. `test/p2p.test.js`
-runs a real JavaScript node and a real C++ node together and checks cross-language
-chain import and block gossip. If the C++ binary is not present, the C++ tests are
-skipped and the rest of the suite still runs.
+fork choice, chain reorganization, and encrypted/HD wallets. Both suites contain
+the same fixed HD derivation vector, so a change that breaks cross-language key
+derivation fails in C++ and JavaScript. `test/p2p.test.js` runs a real JavaScript
+node and a real C++ node together and checks cross-language chain import and
+block gossip. If the C++ binary is not present, the C++ tests are skipped and the
+rest of the suite still runs.
 
 ## One-command GitHub release
 
@@ -359,6 +378,9 @@ The two implementations do not share storage files:
 - **C++ wallet:** `RevoCoin wallet v1` text with `secret=<hex>` and
   `address=<base58>`, or `RevoCoin wallet v2` with PBKDF2-HMAC-SHA256
   (600,000 iterations) and AES-256-GCM ciphertext.
+- **C++ HD wallet:** `RevoCoin HD wallet v1` with a plaintext `seed=<hex>` or an
+  AES-256-GCM-encrypted 32-byte seed, a default address, and the next receive
+  index. The authenticated data binds the file to its default address.
 - **JavaScript node:** JSON with the block array and mempool.
 - **JavaScript wallet:** JSON v1 with the address, compressed public key, and
   PKCS#8 PEM private key, or v2 with the private key encrypted by scrypt and
@@ -367,9 +389,10 @@ The two implementations do not share storage files:
 
 Both implementations support passphrase encryption with `wallet create
 --passphrase`, `wallet encrypt --passphrase`, or `REVOCOIN_PASSPHRASE`. Legacy
-plaintext wallets are still readable and can be upgraded in place. Wallet files
-are permission-restricted where the platform supports it, but this is not a
-hardware wallet or secure key store.
+plaintext wallets are still readable and can be upgraded in place. HD backups are
+raw 32-byte seeds, not BIP39 mnemonics; anyone with the seed can spend every
+derived address. Wallet files are permission-restricted where the platform
+supports it, but this is not a hardware wallet or secure key store.
 
 ## Source layout
 
@@ -379,8 +402,12 @@ hardware wallet or secure key store.
   proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence,
   cumulative-work fork choice, and reorganization.
 - `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, and gossip.
-- `cpp/src/wallet.cpp` — wallet files, passphrase encryption, coin selection,
-  transaction construction.
+- `cpp/src/wallet.cpp` — single-key wallet files, coin selection, transaction
+  construction.
+- `cpp/src/wallet_crypto.cpp` — shared PBKDF2 + AES-256-GCM wallet encryption
+  and atomic file replacement.
+- `cpp/src/hd.cpp` — domain-separated HD derivation, encrypted seed storage,
+  receive-chain balances, and multi-address spending.
 - `cpp/src/main.cpp` — C++ CLI, self-test, compatibility vectors.
 - `cpp/gui/` — Qt 6 desktop wallet.
 - `cpp/tests/core_tests.cpp` — C++ test suite.

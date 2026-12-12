@@ -10,6 +10,7 @@
 namespace revocoin {
 
 using Hash256 = std::array<std::uint8_t, 32>;
+using Sha512 = std::array<std::uint8_t, 64>;
 using PubKeyHash = std::array<std::uint8_t, 20>;
 
 // Base58Check version byte for RevoCoin addresses.  This chain is separate
@@ -20,6 +21,17 @@ constexpr std::uint8_t ADDRESS_VERSION = 0x52;
 Hash256 hash256(std::span<const std::uint8_t> data);
 // RIPEMD-160(SHA-256(data)), the hash used inside a Bitcoin-style address.
 PubKeyHash hash160(std::span<const std::uint8_t> data);
+
+// HMAC-SHA512, used by the BIP32-style HD derivation scheme.
+Sha512 hmac_sha512(std::span<const std::uint8_t> key, std::span<const std::uint8_t> data);
+
+// Adds a 32-byte tweak to a secp256k1 secret key modulo the curve order.
+// Throws when either input is invalid or the result is zero.
+std::array<std::uint8_t, 32> seckey_tweak_add(std::span<const std::uint8_t> secret,
+                                             std::span<const std::uint8_t> tweak);
+
+// Fills the buffer with bytes from the operating system CSPRNG.
+void random_bytes(std::span<std::uint8_t> bytes);
 
 std::string hex(std::span<const std::uint8_t> bytes);
 std::vector<std::uint8_t> from_hex(const std::string& text);

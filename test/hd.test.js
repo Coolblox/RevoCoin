@@ -43,6 +43,15 @@ test('HD paths are validated and hardened segments are supported', () => {
   assert.equal(deriveWallet(Buffer.alloc(32, 1)).path, DEFAULT_HD_PATH);
 });
 
+test('HD derivation matches the fixed C++ cross-language vector', () => {
+  const seed = Buffer.from('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f', 'hex');
+  const first = deriveReceiveWallet(seed, 0);
+  assert.equal(first.address, 'aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY');
+  assert.equal(first.publicKey, '035af2c1e1c9ae42d618a6ec5a95287576aff5ad844a67ce536d742a67d94f2b9d');
+  assert.equal(deriveReceiveWallet(seed, 1).address, 'aMrVarerwN9DzK6RterWEpNW2bpEz5dpfi');
+  assert.equal(deriveReceiveWallet(seed, 2).address, 'aKWeVx7RPhkFmJhv9i2XsyJRX2sxgt3fbU');
+});
+
 test('an encrypted HD wallet stores no plaintext seed and requires its passphrase', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-hd-'));
   const file = path.join(directory, 'hd.json');

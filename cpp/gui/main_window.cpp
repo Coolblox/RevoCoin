@@ -183,8 +183,15 @@ MainWindow::MainWindow() {
     receive_address->setFont(mono_font());
     receive_layout->addWidget(receive_address);
     receive_address_ = receive_address;
+    auto* receive_actions = new QHBoxLayout;
     auto* receive_copy = new QPushButton("Copy address");
-    receive_layout->addWidget(receive_copy, 0, Qt::AlignLeft);
+    receive_actions->addWidget(receive_copy);
+    new_receive_ = new QPushButton("New receive address");
+    new_receive_->setEnabled(false);
+    new_receive_->setToolTip("Derive the next address in the HD receive chain");
+    receive_actions->addWidget(new_receive_);
+    receive_actions->addStretch();
+    receive_layout->addLayout(receive_actions);
     receive_layout->addStretch();
     pages->addWidget(receive);
 
@@ -248,6 +255,7 @@ MainWindow::MainWindow() {
     connect(mine_, &QPushButton::clicked, this, [this] { mine_blocks(1); });
     connect(mine_mature_, &QPushButton::clicked, this, [this] { mine_blocks(100); });
     connect(send_, &QPushButton::clicked, this, [this] { send_payment(); });
+    connect(new_receive_, &QPushButton::clicked, this, [this] { new_receive_address(); });
     connect(copy_, &QPushButton::clicked, this, [this] {
         QApplication::clipboard()->setText(address_->toPlainText());
         copy_->setText("Copied");
@@ -259,10 +267,6 @@ MainWindow::MainWindow() {
         connect(navigation[index], &QPushButton::clicked, this, [pages, index] { pages->setCurrentIndex(index); });
 
     refresh();
-    // Refresh the second copy of the address widget as well.
-    if (wallet_) {
-        receive_address->setPlainText(QString::fromStdString(wallet_->address()));
-    }
 }
 
 void MainWindow::load_state() {
@@ -277,6 +281,25 @@ void MainWindow::load_state() {
     }
     if (!QFile::exists(wallet_path_)) return;
     try {
+        if (revocoin::HdWallet::is_hd(wallet_path_.toStdString())) {
+            if (!revocoin::HdWallet::is_encrypted(wallet_path_.toStdString())) {
+                hd_wallet_ = revocoin::HdWallet::load(wallet_path_.toStdString());
+                return;
+            }
+            while (!hd_wallet_) {
+                bool accepted = false;
+                const auto passphrase = QInputDialog::getText(
+                    this, "Unlock wallet", "Wallet passphrase:", QLineEdit::Password, QString(), &accepted);
+                if (!accepted) break;
+                try {
+                    hd_wallet_ = revocoin::HdWallet::load(wallet_path_.toStdString(), passphrase.toStdString());
+                    wallet_passphrase_ = passphrase;
+                } catch (const std::exception& error) {
+                    report_error("Could not open wallet", QString::fromUtf8(error.what()));
+                }
+            }
+            return;
+        }
         if (!revocoin::Wallet::is_encrypted(wallet_path_.toStdString())) {
             wallet_ = revocoin::Wallet::load(wallet_path_.toStdString());
             return;
@@ -300,7 +323,28 @@ void MainWindow::load_state() {
 
 void MainWindow::save_state() {
     chain_.save(chain_path_.toStdString());
-    if (wallet_) wallet_->save(wallet_path_.toStdString(), wallet_passphrase_.toStdString());
+    if (hd_wallet_)
+        hd_wallet_->save(wallet_path_.toStdString(), wallet_passphrase_.toStdString());
+    else if (wallet_)
+        wallet_->save(wallet_path_.toStdString(), wallet_passphrase_.toStdString());
+}
+
+std::string MainWindow::receive_address() const {
+    if (hd_wallet_) return hd_wallet_->address(hd_wallet_->next_index());
+    if (wallet_) return wallet_->address();
+    return {};
+}
+
+void MainWindow::new_receive_address() {
+    if (!hd_wallet_) return;
+    try {
+        hd_wallet_->set_next_index(hd_wallet_->next_index() + 1);
+        save_state();
+        refresh();
+        statusBar()->showMessage("Derived a new receive address");
+    } catch (const std::exception& error) {
+        report_error("Could not derive a new address", QString::fromUtf8(error.what()));
+    }
 }
 
 void MainWindow::report_error(const QString& title, const QString& message) {
@@ -308,11 +352,19 @@ void MainWindow::report_error(const QString& title, const QString& message) {
 }
 
 void MainWindow::create_wallet() {
-    if (wallet_) {
+    if (wallet_ || hd_wallet_) {
         const auto answer = QMessageBox::question(this, "Create a new wallet?",
                                                   "The existing wallet file will be replaced. Its private key cannot be recovered. Continue?");
         if (answer != QMessageBox::Yes) return;
     }
+
+    const auto kind = QMessageBox::question(
+        this, "Wallet type",
+        "Create an HD wallet with rotating receive addresses?\n\n"
+        "Yes: HD wallet (m/44'/82'/0'/0/index)\nNo: single-key wallet",
+        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+    if (kind == QMessageBox::Cancel) return;
+    const bool hd = kind == QMessageBox::Yes;
 
     bool accepted = false;
     const auto passphrase = QInputDialog::getText(
@@ -332,26 +384,35 @@ void MainWindow::create_wallet() {
     }
 
     try {
-        wallet_ = revocoin::Wallet::create();
-        wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
+        wallet_.reset();
+        hd_wallet_.reset();
+        if (hd) {
+            hd_wallet_ = revocoin::HdWallet::generate();
+            hd_wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
+        } else {
+            wallet_ = revocoin::Wallet::create();
+            wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
+        }
         wallet_passphrase_ = passphrase;
         send_status_->clear();
         refresh();
-        statusBar()->showMessage(passphrase.isEmpty() ? "Wallet created" : "Encrypted wallet created");
+        const auto message = QString("%1 wallet created").arg(hd ? "HD" : "Single-key");
+        statusBar()->showMessage(passphrase.isEmpty() ? message : message + " (encrypted)");
     } catch (const std::exception& error) {
         report_error("Could not create the wallet", QString::fromUtf8(error.what()));
     }
 }
 
 void MainWindow::mine_blocks(int count) {
-    if (!wallet_) {
+    if (!wallet_ && !hd_wallet_) {
         report_error("No wallet", "Create a wallet before mining.");
         return;
     }
+    const auto address = receive_address();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     try {
         for (int i = 0; i < count; ++i) {
-            chain_.mine(wallet_->address());
+            chain_.mine(address);
             if (count > 20 && i % 10 == 0) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         }
         save_state();
@@ -364,7 +425,7 @@ void MainWindow::mine_blocks(int count) {
 }
 
 void MainWindow::send_payment() {
-    if (!wallet_) {
+    if (!wallet_ && !hd_wallet_) {
         report_error("No wallet", "Create a wallet before sending.");
         return;
     }
@@ -374,16 +435,29 @@ void MainWindow::send_payment() {
         const auto fee_text = send_fee_->text().trimmed();
         if (!fee_text.isEmpty() && fee_text != "0" && fee_text != "0.0" && fee_text != "0.00000000")
             fee = revocoin::parse_amount(fee_text.toStdString());
-        auto transaction = revocoin::create_transaction(
-            chain_, wallet_->key(), {{send_to_->text().toStdString(), amount}}, fee);
+
+        revocoin::SignedTransaction transaction;
+        std::uint32_t next_receive = 0;
+        if (hd_wallet_) {
+            next_receive = hd_wallet_->next_index();
+            transaction = revocoin::create_hd_transaction(
+                chain_, *hd_wallet_, {{send_to_->text().toStdString(), amount}}, fee, &next_receive);
+        } else {
+            transaction = revocoin::create_transaction(
+                chain_, wallet_->key(), {{send_to_->text().toStdString(), amount}}, fee);
+        }
+
         const auto txid = revocoin::hash_to_string(transaction.id());
         std::string error;
         if (!chain_.submit_transaction(transaction, &error))
             throw std::runtime_error(error);
+        if (hd_wallet_) hd_wallet_->set_next_index(next_receive);
         save_state();
         refresh();
-        send_status_->setText(QString("Accepted into the mempool.\n%1\nMine a block to confirm it.")
-                                  .arg(QString::fromStdString(txid)));
+        QString message = QString("Accepted into the mempool.\n%1\nMine a block to confirm it.")
+                              .arg(QString::fromStdString(txid));
+        if (hd_wallet_) message += QString("\nNext receive index: %1").arg(next_receive);
+        send_status_->setText(message);
         statusBar()->showMessage("Transaction accepted");
     } catch (const std::exception& error) {
         report_error("Payment failed", QString::fromUtf8(error.what()));
@@ -393,13 +467,17 @@ void MainWindow::send_payment() {
 void MainWindow::refresh() {
     height_->setText(QString::number(chain_.height()));
     tip_->setText(QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())));
-    if (wallet_) {
-        const auto address = QString::fromStdString(wallet_->address());
+    if (wallet_ || hd_wallet_) {
+        const auto address = QString::fromStdString(receive_address());
         address_->setPlainText(address);
         receive_address_->setPlainText(address);
-        balance_->setText(rvc(chain_.balance(wallet_->address())));
-        spendable_->setText(rvc(chain_.spendable_balance(wallet_->address())));
+        const auto balance = hd_wallet_ ? hd_wallet_->balance(chain_) : chain_.balance(wallet_->address());
+        const auto spendable = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
+                                          : chain_.spendable_balance(wallet_->address());
+        balance_->setText(rvc(balance));
+        spendable_->setText(rvc(spendable));
         copy_->setEnabled(true);
+        new_receive_->setEnabled(hd_wallet_.has_value());
         mine_->setEnabled(true);
         mine_mature_->setEnabled(true);
         send_->setEnabled(true);
@@ -409,6 +487,7 @@ void MainWindow::refresh() {
         balance_->setText("0.00000000 RVC");
         spendable_->setText("0.00000000 RVC");
         copy_->setEnabled(false);
+        new_receive_->setEnabled(false);
         mine_->setEnabled(false);
         mine_mature_->setEnabled(false);
         send_->setEnabled(false);
@@ -441,7 +520,9 @@ void MainWindow::refresh() {
 
     QString info;
     info += "Chain file:    " + chain_path_ + "\n";
-    info += "Wallet file:   " + wallet_path_ + "\n\n";
+    info += "Wallet file:   " + wallet_path_ + "\n";
+    info += "Wallet type:   " +
+            QString(hd_wallet_ ? "HD (rotating receive chain)" : (wallet_ ? "single-key" : "none")) + "\n\n";
     info += QString("Height:        %1\n").arg(chain_.height());
     info += "Best block:    " + QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())) + "\n";
     info += "Genesis:       " + QString::fromStdString(revocoin::hash_to_string(revocoin::Blockchain::genesis_hash())) + "\n";
