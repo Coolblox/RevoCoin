@@ -2,6 +2,23 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.6.1] — 2026-12-13
+
+### Fixed
+
+- The C++ public relay now enforces mutation rate limits inside its route
+  handlers, after cpp-httplib has read the POST body. Sending a 429 from the
+  pre-routing handler closed the socket with unread data, and Windows could
+  reset the connection before the client read the response. Rate-limited
+  miners now reliably receive `429` with `Retry-After`.
+- The C++ public-relay test pins a forwarded client identity, uses a fresh
+  connection for each submission, and reports the transport error and relay
+  state if a response is lost.
+
+### Changed
+
+- Version bumped to `0.6.1`.
+
 ## [0.6.0] — 2026-12-12
 
 ### Added

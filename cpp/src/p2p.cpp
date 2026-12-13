@@ -447,20 +447,18 @@ private:
                 response.set_header("Access-Control-Allow-Origin", "*");
 
             if (!options_.public_relay) return httplib::Server::HandlerResponse::Unhandled;
+            // POST bodies have not been read yet at this point. Answering 429
+            // here closes the socket with unread data, which can reset the
+            // response on Windows. Mutation limits run in the route handlers
+            // after cpp-httplib has consumed the body.
+            if (request.method == "POST")
+                return httplib::Server::HandlerResponse::Unhandled;
             const auto client = client_ip(request, options_.trust_proxy);
             const auto request_decision = request_limiter_.consume("request:" + client);
             if (!request_decision.allowed) {
                 response.set_header("Retry-After", std::to_string(request_decision.retry_after));
                 send_error(response, 429, "request rate limit exceeded");
                 return httplib::Server::HandlerResponse::Handled;
-            }
-            if (request.method == "POST") {
-                const auto block_decision = block_limiter_.consume("block:" + client);
-                if (!block_decision.allowed) {
-                    response.set_header("Retry-After", std::to_string(block_decision.retry_after));
-                    send_error(response, 429, "block submission rate limit exceeded");
-                    return httplib::Server::HandlerResponse::Handled;
-                }
             }
             return httplib::Server::HandlerResponse::Unhandled;
         });
@@ -555,6 +553,7 @@ private:
         });
 
         http_.Post("/transactions", [this](const httplib::Request& request, httplib::Response& response) {
+            if (!allow_post(request, response)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
                 if (options_.public_relay)
@@ -578,6 +577,7 @@ private:
         });
 
         http_.Post("/blocks", [this](const httplib::Request& request, httplib::Response& response) {
+            if (!allow_post(request, response)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
                 const auto block = block_from_json(parse_body(request.body));
@@ -605,6 +605,7 @@ private:
         });
 
         http_.Post("/mine", [this](const httplib::Request& request, httplib::Response& response) {
+            if (!allow_post(request, response)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
                 if (options_.public_relay)
@@ -631,6 +632,27 @@ private:
                 send_error(response, 400, error.what());
             }
         });
+    }
+
+    // Rate-limit a mutation after cpp-httplib has read its body.  Keeping this
+    // out of the pre-routing handler avoids closing a socket with unread bytes,
+    // which can discard the 429 response.
+    bool allow_post(const httplib::Request& request, httplib::Response& response) {
+        if (!options_.public_relay) return true;
+        const auto client = client_ip(request, options_.trust_proxy);
+        const auto request_decision = request_limiter_.consume("request:" + client);
+        if (!request_decision.allowed) {
+            response.set_header("Retry-After", std::to_string(request_decision.retry_after));
+            send_error(response, 429, "request rate limit exceeded");
+            return false;
+        }
+        const auto block_decision = block_limiter_.consume("block:" + client);
+        if (!block_decision.allowed) {
+            response.set_header("Retry-After", std::to_string(block_decision.retry_after));
+            send_error(response, 429, "block submission rate limit exceeded");
+            return false;
+        }
+        return true;
     }
 
     Blockchain& chain_;

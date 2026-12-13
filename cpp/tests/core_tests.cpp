@@ -648,7 +648,9 @@ void public_relay_mode() {
     const auto first = submit("203.0.113.7");
     require(first && first->status == 400, "invalid block was not rejected before the rate limit");
     const auto second = submit("203.0.113.7");
-    require(second, "second block submission failed at the transport level");
+    require(second, std::string("second block submission failed at the transport level: ") +
+                        httplib::to_string(second.error()) +
+                        (limited.running() ? " (relay still running)" : " (relay stopped)"));
     require(second->status == 429,
             "public relay did not rate limit block submissions (status " +
                 std::to_string(second->status) + ")");
