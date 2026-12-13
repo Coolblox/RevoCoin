@@ -42,6 +42,11 @@ Cloudflare prints a `https://<random>.trycloudflare.com` URL. It changes each ru
 Use a named tunnel and your own domain for a stable address. Keep the relay bound
 to `127.0.0.1`; the tunnel is the only public listener.
 
+A public or read-only relay sends `Access-Control-Allow-Origin: *` on `GET`
+responses, so the static project site can read `/status` from another origin.
+`POST` responses do not carry the header. The site does not submit blocks; miners
+use the command below.
+
 When the relay is behind a trusted tunnel or reverse proxy, add `--trust-proxy`
 so per-IP limits use `CF-Connecting-IP` or the first `X-Forwarded-For` entry:
 
@@ -82,6 +87,10 @@ The relay starts at genesis when its data file does not exist. To seed it from a
 existing chain, stop the writable node or copy its data file, then start the
 relay on the copy. The relay can also pull from another node with `--peer`, so a
 small VPS relay can follow a home node without exposing the home node.
+
+To advertise a stable relay from the project website, set `relay` in
+`site/config.js` to its public HTTPS origin. Leave it empty while no stable relay
+exists; a temporary quick-tunnel URL should not be committed.
 
 ## Mine from anywhere
 

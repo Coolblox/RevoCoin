@@ -27,9 +27,11 @@ Use language close to this:
 1. **The repository** with source, tests, license, and contribution guide.
 2. **The whitepaper** at `docs/WHITEPAPER.md`.
 3. **A tagged release** with Windows binaries and checksums.
-4. **The explorer** running on a stable local or hosted address.
-5. **The demo** command so a new user can see a payment in under a minute.
-6. **A short quick-start page** based on the README.
+4. **The static project site** at `https://coolblox.github.io/RevoCoin/`, with a
+   live-network panel only when a stable relay is configured.
+5. **The explorer** running locally, or hosted separately behind a read-only
+   explorer or public relay deployment.
+6. **A short quick-start page** based on the README; the project site includes it.
 
 ## Five-minute demo script
 

@@ -92,19 +92,26 @@ test('a public relay accepts blocks but not mining or transaction submission', a
   assert.equal(health.public, true);
   assert.equal(health.readOnly, false);
 
+  // A static explorer on another origin can read status without credentials.
+  let response = await fetch(`${base}/status`);
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+
   for (const [route, body, pattern] of [
     ['/mine', { address: alice.address }, /local-only/],
     ['/transactions', {}, /disabled/],
   ]) {
-    const response = await postJson(`${base}${route}`, body);
+    response = await postJson(`${base}${route}`, body);
     assert.equal(response.status, 403, `${route} should be disabled`);
+    assert.equal(response.headers.get('access-control-allow-origin'), null,
+      'mutations must not expose a cross-origin read');
     assert.match((await response.json()).error, pattern);
   }
 
   // A miner builds the block locally.  The relay only sees the finished block.
   const source = new RevoNode();
   const block = source.mine(alice.address);
-  let response = await postJson(`${base}/blocks`, block);
+  response = await postJson(`${base}/blocks`, block);
   assert.equal(response.status, 201);
   assert.equal(node.height, 1);
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
@@ -316,8 +323,13 @@ test('the C++ public relay rejects mining but accepts blocks and remote mining',
     return status.height === 1 && status.public === true;
   }, `C++ public relay did not sync${stderr ? ` (${stderr.trim()})` : ''}`);
 
-  let response = await postJson(`${cppUrl}/mine`, { address: bob.address });
+  let response = await fetch(`${cppUrl}/status`);
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+
+  response = await postJson(`${cppUrl}/mine`, { address: bob.address });
   assert.equal(response.status, 403, 'C++ public relay must reject POST /mine');
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
   response = await postJson(`${cppUrl}/transactions`, {});
   assert.equal(response.status, 403, 'C++ public relay must reject POST /transactions');
 

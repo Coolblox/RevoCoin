@@ -440,6 +440,12 @@ private:
             response.set_header("X-Content-Type-Options", "nosniff");
             response.set_header("X-Frame-Options", "DENY");
 
+            // Static explorers on another origin may read public chain data.
+            // Restrict the wildcard to GET so browsers cannot read mutation
+            // results; these routes never use credentials.
+            if ((options_.public_relay || options_.read_only) && request.method == "GET")
+                response.set_header("Access-Control-Allow-Origin", "*");
+
             if (!options_.public_relay) return httplib::Server::HandlerResponse::Unhandled;
             const auto client = client_ip(request, options_.trust_proxy);
             const auto request_decision = request_limiter_.consume("request:" + client);
@@ -461,6 +467,7 @@ private:
 
         http_.Get("/health", [this](const httplib::Request&, httplib::Response& response) {
             std::lock_guard lock(mutex_);
+            response.set_header("Cache-Control", "no-store");
             send_json(response, 200, json{
                 {"ok", true},
                 {"height", chain_.height()},
@@ -473,6 +480,7 @@ private:
 
         http_.Get("/status", [this](const httplib::Request&, httplib::Response& response) {
             std::lock_guard lock(mutex_);
+            response.set_header("Cache-Control", "no-store");
             const auto tip = chain_.tip().hash();
             send_json(response, 200, json{
                 {"height", chain_.height()},

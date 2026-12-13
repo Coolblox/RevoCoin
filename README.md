@@ -9,6 +9,12 @@ signed transactions, UTXOs, a hash-linked timestamp server, proof-of-work,
 Merkle commitments, halving issuance, fees, wallets, a block explorer, and a
 small peer network.
 
+**Website:** [coolblox.github.io/RevoCoin](https://coolblox.github.io/RevoCoin/)
+— the stable project page, with quick start, network status, parameters, and
+documentation links. The live explorer runs with your own node or a public relay.
+
+- [Website](https://coolblox.github.io/RevoCoin/)
+- [Latest release](https://github.com/Coolblox/RevoCoin/releases/latest)
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
@@ -170,8 +176,27 @@ publish it through an outbound Cloudflare Tunnel or a VPS reverse proxy; never
 expose the writable node. See [docs/DEPLOY.md](docs/DEPLOY.md) and
 [docs/MINING.md](docs/MINING.md).
 
+Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
+responses, so the static project site can read `/status` and other public chain
+data from another origin. Mutation responses do not carry the header. CORS is a
+read convenience, not authentication; it never grants access to a wallet or a
+write route.
+
 The explorer derives address activity by scanning the chain and mempool; there
 is no separate address index yet.
+
+## Website
+
+The stable project site is [coolblox.github.io/RevoCoin](https://coolblox.github.io/RevoCoin/),
+built from [`site/`](site/) and deployed by
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml). It is static HTML,
+CSS, and JavaScript with no third-party dependencies and no build step.
+
+The page is static by design: GitHub Pages cannot host a node. To show live
+network data, set `relay` in [`site/config.js`](site/config.js) to a public relay,
+or append `?relay=https://relay.example.com` to the URL for a one-off demo. The
+live panel only calls `GET /status`. Keep temporary tunnel URLs out of
+`site/config.js`; use a named tunnel or a stable VPS relay instead.
 
 ## Peer network
 
@@ -379,7 +404,9 @@ npm.cmd test
 
 The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-work
 fork choice, chain reorganization, encrypted/HD wallets, public-relay policy,
-per-IP rate limiting, proxy-header handling, and remote mining. Both suites
+per-IP rate limiting, proxy-header handling, CORS, and remote mining.
+`npm.cmd run check:site` verifies the static site's local assets, anchors, CSP,
+and relay configuration. Both suites
 contain the same fixed HD derivation vector, so a change that breaks
 cross-language key derivation fails in C++ and JavaScript. `test/p2p.test.js` and
 `test/public.test.js` run real JavaScript and C++ nodes together and check
@@ -411,15 +438,21 @@ The dry run prints every action without calling GitHub. The real run reads the
 release notes from `docs/releases/v<version>.md`, so bump the file and version
 before publishing a new release.
 
+The publisher defaults the repository homepage to the project's GitHub Pages URL
+(`https://<owner>.github.io/<repo>/`) so the public link stays stable. Override
+it with `REVOCOIN_HOMEPAGE` or `--homepage`, or pass `--no-homepage` to leave the
+field unchanged.
+
 Optional `.env` values:
 
-- `REVOCOIN_HOMEPAGE` — public explorer URL to show on the repository page.
+- `REVOCOIN_HOMEPAGE` — override the repository website.
 - `RENDER_DEPLOY_HOOK_URL` — Render deploy hook to trigger after publishing.
 
 Useful flags: `--skip-build`, `--skip-metadata`, `--skip-release`, `--no-qt`,
 `--allow-dirty`, `--repo owner/name`, `--tag vX.Y.Z`, `--notes path`,
-`--title text`, `--homepage URL`, and `--version X.Y.Z`. With npm, put flags
-after `--`, for example `npm.cmd run publish:github -- --skip-build`.
+`--title text`, `--homepage URL`, `--no-homepage`, and `--version X.Y.Z`. With
+npm, put flags after `--`, for example
+`npm.cmd run publish:github -- --skip-build`.
 
 Do not commit `.env`; it is gitignored.
 
@@ -472,9 +505,12 @@ supports it, but this is not a hardware wallet or secure key store.
 - `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
 - `src/hd.js` — BIP32-style HD derivation and HD payments.
 - `src/cli.js` — JavaScript CLI and launch demo.
+- `site/` — static GitHub Pages site: HTML, CSS, optional live-status client.
+- `scripts/check-site.mjs` — static-site checks used by CI.
 - `docs/` — whitepaper, roadmap, launch kit, deployment, and mining guides.
 - `test/` — Node test runner tests, including cross-implementation parity.
 - `.github/workflows/ci.yml` — Windows C++ and JavaScript CI.
+- `.github/workflows/pages.yml` — GitHub Pages deployment from `site/`.
 
 ## Security boundary
 

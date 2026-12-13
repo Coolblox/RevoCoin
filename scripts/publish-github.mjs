@@ -56,6 +56,7 @@ const skipMetadata = has('--skip-metadata');
 const skipRelease = has('--skip-release');
 const allowDirty = has('--allow-dirty');
 const includeQt = !has('--no-qt');
+const noHomepage = has('--no-homepage');
 
 if (has('--help') || has('-h')) {
   console.log(`Usage: node scripts/publish-github.mjs [options]
@@ -76,7 +77,8 @@ Options:
   --version X.Y.Z       version used for the default tag
   --notes path          release notes Markdown file
   --title text          release title (default: first heading in notes)
-  --homepage URL        repository website
+  --homepage URL        repository website (default: the repo's GitHub Pages URL)
+  --no-homepage         leave the repository website unchanged
   --description text    repository description
 
 Environment:
@@ -92,7 +94,7 @@ const version = value('--version', packageJson.version);
 const tag = value('--tag', `v${version}`);
 const description = value('--description',
   'A separate, educational Bitcoin-whitepaper-style chain: C++20 node, JavaScript reference implementation, Qt wallet, block explorer, and peer sync with cumulative-work fork choice. No premine. No real monetary value.');
-const homepage = value('--homepage', process.env.REVOCOIN_HOMEPAGE ?? '').trim();
+const homepageOverride = value('--homepage', process.env.REVOCOIN_HOMEPAGE ?? '').trim();
 const renderHook = (process.env.RENDER_DEPLOY_HOOK_URL ?? '').trim();
 const token = (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? '').trim();
 
@@ -130,6 +132,12 @@ if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
   console.error('error: cannot determine the GitHub repository; pass --repo owner/name.');
   process.exit(1);
 }
+
+// A project site lives at https://<owner>.github.io/<repo>/.  This is the
+// stable front door; keep it independent of any tunnel or demo deployment.
+const [repoOwner, repoName] = repo.split('/');
+const pagesHomepage = `https://${repoOwner.toLowerCase()}.github.io/${repoName}/`;
+const homepage = noHomepage ? '' : (homepageOverride || pagesHomepage);
 
 const dirty = gitOutput(['status', '--porcelain']) !== '';
 if (dirty) {
@@ -195,6 +203,7 @@ console.log(`RevoCoin GitHub publish${dryRun ? ' (dry run)' : ''}`);
 console.log(`  repository: ${repo}`);
 console.log(`  release:    ${tag}`);
 console.log(`  title:      ${title}`);
+console.log(`  homepage:   ${homepage || '(unchanged)'}`);
 
 if (!skipBuild && !dryRun) {
   console.log('\n[1/5] Building C++ release binaries');

@@ -182,6 +182,7 @@ test('read-only mode serves the explorer but rejects every mutation', async (t) 
   response = await fetch(`${base}/`);
   assert.equal(response.status, 200);
   response = await fetch(`${base}/status`);
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
   assert.equal((await response.json()).readOnly, true);
 
   for (const [path, body] of [

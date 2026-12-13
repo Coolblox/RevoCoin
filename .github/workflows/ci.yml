@@ -27,3 +27,9 @@ jobs:
 
       - name: JavaScript tests and parity
         run: npm.cmd test
+
+      - name: Static site checks
+        run: |
+          node --check site/app.js
+          node --check site/config.js
+          node scripts/check-site.mjs

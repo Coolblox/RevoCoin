@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*">
+<title>RevoCoin — a blockchain you can read, run, and break</title>
+<meta name="description" content="RevoCoin is a separate, educational Bitcoin-whitepaper-style chain with a C++20 node, a readable JavaScript reference, a Qt wallet, and a built-in explorer. No premine. No real monetary value.">
+<meta name="theme-color" content="#080b10">
+<link rel="canonical" href="https://coolblox.github.io/RevoCoin/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="RevoCoin — a blockchain you can read, run, and break">
+<meta property="og:description" content="An educational Bitcoin-whitepaper-style chain with a C++20 node, JavaScript reference, Qt wallet, and explorer. No premine. No real monetary value.">
+<meta property="og:url" content="https://coolblox.github.io/RevoCoin/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="config.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./" aria-label="RevoCoin home">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="coin" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#ffb347"></stop>
+            <stop offset="1" stop-color="#f7931a"></stop>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="30" fill="url(#coin)"></circle>
+        <path fill="#171006" d="M22 14h13.5c7.5 0 12.5 4.4 12.5 11 0 4.4-2.3 7.8-6 9.4L49 50h-8.6l-5.6-13.5H30V50h-8V14zm8 6.8v9h5c3.2 0 5-1.7 5-4.5s-1.8-4.5-5-4.5h-5z"></path>
+      </svg>
+      <span>Revo<span class="accent">Coin</span></span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#overview">Overview</a>
+      <a href="#run">Run it</a>
+      <a href="#network">Network</a>
+      <a href="#parameters">Parameters</a>
+      <a href="#docs">Docs</a>
+      <a class="nav-github" href="https://github.com/Coolblox/RevoCoin">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>Educational Bitcoin-whitepaper-style chain</p>
+        <h1>A blockchain you can <span class="accent">read, run, and break.</span></h1>
+        <p class="lede">RevoCoin is a separate peer-to-peer chain with its own genesis, addresses, and ports. It never connects to Bitcoin. A C++20 node and a readable JavaScript reference share one consensus, one wire protocol, and the same test vectors.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#run">Start in 60 seconds</a>
+          <a class="button ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">Read the whitepaper</a>
+        </div>
+        <ul class="trust-list" aria-label="Project principles">
+          <li>No premine</li>
+          <li>No founder allocation</li>
+          <li>No token sale</li>
+          <li>No Bitcoin connection</li>
+        </ul>
+      </div>
+
+      <div class="hero-card" aria-label="Quick start terminal">
+        <div class="terminal-bar">
+          <span class="terminal-dot red"></span>
+          <span class="terminal-dot yellow"></span>
+          <span class="terminal-dot green"></span>
+          <span class="terminal-title">quick start</span>
+        </div>
+        <pre class="terminal"><code><span class="prompt">$</span> git clone https://github.com/Coolblox/RevoCoin.git
+<span class="prompt">$</span> cd RevoCoin
+<span class="prompt">$</span> node src/cli.js demo
+
+<span class="ok">✓</span> mined 101 blocks
+<span class="ok">✓</span> paid 10 RVC to a second wallet
+<span class="ok">✓</span> confirmed in block 101
+<span class="ok">✓</span> chain valid</code></pre>
+        <div class="terminal-foot">Node 22+ · no npm dependencies · runs in memory</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="overview">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">What it is</p>
+        <h2>Small enough to read. Real enough to learn from.</h2>
+        <p class="section-lede">The point is not a new currency. The point is a complete, runnable example of the ideas in the Bitcoin whitepaper — without hiding the hard parts.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"></path><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"></path></svg>
+          </div>
+          <h3>Consensus you can inspect</h3>
+          <p>Signed UTXO transactions, SHA-256d proof-of-work, Merkle commitments, halving issuance, fees, coinbase maturity, and cumulative-work fork choice.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6 2 12l6 6"></path><path d="m16 6 6 6-6 6"></path></svg>
+          </div>
+          <h3>Two implementations, one chain</h3>
+          <p>A C++20 node and Qt wallet for the system build; a compact JavaScript reference for reading. Genesis, addresses, signatures, transaction ids, and HD derivation are tested for byte-level parity.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          </div>
+          <h3>An explorer built in</h3>
+          <p>Blocks, transactions, addresses, UTXOs, mempool, and search are server-rendered with no JavaScript and no third-party assets. Read-only and public-relay modes are one flag apart.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.4 8.4 8 9 4.6-.6 8-4.6 8-9V6l-8-3z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          </div>
+          <h3>A public relay without a wallet</h3>
+          <p>A relay serves reads and accepts validated finished blocks. Miners validate the chain locally and submit only the block; the relay never receives a private key.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="run">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Run it</p>
+        <h2>From clone to chain in one command.</h2>
+        <p class="section-lede">No npm install, no build step, and no wallet setup for the demo. You need Node 22 or newer. The C++ node is a separate CMake build.</p>
+      </div>
+      <div class="run-grid">
+        <article class="step">
+          <div class="step-number">01</div>
+          <h3>Run the in-memory demo</h3>
+          <p>Mine 101 blocks, pay a second wallet, confirm the payment, and validate the chain. Nothing is written to disk.</p>
+          <pre class="cmd"><code>node src/cli.js demo</code></pre>
+        </article>
+        <article class="step">
+          <div class="step-number">02</div>
+          <h3>Open the local explorer</h3>
+          <p>Start a writable node on loopback and open the built-in explorer at <code>127.0.0.1:28444</code>.</p>
+          <pre class="cmd"><code>node src/cli.js start</code></pre>
+        </article>
+        <article class="step">
+          <div class="step-number">03</div>
+          <h3>Mine against a relay</h3>
+          <p>Fetch and validate the chain locally, mine on your machine, and submit only the finished block.</p>
+          <pre class="cmd"><code>node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --blocks 1</code></pre>
+        </article>
+        <article class="step">
+          <div class="step-number">04</div>
+          <h3>Build the C++ node</h3>
+          <p>CMake fetches pinned dependencies. The Qt desktop wallet is an optional target.</p>
+          <pre class="cmd"><code>cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release</code></pre>
+        </article>
+      </div>
+      <p class="section-note">The explorer binds to loopback by default. To share it, publish a <code>--read-only</code> explorer or a <code>--public</code> block relay behind an outbound tunnel or reverse proxy. Never expose the writable node. <a href="https://github.com/Coolblox/RevoCoin#quick-start">Full build and test instructions</a></p>
+    </div>
+  </section>
+
+  <section class="section" id="network">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Network</p>
+        <h2>The homepage is static. The chain is not.</h2>
+        <p class="section-lede">GitHub Pages cannot host a node, so the live panel stays honest: it reads a relay only when one is configured. Point it at your own public relay, or run the explorer locally.</p>
+      </div>
+      <div class="network-grid">
+        <div class="status-card" id="status-card" data-state="unconfigured" aria-live="polite">
+          <div class="status-head">
+            <div>
+              <p class="status-label">Public network</p>
+              <h3 id="status-title">No relay advertised</h3>
+            </div>
+            <span class="status-dot" aria-hidden="true"></span>
+          </div>
+          <dl class="status-grid">
+            <div><dt>Height</dt><dd id="stat-height">—</dd></div>
+            <div><dt>Unspent</dt><dd id="stat-unspent">—</dd></div>
+            <div><dt>Mempool</dt><dd id="stat-mempool">—</dd></div>
+            <div><dt>UTXOs</dt><dd id="stat-utxos">—</dd></div>
+            <div><dt>Mode</dt><dd id="stat-mode">—</dd></div>
+            <div><dt>Genesis</dt><dd class="mono" id="stat-genesis" title="00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0">00000137…48b0</dd></div>
+          </dl>
+          <p class="status-note" id="status-note">This page is static by design. Set the <code>relay</code> field in <code>site/config.js</code> to display live height and supply.</p>
+          <div class="status-actions">
+            <a class="button small ghost" id="open-relay" href="#" hidden>Open explorer</a>
+            <button class="button small ghost" id="refresh-status" type="button" hidden>Refresh</button>
+          </div>
+        </div>
+        <div class="network-copy">
+          <h3>How the live panel works</h3>
+          <ul class="check-list">
+            <li><strong>Opt in.</strong> Set <code>relay</code> in <code>site/config.js</code> to a public relay, or append <code>?relay=https://relay.example.com</code> for a one-off demo.</li>
+            <li><strong>Read only.</strong> The page fetches <code>GET /status</code> and nothing else. It never sends a wallet, key, or transaction.</li>
+            <li><strong>Cross-origin by design.</strong> Public and read-only nodes return <code>Access-Control-Allow-Origin: *</code> on GET requests. Mutation responses do not carry the wildcard.</li>
+          </ul>
+          <div class="network-actions">
+            <a class="button small" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/MINING.md">Run a relay</a>
+            <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">Deployment guide</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="parameters">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Parameters</p>
+        <h2>The whole chain, in one table.</h2>
+        <p class="section-lede">No hidden pre-mine and no special cases. These are the values both implementations enforce.</p>
+      </div>
+      <dl class="param-grid">
+        <div class="param"><dt>Genesis hash</dt><dd class="mono">00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0</dd></div>
+        <div class="param"><dt>Genesis timestamp</dt><dd><code>1735689600</code> · 2025-01-01 UTC</dd></div>
+        <div class="param"><dt>Genesis message</dt><dd><code>RevoCoin genesis: peer-to-peer electronic cash</code></dd></div>
+        <div class="param"><dt>Address version</dt><dd><code>0x52</code> · Base58Check</dd></div>
+        <div class="param"><dt>Hashing</dt><dd>SHA-256d · HASH160 = RIPEMD-160(SHA-256(x))</dd></div>
+        <div class="param"><dt>Curve</dt><dd>secp256k1 · compressed keys · low-S ECDSA</dd></div>
+        <div class="param"><dt>Block spacing</dt><dd>600 seconds</dd></div>
+        <div class="param"><dt>Retarget</dt><dd>Every 2,016 blocks · 4× maximum adjustment</dd></div>
+        <div class="param"><dt>Proof-of-work limit</dt><dd><code>0x1f00ffff</code> · easy by design</dd></div>
+        <div class="param"><dt>Coinbase maturity</dt><dd>100 blocks</dd></div>
+        <div class="param"><dt>Initial subsidy</dt><dd>50 RVC · halving every 210,000 blocks</dd></div>
+        <div class="param"><dt>Maximum supply</dt><dd>21,000,000 RVC · smallest unit 0.00000001 RVC</dd></div>
+      </dl>
+      <p class="section-note">The genesis output is zero and unspendable. Every spendable coin is mined. <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">Read the consensus details</a></p>
+    </div>
+  </section>
+
+  <section class="section" id="docs">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Documentation</p>
+        <h2>Read the source, not a promise.</h2>
+        <p class="section-lede">Everything is in the repository: the design, the build, the tests, and the limits.</p>
+      </div>
+      <div class="doc-grid">
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">
+          <span class="doc-meta">Design</span>
+          <h3>Whitepaper</h3>
+          <p>Transactions, the timestamp server, proof-of-work, the network, and issuance in plain prose.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/MINING.md">
+          <span class="doc-meta">Operate</span>
+          <h3>Mining guide</h3>
+          <p>Run a public relay, mine remotely, carry local transactions, and tune rate limits.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">
+          <span class="doc-meta">Deploy</span>
+          <h3>Deployment guide</h3>
+          <p>Read-only explorers, public relays, Docker, Render, and outbound tunnels.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin">
+          <span class="doc-meta">Source</span>
+          <h3>Repository</h3>
+          <p>C++20, JavaScript, Qt wallet, test suite, CI, and the issue tracker.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/releases/latest">
+          <span class="doc-meta">Download</span>
+          <h3>Latest release</h3>
+          <p>Windows binaries and SHA-256 checksums, built from the tagged source.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/SECURITY.md">
+          <span class="doc-meta">Boundaries</span>
+          <h3>Security policy</h3>
+          <p>Reporting, scope, and the honest limits of a learning project.</p>
+          <span class="doc-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section limits" id="limits">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Honest limits</p>
+        <h2>What this is not.</h2>
+        <p class="section-lede">RevoCoin is educational software. It is not Bitcoin, not money, and not audited.</p>
+      </div>
+      <div class="limits-grid">
+        <div class="limit"><h3>Not a currency</h3><p>RVC has no monetary value and no market. Do not use this software to custody assets.</p></div>
+        <div class="limit"><h3>Not production hardened</h3><p>No audit, fuzzing, formal verification, hardware signing, or mnemonic flow. Proof-of-work is intentionally easy.</p></div>
+        <div class="limit"><h3>Not a full Bitcoin clone</h3><p>No scripting language, multisig, SegWit, Taproot, SPV wallet, automatic peer discovery, or NAT traversal.</p></div>
+        <div class="limit"><h3>Not a trusted relay</h3><p>A public relay is a convenience seed and block-submission endpoint. Miners validate the full chain locally.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div>
+      <a class="brand" href="./" aria-label="RevoCoin home">
+        <span>Revo<span class="accent">Coin</span></span>
+      </a>
+      <p>An educational Bitcoin-whitepaper-style chain. It is not Bitcoin and has no monetary value.</p>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/Coolblox/RevoCoin">GitHub</a>
+      <a href="https://github.com/Coolblox/RevoCoin/blob/main/README.md">README</a>
+      <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">Whitepaper</a>
+      <a href="https://github.com/Coolblox/RevoCoin/releases/latest">Releases</a>
+      <a href="https://github.com/Coolblox/RevoCoin/blob/main/SECURITY.md">Security</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

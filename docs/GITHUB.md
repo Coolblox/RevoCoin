@@ -27,9 +27,17 @@ An educational Bitcoin-whitepaper-style chain with a C++ node, JS reference impl
 
 ## Website
 
-Leave this blank for now. The explorer runs locally at `http://127.0.0.1:28444/`,
-and GitHub would show that as a dead public link. Set it only after the explorer
-is hosted at a real address.
+Set it to the stable GitHub Pages project site:
+
+```text
+https://coolblox.github.io/RevoCoin/
+```
+
+The site is built from `site/` by `.github/workflows/pages.yml`. It is a static
+front door, not a node: the live panel reads a relay only when `site/config.js`
+has one configured. Do not use a temporary `trycloudflare.com` URL as the
+repository homepage; it changes whenever the tunnel restarts. The publisher sets
+the Pages URL by default and supports `--no-homepage` when Pages is not enabled.
 
 ## Topics
 
@@ -86,73 +94,35 @@ Image guidance: 1280×640 PNG, dark background (`#0c0f14`), orange accent
 (`#f7931a`), the wordmark `RevoCoin`, and the line
 `Educational chain · No monetary value`.
 
-## Latest release: v0.5.0
+## Latest release: v0.6.0
 
 Release title:
 
 ```text
-v0.5.0 — Public block relay and remote mining
+v0.6.0 — Public website and explorer polish
 ```
 
-Release notes:
+Release notes: use [`docs/releases/v0.6.0.md`](releases/v0.6.0.md). The publisher
+reads that file automatically. The short version:
 
-````markdown
-RevoCoin v0.5.0 is an educational Bitcoin-whitepaper-style chain with two
-implementations that can sync with each other. This release makes the chain
-usable by more than its operator: a public node can serve the explorer and accept
-finished blocks without holding a wallet, and anyone can mine against it.
+```markdown
+RevoCoin v0.6.0 gives the project a stable public website and a clearer explorer.
+The chain, consensus rules, genesis, addresses, and wallet formats are unchanged.
 
 ## Highlights
 
-- Public block relay mode in JavaScript and C++: `--public` (or
-  `REVOCOIN_PUBLIC=1`) serves GET routes and accepts validated `POST /blocks`;
-  `POST /mine` and `POST /transactions` return `403`
-- The relay holds no wallet and never receives a private key. Miners fetch
-  `/chain`, validate it locally, mine locally, and submit only the finished block
-- Per-client-IP token buckets: 240 requests/minute and 30 block submissions/minute
-  by default, tunable with `--rate-limit` and `--block-rate-limit`, with `0` to
-  disable
-- `--trust-proxy` uses `CF-Connecting-IP` or the first `X-Forwarded-For` entry
-  when the origin sits behind a trusted tunnel or reverse proxy
-- Security headers, an 8 MB body cap, request and keep-alive timeouts, bounded
-  bucket tables, and idempotent duplicate block submissions
-- Standalone JavaScript miner: `mine --node URL --address ADDR [--blocks N]
-  [--interval S]`, with `--blocks 0` for continuous mining and automatic retries
-  when the tip moves or the relay returns `429`
-- C++ remote miner over `http://` with the same retry behavior
-- Optional `--data FILE` on both miners: pending local transactions are carried
-  onto the relay's tip, and the accepted chain is saved back to the local file
-- `/health` and `/status` report `mode`, `public`, and `readOnly`
-- New `docs/MINING.md`, a rewritten `docs/DEPLOY.md`, and tests for policy,
-  rate limits, proxy headers, remote mining, and local mempool carry-over
-
-## Safe public setup
-
-Run the relay on loopback and publish it through an outbound Cloudflare Tunnel or
-a VPS reverse proxy. Do not forward a router port to your home machine and do not
-expose the writable node.
-
-```powershell
-# Relay host: no wallet, no mining endpoint.
-node src/cli.js start --public --trust-proxy --port 28446 --data data/public-relay.json
-
-# Any miner: validate the chain locally, mine locally, submit the block.
-node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --blocks 1
-```
-
-Read-only mode (`--read-only`) still exists for a pure explorer and rejects every
-POST route. The two modes are mutually exclusive.
-
-## Transaction workflow
-
-Public relays deliberately reject `POST /transactions`, so the public mempool
-cannot be filled anonymously. Keep a local chain file for wallet work, then let
-the remote miner carry its pending payments into the block it submits:
-
-```powershell
-node src/cli.js send --wallet data/miner.json --to RECIPIENT --amount 1 --data data/local.json
-node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --data data/local.json
-```
+- Static GitHub Pages site in `site/`, deployed by
+  `.github/workflows/pages.yml`, with quick start, parameters, documentation, and
+  an optional live-network panel. No third-party resources, no build step.
+- The publisher defaults the repository homepage to the project's Pages URL,
+  independent of temporary tunnels. `--no-homepage` leaves it unchanged.
+- Read-only and public nodes send `Access-Control-Allow-Origin: *` on GET
+  responses so a static explorer can read `/status`. POST responses do not.
+- `/health` and `/status` send `Cache-Control: no-store`.
+- The explorer now shows its mode (public, read-only, writable), a matching
+  policy panel, and a mode-specific mining or safety callout.
+- `npm run check:site` verifies assets, anchors, the meta CSP, no inline scripts,
+  no ephemeral tunnel hosts, and an empty default relay.
 
 ## Verify
 
@@ -161,24 +131,19 @@ node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_AD
 .\build\Release\revocoin_tests.exe
 npm.cmd test
 node src/cli.js demo
+node scripts/check-site.mjs
 ```
 
 ## Limitations
 
 - RVC has no monetary value and this software has not been audited.
+- GitHub Pages cannot host a node; the live panel depends on a relay you
+  configure.
 - A public relay is a convenience seed and block-submission endpoint, not a
-  trusted service or the whole network. Run your own node if you need one.
-- Rate limits are in-memory, reset on restart, and are an abuse brake, not a
-  complete denial-of-service defense. Put a tunnel or proxy with its own limits
-  in front of a serious deployment.
-- There is no mining pool, share accounting, or payout protocol. Each miner mines
-  a full block and keeps its own coinbase reward.
-- The default C++ build has no TLS. Use the JavaScript miner for an `https://`
-  relay, or point the C++ miner at a local `http://` relay.
-- Peers are still static; there is no automatic discovery, SPV sync, or NAT
-  traversal. Miners download and validate the full chain.
+  trusted service.
+- CORS is GET-only and is not authentication.
 - No scripting language, multisig, SegWit, Taproot, or SPV wallet.
-````
+```
 
 ## One-command publish
 
@@ -193,7 +158,7 @@ npm.cmd run publish:github
 
 It builds the Release binaries (the Qt wallet is included when it has already
 been built), writes `dist/SHA256SUMS.txt`, sets the description and all 19
-topics, creates or updates the release from `docs/releases/v0.5.0.md`, uploads
+topics, creates or updates the release from `docs/releases/v0.6.0.md`, uploads
 the binaries and checksums, and triggers `RENDER_DEPLOY_HOOK_URL` if it is set.
 A classic token needs `repo`; a fine-grained token needs Contents read/write and
 Administration read/write. Create a classic token with the
@@ -201,10 +166,21 @@ Administration read/write. Create a classic token with the
 No `gh` CLI or third-party npm packages are used. The publisher refuses to run
 on a dirty working tree; commit and push first, or pass `--allow-dirty`.
 
+The publisher sets the repository homepage to the project's GitHub Pages URL by
+default:
+
+```text
+https://<owner>.github.io/<repo>/
+```
+
+That keeps the public link stable across tunnel restarts. Set
+`REVOCOIN_HOMEPAGE` or pass `--homepage URL` to override it, or pass
+`--no-homepage` to leave the field unchanged.
+
 Pass `--skip-build`, `--skip-metadata`, `--skip-release`, `--no-qt`,
 `--allow-dirty`, `--repo owner/name`, `--tag vX.Y.Z`, `--notes path`,
-`--title text`, `--homepage URL`, or `--version X.Y.Z` to change individual
-steps. With npm, put flags after `--`, for example
+`--title text`, `--homepage URL`, `--no-homepage`, or `--version X.Y.Z` to
+change individual steps. With npm, put flags after `--`, for example
 `npm.cmd run publish:github -- --skip-build`.
 
 ## Pinned repository blurb
@@ -213,6 +189,8 @@ steps. With npm, put flags after `--`, for example
 **RevoCoin** is a small, readable implementation of the ideas in Bitcoin's
 whitepaper — its own genesis, addresses, and network. Start with
 `node src/cli.js demo`, then open the explorer at `http://127.0.0.1:28444/`.
+
+Project site: https://coolblox.github.io/RevoCoin/
 
 It is educational software. RVC has no monetary value.
 ```
@@ -243,7 +221,8 @@ desktop can run it.
 RVC has no monetary value and this is not an investment. It is a learning
 project: clone it, run the demo, break it, and open issues.
 
-Repo: <link>
+Website: https://coolblox.github.io/RevoCoin/
+Repo: https://github.com/Coolblox/RevoCoin
 ```
 
 ## Repository settings checklist
@@ -252,14 +231,18 @@ Items marked automated are handled by `npm run publish:github`.
 
 - [ ] Description pasted from the short description above. (automated)
 - [ ] Topics added (all 19 above). (automated)
-- [ ] Website left blank until the explorer is hosted. (or set
-      `REVOCOIN_HOMEPAGE` before publishing)
+- [ ] Website set to `https://coolblox.github.io/RevoCoin/`. (automated by the
+      publisher default; use `--no-homepage` to skip)
+- [ ] GitHub Pages enabled with GitHub Actions as the source. (manual/one-time;
+      the Pages workflow deploys `site/`)
 - [ ] Social preview image uploaded (1280×640). (manual)
-- [ ] Releases → Draft a new release → tag `v0.5.0`. (automated)
+- [ ] Releases → Draft a new release → tag `v0.6.0`. (automated)
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, `revocoin-qt.exe`. (automated)
 - [ ] Add SHA-256 checksums for each binary. (automated)
 - [ ] Confirm the release notes repeat the no-value disclaimer. (automated)
+- [ ] Confirm `npm run check:site` passes before pushing site changes. (automated
+      in CI and the Pages workflow)
 - [ ] Pin the repository blurb or a "Start here" issue. (manual)
 - [ ] Enable Issues and Discussions if you want feedback channels. (manual)
 - [ ] Do not enable Sponsors or present RVC as an investment. (manual)

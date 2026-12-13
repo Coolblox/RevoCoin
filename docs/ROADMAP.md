@@ -86,6 +86,19 @@ does not claim real monetary value.
 - Deployment and mining guides covering read-only vs public relay, Cloudflare
   Tunnel, VPS reverse proxies, Docker, and operational limits.
 
+### v0.6.0 — Public website and explorer polish
+
+- Static GitHub Pages site in `site/` with quick start, consensus parameters,
+  documentation, and an optional live `/status` panel. No third-party resources
+  and no build step.
+- GitHub Pages deployment workflow and a `check:site` CI guard for local assets,
+  anchors, CSP, inline scripts, and ephemeral tunnel URLs.
+- GET-only CORS on read-only and public nodes so a static explorer can read chain
+  data; mutation responses remain outside cross-origin reads.
+- Mode-aware explorer UI for public relays, read-only explorers, and local
+  writable nodes, with a matching policy panel and mining or safety callout.
+- Publisher defaults the repository homepage to the project's Pages URL.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.
@@ -111,7 +124,8 @@ include:
 
 1. Publish the repository and whitepaper under an open-source license.
 2. Tag a release and attach reproducible Windows binaries.
-3. Host the explorer at a stable address and link it from the README.
+3. Host a stable project site and link it from the repository; host any live
+   explorer separately behind a read-only or public relay deployment.
 4. Publish the demo command and a short "first five minutes" guide.
 5. State clearly that RVC has no monetary value and is not an investment.
 6. Recruit independent builders to run nodes, report bugs, and review consensus

@@ -2,6 +2,51 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.6.0] — 2026-12-12
+
+### Added
+
+- A stable static website in `site/`, deployed to GitHub Pages by
+  `.github/workflows/pages.yml`: quick start, consensus parameters, live-network
+  panel, documentation links, and an honest no-value disclaimer. It loads no
+  third-party resources and needs no build step.
+- An optional live-network panel. Set `relay` in `site/config.js` (or append
+  `?relay=https://relay.example.com`) to read a public relay's `GET /status`.
+  With no relay configured, the page stays explicitly static.
+- GET-only CORS on read-only and public nodes in both implementations:
+  `Access-Control-Allow-Origin: *` is sent on GET responses so a static explorer
+  can read chain data. Mutation responses do not carry the header.
+- `Cache-Control: no-store` on `/health` and `/status` in both implementations.
+- `scripts/check-site.mjs` and an `npm run check:site` script: verifies local
+  assets, anchors, IDs used by the live panel, the meta CSP, no inline scripts,
+  no ephemeral tunnel hosts, and an empty default relay.
+- Static-site checks in CI.
+
+### Changed
+
+- The explorer is mode-aware: public, read-only, and writable nodes show a
+  matching banner, node-policy metadata, and a mode-specific mining or safety
+  callout. Public relays show a ready-to-run remote-mining command.
+- Explorer tables are horizontally scrollable on small screens, with clearer
+  hover states, focus styles, an inline favicon, and a stable footer.
+- The explorer links to the project website, GitHub, whitepaper, mining guide,
+  and security policy.
+- The GitHub publisher now defaults the repository homepage to the project's
+  GitHub Pages URL (`https://<owner>.github.io/<repo>/`) and supports
+  `--no-homepage`. `REVOCOIN_HOMEPAGE` remains an override.
+- README, deployment, mining, and GitHub listing docs describe the static site,
+  Pages deployment, CORS behavior, and the publisher's homepage default.
+- Version bumped to `0.6.0`.
+
+### Security
+
+- CORS is limited to GET. Public and read-only nodes still accept no
+  cross-origin mutations, hold no wallet, and send no credentials.
+- The site's Content Security Policy allows scripts and styles only from its own
+  origin and network reads only over HTTPS (plus loopback HTTP for development).
+- A static page cannot expose a node: there is no server-side component, no
+  wallet connection, and no writable endpoint.
+
 ## [0.5.0] — 2026-12-12
 
 ### Added

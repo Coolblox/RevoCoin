@@ -18,6 +18,17 @@ const PEER_SYNC_INTERVAL_MS = 15_000;
 const PEER_TIMEOUT_MS = 3_000;
 const RATE_BUCKET_LIMIT = 10_000;
 
+// Public project links.  The explorer is usually served from a tunnel with a
+// changing hostname, so the footer points at the stable project pages instead.
+const PROJECT_URL = 'https://github.com/Coolblox/RevoCoin';
+const WEBSITE_URL = 'https://coolblox.github.io/RevoCoin/';
+
+const MODE_TITLES = {
+  public: 'Public relay',
+  'read-only': 'Read-only',
+  writable: 'Local node',
+};
+
 // The explorer renders no JavaScript and loads no third-party resources.  These
 // headers are safe for every route and make a public deployment less useful as
 // a phishing frame or content-sniffing target.
@@ -126,73 +137,158 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => (
 const shortHash = (hash) => `${hash.slice(0, 12)}…${hash.slice(-8)}`;
 const formatTimestamp = (seconds) => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');
 const formatBits = (bits) => `0x${(bits >>> 0).toString(16).padStart(8, '0')}`;
+const formatInteger = (value) => Number(value).toLocaleString('en-US');
 
-const page = (title, content) => `<!doctype html>
+const page = (title, content, context = {}) => {
+  const mode = context.mode ?? 'writable';
+  const modeTitle = MODE_TITLES[mode] ?? 'Node';
+  const documentTitle = title === 'Explorer' ? 'RevoCoin Explorer' : `${title} · RevoCoin Explorer`;
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · RevoCoin Explorer</title>
+<meta name="description" content="RevoCoin ${escapeHtml(title)}: an educational Bitcoin-whitepaper-style block explorer.">
+<meta name="theme-color" content="#0b0e13">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f7931a'/%3E%3Ctext x='32' y='45' font-family='Arial' font-size='38' font-weight='700' text-anchor='middle' fill='%230b0e13'%3ER%3C/text%3E%3C/svg%3E">
+<title>${escapeHtml(documentTitle)}</title>
 <style>
-  :root { color-scheme: dark; --bg:#0c0f14; --panel:#141a22; --line:#24303d; --text:#e8edf4; --muted:#94a3b8; --accent:#f7931a; --green:#4ade80; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  :root {
+    color-scheme: dark;
+    --bg:#0b0e13; --panel:#121821; --panel-2:#0f141c; --line:#26313f; --line-soft:#1b2430;
+    --text:#e9eef5; --muted:#93a1b5; --accent:#f7931a; --accent-soft:#3a2a13;
+    --green:#4ade80; --green-soft:#12321f; --blue:#60a5fa; --blue-soft:#16283f;
+    --red:#f87171; --red-soft:#3a1d1d;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:radial-gradient(900px 500px at 50% -10%, rgba(247,147,26,.09), transparent 65%), var(--bg); color:var(--text); font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; }
   a { color:var(--accent); text-decoration:none; }
   a:hover { text-decoration:underline; }
-  .top { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 24px; border-bottom:1px solid var(--line); background:rgba(12,15,20,.94); position:sticky; top:0; backdrop-filter:blur(8px); }
-  .brand { font-weight:800; font-size:22px; letter-spacing:-.02em; color:var(--text); }
-  .brand span { color:var(--accent); }
-  nav { display:flex; gap:18px; flex-wrap:wrap; font-weight:600; }
-  main { max-width:1120px; margin:0 auto; padding:28px 24px 56px; }
-  h1 { margin:.2em 0 .3em; font-size:34px; letter-spacing:-.03em; }
-  h2 { margin:32px 0 12px; font-size:21px; letter-spacing:-.02em; }
+  code { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:.92em; }
+  .skip { position:absolute; left:-9999px; }
+  .skip:focus { left:16px; top:12px; z-index:10; padding:8px 12px; background:var(--accent); color:#171006; border-radius:6px; }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:14px 24px; border-bottom:1px solid var(--line-soft); background:rgba(11,14,19,.88); position:sticky; top:0; z-index:5; backdrop-filter:blur(10px); }
+  .brand { display:inline-flex; align-items:center; gap:10px; font-weight:850; font-size:21px; letter-spacing:-.03em; color:var(--text); white-space:nowrap; }
+  .brand:hover { text-decoration:none; }
+  .brand .mark { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; background:linear-gradient(145deg,#ffb347,var(--accent)); color:#171006; font-size:17px; font-weight:900; box-shadow:0 0 0 1px rgba(247,147,26,.35),0 8px 24px rgba(247,147,26,.2); }
+  .brand .accent { color:var(--accent); }
+  nav { display:flex; align-items:center; gap:18px; flex-wrap:wrap; font-weight:600; font-size:14px; }
+  nav a { color:var(--muted); }
+  nav a:hover { color:var(--text); text-decoration:none; }
+  .mode { display:inline-flex; align-items:center; gap:7px; padding:5px 10px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; border:1px solid var(--line); color:var(--muted); background:var(--panel-2); }
+  .mode-dot { width:7px; height:7px; border-radius:50%; background:var(--muted); box-shadow:0 0 8px currentColor; }
+  .mode.public { color:#ffc477; background:var(--accent-soft); border-color:#5a3a12; }
+  .mode.public .mode-dot { background:var(--accent); }
+  .mode.read-only { color:#9cc7ff; background:var(--blue-soft); border-color:#28456d; }
+  .mode.read-only .mode-dot { background:var(--blue); }
+  .mode.writable { color:#fca5a5; background:var(--red-soft); border-color:#5a2a2a; }
+  .mode.writable .mode-dot { background:var(--red); }
+  main { max-width:1120px; margin:0 auto; padding:30px 24px 64px; }
+  h1 { margin:.15em 0 .3em; font-size:clamp(30px,4.4vw,44px); line-height:1.08; letter-spacing:-.035em; }
+  h2 { margin:36px 0 12px; font-size:20px; letter-spacing:-.02em; }
+  h3 { margin:0 0 6px; font-size:16px; }
   p { color:var(--muted); }
-  .hero { padding:24px 0 6px; }
-  .hero p { max-width:760px; font-size:17px; }
-  .search { display:flex; gap:10px; margin:20px 0 4px; max-width:720px; }
-  .search input { flex:1; padding:12px 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
-  .search button { padding:12px 18px; border:0; border-radius:8px; background:var(--accent); color:#111; font-weight:800; cursor:pointer; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:22px 0; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  .card .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
-  .card .value { font-size:21px; font-weight:750; margin-top:4px; font-variant-numeric:tabular-nums; }
-  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  th, td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.07em; background:#10151c; }
+  .hero { padding:18px 0 4px; }
+  .hero p { max-width:800px; font-size:16.5px; }
+  .eyebrow { color:var(--accent); font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+  .banner { display:flex; gap:12px; align-items:flex-start; margin:20px 0 4px; padding:13px 15px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .banner .mode-dot { margin-top:7px; flex:none; }
+  .banner strong { color:var(--text); }
+  .banner span { color:var(--muted); }
+  .banner.public { border-color:#4a3418; background:linear-gradient(135deg,rgba(247,147,26,.08),var(--panel)); }
+  .banner.read-only { border-color:#283f5f; background:linear-gradient(135deg,rgba(96,165,250,.07),var(--panel)); }
+  .banner.writable { border-color:#4a2a2a; background:linear-gradient(135deg,rgba(248,113,113,.08),var(--panel)); }
+  .search { display:flex; gap:6px; margin:20px 0 4px; max-width:760px; padding:5px; border:1px solid var(--line); border-radius:11px; background:var(--panel); }
+  .search input { flex:1; min-width:0; padding:10px 12px; border:0; border-radius:7px; background:transparent; color:var(--text); font:inherit; outline:none; }
+  .search input:focus { box-shadow:0 0 0 2px rgba(247,147,26,.35); }
+  .search button { padding:10px 18px; border:0; border-radius:7px; background:var(--accent); color:#171006; font:inherit; font-weight:800; cursor:pointer; }
+  .search button:hover { background:#ffa733; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:12px; margin:22px 0; }
+  .card { position:relative; overflow:hidden; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card::before { content:""; position:absolute; inset:0 0 auto; height:2px; background:linear-gradient(90deg,rgba(247,147,26,.65),transparent 70%); }
+  .card .label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.09em; font-weight:700; }
+  .card .value { font-size:21px; font-weight:750; margin-top:4px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line-soft); vertical-align:top; }
+  th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; background:var(--panel-2); white-space:nowrap; }
+  tbody tr:hover { background:#161d27; }
   tr:last-child td { border-bottom:0; }
-  .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:13px; word-break:break-all; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:12.5px; word-break:break-all; }
   .muted { color:var(--muted); }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; background:#1d2836; color:var(--muted); }
-  .pill.confirmed { background:#12321f; color:var(--green); }
-  .kv { display:grid; grid-template-columns:190px 1fr; gap:8px 18px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:.03em; background:#1d2836; color:var(--muted); }
+  .pill.confirmed { background:var(--green-soft); color:var(--green); }
+  .pill.coinbase { background:var(--accent-soft); color:#ffc477; }
+  .pill.public { background:var(--accent-soft); color:#ffc477; }
+  .kv { display:grid; grid-template-columns:210px 1fr; gap:9px 20px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
   .kv dt { color:var(--muted); }
   .kv dd { margin:0; word-break:break-all; }
-  pre { background:#0a0d12; border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:12px; }
+  pre { background:#080b10; border:1px solid var(--line); border-radius:9px; padding:14px; overflow:auto; font-size:12.5px; line-height:1.55; }
+  pre code { font-size:inherit; }
+  .callout { margin:28px 0; padding:18px 20px; border:1px solid var(--line); border-radius:11px; background:linear-gradient(135deg,#151c26,var(--panel-2)); }
+  .callout.warn { border-color:#4a2a2a; background:linear-gradient(135deg,rgba(248,113,113,.07),var(--panel-2)); }
+  .callout h2 { margin:2px 0 6px; }
+  .callout p { margin:8px 0; }
+  .callout pre { margin:12px 0 8px; }
+  .callout-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .empty { background:var(--panel); border:1px dashed var(--line); border-radius:10px; padding:18px; color:var(--muted); }
   details { margin-top:18px; }
   summary { cursor:pointer; color:var(--muted); }
-  .empty { background:var(--panel); border:1px dashed var(--line); border-radius:10px; padding:18px; color:var(--muted); }
-  footer { border-top:1px solid var(--line); color:var(--muted); text-align:center; padding:20px; font-size:13px; }
-  @media (max-width:640px) { .top { align-items:flex-start; flex-direction:column; } h1 { font-size:28px; } .kv { grid-template-columns:1fr; } }
+  footer { border-top:1px solid var(--line-soft); color:var(--muted); padding:24px; text-align:center; font-size:13px; }
+  footer p { margin:4px 0; }
+  .footer-links { display:flex; justify-content:center; gap:16px; flex-wrap:wrap; margin-top:8px !important; }
+  .footer-links a { color:var(--muted); }
+  .footer-links a:hover { color:var(--accent); }
+  @media (max-width:700px) {
+    .top { align-items:flex-start; flex-direction:column; padding:14px 18px; }
+    nav { gap:12px; }
+    main { padding:24px 18px 48px; }
+    .kv { grid-template-columns:1fr; }
+    .search { flex-direction:column; }
+    .search button { width:100%; }
+    .callout-head { flex-direction:column; }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="/">Revo<span>Coin</span></a>
-  <nav><a href="/">Explorer</a><a href="/chain">Chain JSON</a><a href="/status">Status JSON</a><a href="/api/peers">Peers</a></nav>
+  <a class="brand" href="/"><span class="mark" aria-hidden="true">R</span>Revo<span class="accent">Coin</span></a>
+  <nav aria-label="Explorer">
+    <a href="/">Explorer</a>
+    <a href="/chain">Chain JSON</a>
+    <a href="/status">Status JSON</a>
+    <a href="/api/peers">Peers</a>
+    <a href="${PROJECT_URL}" rel="noreferrer">GitHub</a>
+    <span class="mode ${mode}" title="This explorer is running in ${escapeHtml(modeTitle.toLowerCase())} mode."><span class="mode-dot" aria-hidden="true"></span>${escapeHtml(modeTitle)}</span>
+  </nav>
 </header>
-<main>${content}</main>
-<footer>RevoCoin is an educational Bitcoin-style chain. It is not Bitcoin and has no monetary value.</footer>
+<main id="main">${content}</main>
+<footer>
+  <p>RevoCoin is an educational Bitcoin-style chain. It is not Bitcoin and has no monetary value.</p>
+  <p class="footer-links">
+    <a href="${WEBSITE_URL}">Website</a>
+    <a href="${PROJECT_URL}">GitHub</a>
+    <a href="${PROJECT_URL}/blob/main/docs/WHITEPAPER.md">Whitepaper</a>
+    <a href="${PROJECT_URL}/blob/main/docs/MINING.md">Mining</a>
+    <a href="${PROJECT_URL}/blob/main/SECURITY.md">Security</a>
+  </p>
+</footer>
 </body>
 </html>`;
+};
 
-const notFound = (response, message) => sendHtml(response, 404, page('Not found', `
+const notFound = (response, message, context = {}) => sendHtml(response, 404, page('Not found', `
   <h1>Not found</h1>
   <p>${escapeHtml(message)}</p>
   <p><a href="/">Back to the explorer</a></p>
-`));
+`, context));
 
-function renderDashboard(node) {
+function renderDashboard(node, context = {}) {
   const status = node.status();
+  const mode = context.mode ?? 'writable';
   const latest = node.chain.slice(-15).reverse();
   const mempool = node.mempoolOrder.map((id) => node.mempool.get(id));
   const blockRows = latest.map((block) => {
@@ -214,37 +310,93 @@ function renderDashboard(node) {
     </tr>`;
   }).join('');
 
+  const [bannerTitle, bannerText] = mode === 'public'
+    ? ['Public block relay', 'Reads are open. The only mutation is a validated <code>POST /blocks</code>; mining and transaction submission stay local.']
+    : mode === 'read-only'
+      ? ['Read-only explorer', 'Every <code>POST</code> route is disabled. This process only serves chain data.']
+      : ['Local writable node', 'Mining and transaction submission are enabled. Keep this node on loopback or behind a tunnel; never expose it directly.'];
+  const publicReads = context.publicMode || context.readOnly
+    ? 'Open on GET (<code>Access-Control-Allow-Origin: *</code>)'
+    : 'Local only';
+
+  const callout = mode === 'public' ? `
+    <section class="callout">
+      <div class="callout-head">
+        <div><div class="eyebrow">Remote mining</div><h2>Mine against this relay</h2></div>
+        <span class="pill public">Public relay</span>
+      </div>
+      <p>Fetch and validate the chain locally, mine on your own machine, and submit only the finished block. This relay never receives a private key.</p>
+      <pre><code>node src/cli.js mine --node ${escapeHtml(context.origin ?? 'https://your-relay.example.com')} --address YOUR_RVC_ADDRESS --blocks 1</code></pre>
+      <p class="muted">Continuous mining: <code>--blocks 0 --interval 30</code>. <a href="${PROJECT_URL}/blob/main/docs/MINING.md">Mining guide</a></p>
+    </section>` : mode === 'read-only' ? `
+    <section class="callout">
+      <div class="callout-head">
+        <div><div class="eyebrow">Explorer policy</div><h2>This explorer is read-only</h2></div>
+        <span class="pill">Read-only</span>
+      </div>
+      <p>Every <code>POST</code> route is disabled, including block submission. To let other people mine, run the chain as a public block relay behind a tunnel or reverse proxy.</p>
+      <pre><code>node src/cli.js start --public --port 28446 --data data/public-relay.json</code></pre>
+      <p class="muted">The relay accepts only validated blocks. <a href="${PROJECT_URL}/blob/main/docs/DEPLOY.md">Deployment guide</a></p>
+    </section>` : `
+    <section class="callout warn">
+      <div class="callout-head">
+        <div><div class="eyebrow">Local safety</div><h2>Writable node</h2></div>
+        <span class="pill">Local only</span>
+      </div>
+      <p>This node accepts mining and transaction requests. Keep it on loopback. To publish an explorer, use <code>--read-only</code>; to let others mine, use <code>--public</code> behind a tunnel or reverse proxy.</p>
+      <p class="muted"><a href="${PROJECT_URL}/blob/main/docs/DEPLOY.md">Deployment guide</a> · <a href="${PROJECT_URL}/blob/main/docs/MINING.md">Mining guide</a></p>
+    </section>`;
+
   return page('Explorer', `
     <section class="hero">
+      <div class="eyebrow">Educational chain · no monetary value</div>
       <h1>RevoCoin Explorer</h1>
       <p>A live view of a Bitcoin-whitepaper-style chain: hash-linked blocks, proof-of-work, UTXOs, and signed transactions. Search by block height, block hash, transaction id, or address.</p>
+      <div class="banner ${mode}">
+        <span class="mode-dot" aria-hidden="true"></span>
+        <div><strong>${bannerTitle}</strong> <span>${bannerText}</span></div>
+      </div>
       <form class="search" action="/search" method="get">
-        <input name="q" placeholder="Block height, hash, transaction id, or address" autocomplete="off" spellcheck="false">
+        <input name="q" aria-label="Search block height, block hash, transaction id, or address" placeholder="Block height, hash, transaction id, or address" autocomplete="off" spellcheck="false">
         <button type="submit">Search</button>
       </form>
     </section>
-    <section class="cards">
-      <div class="card"><div class="label">Height</div><div class="value">${status.height}</div></div>
+    <section class="cards" aria-label="Network summary">
+      <div class="card"><div class="label">Height</div><div class="value">${formatInteger(status.height)}</div></div>
       <div class="card"><div class="label">Unspent</div><div class="value">${formatAmount(status.unspent)} RVC</div></div>
-      <div class="card"><div class="label">Mempool</div><div class="value">${status.mempool}</div></div>
-      <div class="card"><div class="label">UTXOs</div><div class="value">${status.utxos}</div></div>
+      <div class="card"><div class="label">Mempool</div><div class="value">${formatInteger(status.mempool)}</div></div>
+      <div class="card"><div class="label">UTXOs</div><div class="value">${formatInteger(status.utxos)}</div></div>
       <div class="card"><div class="label">Next target</div><div class="value mono">${formatBits(status.nextBits)}</div></div>
+    </section>
+    ${callout}
+    <section>
+      <h2>Node policy</h2>
+      <dl class="kv">
+        <dt>Mode</dt><dd><span class="pill ${mode}">${MODE_TITLES[mode] ?? 'Node'}</span></dd>
+        <dt>Public reads</dt><dd>${publicReads}</dd>
+        <dt>Configured peers</dt><dd>${formatInteger(context.peers ?? 0)}</dd>
+        <dt>Explorer</dt><dd>Server-rendered HTML with no JavaScript or third-party assets.</dd>
+      </dl>
     </section>
     <section>
       <h2>Latest blocks</h2>
-      <table>
-        <thead><tr><th>Height</th><th>Hash</th><th>Timestamp</th><th>Transactions</th></tr></thead>
-        <tbody>${blockRows}</tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Height</th><th scope="col">Hash</th><th scope="col">Timestamp</th><th scope="col">Transactions</th></tr></thead>
+          <tbody>${blockRows}</tbody>
+        </table>
+      </div>
     </section>
     <section>
       <h2>Mempool</h2>
       ${mempool.length === 0
         ? '<div class="empty">No pending transactions.</div>'
-        : `<table>
-            <thead><tr><th>Transaction</th><th>Inputs</th><th>Outputs</th><th>Output total</th></tr></thead>
-            <tbody>${mempoolRows}</tbody>
-          </table>`}
+        : `<div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Transaction</th><th scope="col">Inputs</th><th scope="col">Outputs</th><th scope="col">Output total</th></tr></thead>
+              <tbody>${mempoolRows}</tbody>
+            </table>
+          </div>`}
     </section>
     <section>
       <h2>Chain parameters</h2>
@@ -254,12 +406,14 @@ function renderDashboard(node) {
         <dt>Supply cap</dt><dd>21,000,000 RVC</dd>
         <dt>Address version</dt><dd class="mono">0x52</dd>
         <dt>Hash function</dt><dd>SHA-256d with secp256k1 signatures</dd>
+        <dt>Target spacing</dt><dd>600 seconds · retarget every 2,016 blocks</dd>
+        <dt>Coinbase maturity</dt><dd>100 blocks</dd>
       </dl>
     </section>
-  `);
+  `, context);
 }
 
-function renderBlock(node, identifier) {
+function renderBlock(node, identifier, context = {}) {
   const block = node.findBlock(identifier);
   if (!block) return null;
   const hash = hashToDisplay(blockHash(block));
@@ -294,14 +448,16 @@ function renderBlock(node, identifier) {
       <dt>Transactions</dt><dd>${block.transactions.length}</dd>
     </dl>
     <h2>Transactions</h2>
-    <table>
-      <thead><tr><th>#</th><th>Transaction</th><th>Inputs</th><th>Outputs</th><th>Output total</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-  `);
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">#</th><th scope="col">Transaction</th><th scope="col">Inputs</th><th scope="col">Outputs</th><th scope="col">Output total</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `, context);
 }
 
-function renderTransaction(node, identifier) {
+function renderTransaction(node, identifier, context = {}) {
   const found = node.findTransaction(identifier);
   if (!found) return null;
   const { transaction } = found;
@@ -344,20 +500,24 @@ function renderTransaction(node, identifier) {
       <dt>Fee</dt><dd>${!coinbase && complete ? `${formatAmount(inputTotal - outputTotal)} RVC` : '<span class="muted">not applicable</span>'}</dd>
     </dl>
     <h2>Inputs</h2>
-    <table>
-      <thead><tr><th>#</th><th>Previous transaction</th><th>Index</th><th>Previous output</th><th>Signature</th></tr></thead>
-      <tbody>${inputRows}</tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">#</th><th scope="col">Previous transaction</th><th scope="col">Index</th><th scope="col">Previous output</th><th scope="col">Signature</th></tr></thead>
+        <tbody>${inputRows}</tbody>
+      </table>
+    </div>
     <h2>Outputs</h2>
-    <table>
-      <thead><tr><th>#</th><th>Address</th><th>Amount</th></tr></thead>
-      <tbody>${outputRows}</tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">#</th><th scope="col">Address</th><th scope="col">Amount</th></tr></thead>
+        <tbody>${outputRows}</tbody>
+      </table>
+    </div>
     <details><summary>Raw transaction hex</summary><pre>${escapeHtml(serializeTransaction(transaction).toString('hex'))}</pre></details>
-  `);
+  `, context);
 }
 
-function renderAddress(node, address) {
+function renderAddress(node, address, context = {}) {
   if (!isAddress(address)) return null;
   const utxos = node.getUtxos(address);
   const history = node.addressHistory(address);
@@ -388,20 +548,40 @@ function renderAddress(node, address) {
     <h2>Unspent outputs</h2>
     ${utxos.length === 0
       ? '<div class="empty">No unspent outputs.</div>'
-      : `<table>
-          <thead><tr><th>Transaction</th><th>Index</th><th>Amount</th><th>Type</th><th>Height</th></tr></thead>
-          <tbody>${utxoRows}</tbody>
-        </table>`}
+      : `<div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Transaction</th><th scope="col">Index</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Height</th></tr></thead>
+            <tbody>${utxoRows}</tbody>
+          </table>
+        </div>`}
     <h2>Activity</h2>
     ${history.length === 0
       ? '<div class="empty">No activity found.</div>'
-      : `<table>
-          <thead><tr><th>Transaction</th><th>Status</th><th>Received</th><th>Spent</th></tr></thead>
-          <tbody>${historyRows}</tbody>
-        </table>`}
+      : `<div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Transaction</th><th scope="col">Status</th><th scope="col">Received</th><th scope="col">Spent</th></tr></thead>
+            <tbody>${historyRows}</tbody>
+          </table>
+        </div>`}
     <p class="muted">Activity is derived by scanning the chain and mempool; there is no separate address index yet.</p>
-  `);
+  `, context);
 }
+
+const requestContext = (request, { mode, publicMode, readOnly, peers, trustProxy }) => {
+  const host = request.headers.host ?? '127.0.0.1';
+  const forwarded = request.headers['x-forwarded-proto'];
+  const forwardedProtocol = trustProxy && typeof forwarded === 'string'
+    ? forwarded.split(',')[0].trim()
+    : '';
+  const protocol = forwardedProtocol === 'https' || request.socket.encrypted ? 'https' : 'http';
+  return {
+    mode,
+    publicMode,
+    readOnly,
+    peers,
+    origin: `${protocol}://${host}`,
+  };
+};
 
 // Minimal HTTP transport for local nodes and tests.  Consensus lives in
 // RevoNode; this layer only accepts, validates, serves, and gossips data.
@@ -462,6 +642,20 @@ export function startServer(node, {
       const url = new URL(request.url, `http://${request.headers.host ?? '127.0.0.1'}`);
       const path = url.pathname;
 
+      // A static explorer on another origin may read public chain data.  Only
+      // GET responses carry the wildcard, so a browser cannot read mutation
+      // results and no credentials are ever involved.
+      if ((publicMode || readOnly) && request.method === 'GET') {
+        response.setHeader('access-control-allow-origin', '*');
+      }
+      const context = requestContext(request, {
+        mode,
+        publicMode,
+        readOnly,
+        peers: peerList.length,
+        trustProxy,
+      });
+
       if (publicMode) {
         const client = clientIp(request, trustProxy);
         const requestLimit = requestLimiter?.(client);
@@ -477,7 +671,7 @@ export function startServer(node, {
       }
 
       if (request.method === 'GET' && (path === '/' || path === '/explorer')) {
-        return sendHtml(response, 200, renderDashboard(node));
+        return sendHtml(response, 200, renderDashboard(node, context));
       }
       if (request.method === 'GET' && path === '/search') {
         const query = (url.searchParams.get('q') ?? '').trim();
@@ -498,19 +692,19 @@ export function startServer(node, {
           response.writeHead(302, { ...SECURITY_HEADERS, location });
           return response.end();
         }
-        return notFound(response, `No block, transaction, or address matches “${query}”.`);
+        return notFound(response, `No block, transaction, or address matches “${query}”.`, context);
       }
       if (request.method === 'GET' && path.startsWith('/block/')) {
-        const body = renderBlock(node, decodeURIComponent(path.slice(7)));
-        return body ? sendHtml(response, 200, body) : notFound(response, 'That block does not exist.');
+        const body = renderBlock(node, decodeURIComponent(path.slice(7)), context);
+        return body ? sendHtml(response, 200, body) : notFound(response, 'That block does not exist.', context);
       }
       if (request.method === 'GET' && path.startsWith('/tx/')) {
-        const body = renderTransaction(node, decodeURIComponent(path.slice(4)));
-        return body ? sendHtml(response, 200, body) : notFound(response, 'That transaction does not exist.');
+        const body = renderTransaction(node, decodeURIComponent(path.slice(4)), context);
+        return body ? sendHtml(response, 200, body) : notFound(response, 'That transaction does not exist.', context);
       }
       if (request.method === 'GET' && path.startsWith('/address/')) {
-        const body = renderAddress(node, decodeURIComponent(path.slice(9)));
-        return body ? sendHtml(response, 200, body) : notFound(response, 'That address is not a valid RevoCoin address.');
+        const body = renderAddress(node, decodeURIComponent(path.slice(9)), context);
+        return body ? sendHtml(response, 200, body) : notFound(response, 'That address is not a valid RevoCoin address.', context);
       }
 
       if (request.method === 'GET' && path === '/health') {
@@ -521,7 +715,7 @@ export function startServer(node, {
           mode,
           public: publicMode,
           readOnly,
-        });
+        }, { 'cache-control': 'no-store' });
       }
       if (request.method === 'GET' && path === '/status') {
         const status = node.status();
@@ -532,7 +726,7 @@ export function startServer(node, {
           mode,
           public: publicMode,
           readOnly,
-        });
+        }, { 'cache-control': 'no-store' });
       }
       if (request.method === 'GET' && path === '/chain') return json(response, 200, node.toJSON());
       if (request.method === 'GET' && path === '/mempool') {

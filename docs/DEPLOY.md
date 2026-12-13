@@ -14,6 +14,24 @@ Read-only mode is the safest choice when nobody needs to submit blocks. Public
 relay mode is the safe way to run a real seed node: it holds no wallet, does not
 mine for other people, and rejects `POST /mine` and `POST /transactions`.
 
+## Static website (GitHub Pages)
+
+The stable project front door is a static site in `site/`, deployed by
+`.github/workflows/pages.yml` to:
+
+```text
+https://coolblox.github.io/RevoCoin/
+```
+
+It is not a node. GitHub Pages cannot run the chain, hold a wallet, or accept a
+block. The site is deliberately static and loads no third-party resources.
+
+To show live network data, set `relay` in `site/config.js` to a public relay, or
+append `?relay=https://relay.example.com` to the page URL for a one-off demo. The
+page calls only `GET /status`. With no relay configured it says so instead of
+showing an error. Do not commit a temporary tunnel URL to `site/config.js`; use a
+named tunnel or a stable VPS relay for the permanent link.
+
 ## Read-only explorer
 
 ```powershell
@@ -62,6 +80,15 @@ Set either limit to `0` to disable it. When a trusted proxy is the only path to
 the origin, add `--trust-proxy` (or `REVOCOIN_TRUST_PROXY=1`) so limits use
 `CF-Connecting-IP` or the first `X-Forwarded-For` entry. Never enable it on an
 origin that clients can reach directly; they could spoof the header.
+
+Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
+responses. That lets a static explorer on another origin read `/status`,
+`/chain`, and the rest of the read API. The header is not sent on `POST`
+responses, so a browser cannot read mutation results cross-origin. CORS is an
+access-control convenience, not authentication.
+
+`/health` and `/status` send `Cache-Control: no-store` so the website's live
+panel and readiness checks see current data.
 
 C++ equivalent:
 
@@ -182,6 +209,10 @@ each run and the PC must stay awake. Use a named tunnel and your own domain for
 a stable address. Keep the node bound to `127.0.0.1`, not `0.0.0.0`, when the
 tunnel is the only public path.
 
+A quick-tunnel URL is for testing only. Do not put it in the repository homepage
+or `site/config.js`; both should point at a stable address. The GitHub Pages site
+is the permanent front door even while no public relay is advertised.
+
 Do **not** tunnel the writable node: its `POST /mine`, `/transactions`, and
 `/blocks` endpoints are unauthenticated.
 
@@ -198,3 +229,5 @@ Do **not** tunnel the writable node: its `POST /mine`, `/transactions`, and
 - [ ] The data file is a copy or a public relay file, not your only wallet backup.
 - [ ] The deployment states that RVC has no monetary value.
 - [ ] `/health` is used for readiness checks.
+- [ ] CORS is GET-only; `POST` responses do not carry `Access-Control-Allow-Origin`.
+- [ ] The static site contains no temporary tunnel URL or wallet data.
