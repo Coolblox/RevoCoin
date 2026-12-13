@@ -638,15 +638,23 @@ void public_relay_mode() {
     limited_options.block_rate_limit = 1;
     p2p::Server limited(limited_chain, limited_options);
     require(limited.start(&error), "rate-limited relay failed to start: " + error);
-    httplib::Client limited_client("http://127.0.0.1:" + std::to_string(limited.port()));
-    const auto first = limited_client.Post("/blocks", "{}", "application/json");
+    const auto submit = [&](const std::string& address) {
+        httplib::Client client("http://127.0.0.1:" + std::to_string(limited.port()));
+        client.set_connection_timeout(5);
+        client.set_read_timeout(5);
+        httplib::Headers headers{{"X-Forwarded-For", address}};
+        return client.Post("/blocks", headers, "{}", "application/json");
+    };
+    const auto first = submit("203.0.113.7");
     require(first && first->status == 400, "invalid block was not rejected before the rate limit");
-    const auto second = limited_client.Post("/blocks", "{}", "application/json");
-    require(second && second->status == 429, "public relay did not rate limit block submissions");
+    const auto second = submit("203.0.113.7");
+    require(second, "second block submission failed at the transport level");
+    require(second->status == 429,
+            "public relay did not rate limit block submissions (status " +
+                std::to_string(second->status) + ")");
     require(second->has_header("Retry-After"), "rate-limited response has no Retry-After header");
 
-    httplib::Headers headers{{"X-Forwarded-For", "203.0.113.9"}};
-    const auto different_client = limited_client.Post("/blocks", headers, "{}", "application/json");
+    const auto different_client = submit("203.0.113.9");
     require(different_client && different_client->status == 400,
             "trusted proxy clients did not receive separate rate-limit buckets");
     limited.stop();
