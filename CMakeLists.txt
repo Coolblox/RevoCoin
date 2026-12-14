@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RevoCoin VERSION 0.6.2 LANGUAGES C CXX)
+project(RevoCoin VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,7 +50,9 @@ add_library(revocoin_core
   cpp/src/chain.cpp
   cpp/src/crypto.cpp
   cpp/src/hd.cpp
+  cpp/src/market.cpp
   cpp/src/p2p.cpp
+  cpp/src/payment_uri.cpp
   cpp/src/wallet.cpp
   cpp/src/wallet_crypto.cpp)
 target_include_directories(revocoin_core PUBLIC cpp/include)
@@ -71,11 +73,14 @@ add_test(NAME revocoin_core_tests COMMAND revocoin_tests)
 
 option(REVOCoin_BUILD_GUI "Build the Qt desktop wallet" OFF)
 if(REVOCoin_BUILD_GUI)
-  find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+  find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network)
   qt_standard_project_setup()
   qt_add_executable(revocoin-qt
     cpp/gui/main.cpp
     cpp/gui/main_window.cpp
-    cpp/gui/main_window.hpp)
-  target_link_libraries(revocoin-qt PRIVATE revocoin_core Qt6::Widgets)
+    cpp/gui/main_window.hpp
+    cpp/gui/theme.cpp
+    cpp/gui/theme.hpp)
+  target_link_libraries(revocoin-qt PRIVATE revocoin_core Qt6::Widgets Qt6::Network)
+  target_compile_definitions(revocoin-qt PRIVATE REVOCOIN_VERSION="${PROJECT_VERSION}")
 endif()

@@ -1,9 +1,10 @@
 # GitHub listing kit
 
 Copy-paste text for the repository page. Everything here is written to be
-accurate about what exists today: a real C++/JavaScript chain, a local explorer,
-peer sync in both implementations, encrypted and HD wallets, a public block
-relay, and a remote miner. It never claims RVC has value.
+accurate about what exists today: a real C++/JavaScript proof-of-work chain, a
+rebuilt Qt desktop wallet, a local explorer, peer sync in both implementations,
+encrypted and HD wallets, a public block relay, and a remote miner. It states
+plainly that RVC has no exchange listing or reliable market price yet.
 
 ## Repository name
 
@@ -16,13 +17,13 @@ revocoin
 GitHub allows 350 characters. Use:
 
 ```text
-A separate, educational Bitcoin-whitepaper-style chain: C++20 node, JavaScript reference implementation, Qt wallet, block explorer, and peer sync with cumulative-work fork choice. No premine. No real monetary value.
+An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.
 ```
 
 Shorter alternative (fits in one line):
 
 ```text
-An educational Bitcoin-whitepaper-style chain with a C++ node, JS reference implementation, explorer, and peer sync. No premine, no real value.
+An independent, fair-launch proof-of-work currency with a C++20 node, JavaScript reference, Qt wallet, and explorer. No premine. No listing yet.
 ```
 
 ## Website
@@ -44,38 +45,44 @@ the Pages URL by default and supports `--no-homepage` when Pages is not enabled.
 GitHub allows up to 20, lowercase, hyphenated:
 
 ```text
-bitcoin
-blockchain
 cryptocurrency
+proof-of-work
 cpp
 cpp20
 javascript
 nodejs
-education
-proof-of-work
+qt
+wallet
+blockchain
 utxo
 block-explorer
 peer-to-peer
-qt
-cryptography
+p2p
 secp256k1
-whitepaper
-blockchain-demo
-learning-project
+cryptography
+desktop-wallet
+fair-launch
+open-source
+bitcoin-inspired
 revocoin
 ```
 
 ## README first paragraph (already in README.md)
 
 ```markdown
-**A separate, educational Bitcoin-whitepaper-style chain.**
+**An independent, fair-launch proof-of-work currency.**
 
-RevoCoin is not Bitcoin. It has its own genesis block, address version, ports,
-and data files, and it never connects to the Bitcoin network or uses BTC. It
-exists to make the ideas in Satoshi Nakamoto's whitepaper readable and runnable:
-signed transactions, UTXOs, a hash-linked timestamp server, proof-of-work,
-Merkle commitments, halving issuance, fees, wallets, a block explorer, and a
-small peer network.
+RevoCoin (RVC) is its own peer-to-peer electronic cash system. It has a separate
+genesis block, address version, ports, data files, and a 21,000,000 RVC supply
+cap, and it never connects to the Bitcoin network or uses BTC. The code makes the
+full stack readable and runnable: signed UTXOs, proof-of-work, Merkle
+commitments, halving issuance, fees, encrypted and HD wallets, a Qt desktop
+wallet, a block explorer, and a small peer network.
+
+RevoCoin is early and experimental. There is no exchange listing, market maker,
+or reliable market price today, and the software has not been audited. Fair
+launch is unchanged: the genesis output is zero and unspendable, and every
+spendable coin is mined.
 ```
 
 ## Social preview
@@ -89,48 +96,50 @@ The card reads:
 
 ```text
 RevoCoin
-A blockchain you can read, run, and break.
+A currency you can read, run, and verify.
 C++20 · JavaScript · Qt wallet · Explorer
-No premine. No founder allocation. No token sale. No real value.
+No premine. No founder allocation. No token sale. No Bitcoin connection.
+Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.6.2
+## Latest release: v0.7.0
 
 Release title:
 
 ```text
-v0.6.2 — A sharper public front door
+v0.7.0 — A real desktop wallet, and an honest price feed
 ```
 
-Release notes: use [`docs/releases/v0.6.2.md`](releases/v0.6.2.md). The publisher
+Release notes: use [`docs/releases/v0.7.0.md`](releases/v0.7.0.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.6.2 is a presentation release for the static project website. The
-chain, consensus rules, genesis, addresses, wallet formats, and wire protocol
-are unchanged.
+RevoCoin v0.7.0 is a desktop-wallet and market-honesty release. The chain,
+genesis, addresses, consensus rules, and wallet file formats are unchanged.
 
 ## Added
 
-- A branded 1200×630 social card with Open Graph and Twitter
-  `summary_large_image` metadata.
-- A branded 404 page marked `noindex`, plus a sitemap, web manifest, and
-  `robots.txt` sitemap reference.
-- README badges and a screenshot, and an optional `npm run assets` renderer.
-  The generated PNGs are committed, so CI needs no browser.
+- A rebuilt Qt 6 wallet with Overview, Send, Receive, Activity, Address book,
+  Network, and Settings pages, a dark/orange theme, and empty-wallet onboarding.
+- HD and single-key wallets with passphrase management, seed backup, address
+  rotation, payment-request URIs, contacts, activity details, and CSV export.
+- Peer sync, best-work chain import, and transaction and block broadcast from the
+  wallet. It only makes outbound requests.
+- An optional HTTPS market quote feed with strict parsing. No feed means `—`,
+  never a synthetic price.
+- A portable Windows ZIP built with `windeployqt`, plus `docs/MARKET.md` with a
+  truthful venue, liquidity, and listing plan.
 
 ## Compatibility
 
-- No chain, wallet, address, wire-protocol, or configuration migration is
-  required.
-- v0.6.1 remains the latest node change: reliable C++ rate-limit responses.
-  See [`docs/releases/v0.6.1.md`](releases/v0.6.1.md).
+- No chain, wallet, address, or wire-protocol migration is required.
+- Existing profiles keep their wallet, chain, and address book files.
 
 ## Limitations
 
-- RVC has no monetary value and this software has not been audited.
-- GitHub Pages cannot host a node; the live panel reads a relay only when
-  configured.
+- RVC has no exchange listing, market maker, or reliable market price today.
+- The software has not been audited. The proof-of-work target is intentionally
+  easy and is not a store of value.
 ```
 
 ## One-command publish
@@ -144,12 +153,13 @@ npm.cmd run publish:github:dry
 npm.cmd run publish:github
 ```
 
-It builds the Release binaries (the Qt wallet is included when it has already
-been built), writes `dist/SHA256SUMS.txt`, sets the description and all 19
-topics, creates or updates the release from `docs/releases/v0.6.2.md`, uploads
-the binaries and checksums, and triggers `RENDER_DEPLOY_HOOK_URL` if it is set.
-A classic token needs `repo`; a fine-grained token needs Contents read/write and
-Administration read/write. Create a classic token with the
+It builds the Release binaries, builds the Qt wallet when Qt is available,
+packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
+`dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
+the release from `docs/releases/v0.7.0.md`, uploads the assets, and triggers
+`RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
+token needs Contents read/write and Administration read/write. Create a classic
+token with the
 [`repo` scope prefilled](https://github.com/settings/tokens/new?scopes=repo&description=RevoCoin%20publisher).
 No `gh` CLI or third-party npm packages are used. The publisher refuses to run
 on a dirty working tree; commit and push first, or pass `--allow-dirty`.
@@ -174,40 +184,41 @@ change individual steps. With npm, put flags after `--`, for example
 ## Pinned repository blurb
 
 ```markdown
-**RevoCoin** is a small, readable implementation of the ideas in Bitcoin's
-whitepaper — its own genesis, addresses, and network. Start with
-`node src/cli.js demo`, then open the explorer at `http://127.0.0.1:28444/`.
+**RevoCoin** is an independent, fair-launch proof-of-work currency: its own
+genesis, addresses, ports, supply cap, wallet, explorer, and peer network. Start
+with `node src/cli.js demo`, or open the Qt wallet in demo mode.
 
 Project site: https://coolblox.github.io/RevoCoin/
 
-It is educational software. RVC has no monetary value.
+It is early, experimental software. There is no exchange listing or reliable
+market price today, and it has not been audited.
 ```
 
 ## Announcement post (short)
 
 ```text
-I built RevoCoin, an educational Bitcoin-whitepaper-style chain that is not
-Bitcoin and does not connect to it.
+I built RevoCoin, an independent proof-of-work currency that is not Bitcoin and
+does not connect to it.
 
 It has:
 - a C++20 node and a byte-compatible JavaScript reference implementation
 - signed UTXO transactions, SHA-256d proof-of-work, Merkle roots, halving
   issuance, fees, and coinbase maturity
-- a Qt desktop wallet
+- a rebuilt Qt desktop wallet with payment requests, contacts, HD address
+  rotation, mining, peer sync, and CSV export
 - a built-in block explorer with read-only and public block-relay modes
 - peer sync in both implementations: chain pull, block and transaction gossip,
   cumulative-work fork choice, and reorganization
-- encrypted and HD wallets in both implementations, with rotating receive
-  addresses in the C++ and Qt wallets
+- encrypted and HD wallets in both implementations
 - a remote miner that validates the chain locally and submits only finished
   blocks, so a public relay never needs a wallet or a writable node
 
 There is no premine. The genesis output is zero and unspendable, and every
-spendable coin is mined. The proof-of-work target is intentionally easy so a
-desktop can run it.
+spendable coin is mined under a fixed 21M cap.
 
-RVC has no monetary value and this is not an investment. It is a learning
-project: clone it, run the demo, break it, and open issues.
+RVC has no exchange listing or reliable market price today, and this software
+has not been audited. It is not an investment. Clone it, run the demo, break it,
+and open issues.
 
 Website: https://coolblox.github.io/RevoCoin/
 Repo: https://github.com/Coolblox/RevoCoin
@@ -218,17 +229,18 @@ Repo: https://github.com/Coolblox/RevoCoin
 Items marked automated are handled by `npm run publish:github`.
 
 - [ ] Description pasted from the short description above. (automated)
-- [ ] Topics added (all 19 above). (automated)
+- [ ] Topics added (all 20 above). (automated)
 - [ ] Website set to `https://coolblox.github.io/RevoCoin/`. (automated by the
       publisher default; use `--no-homepage` to skip)
 - [ ] GitHub Pages enabled with GitHub Actions as the source. (manual/one-time;
       the Pages workflow deploys `site/`)
 - [ ] Social preview image uploaded: `site/social-card.png` (1200×630). (manual)
-- [ ] Releases → Draft a new release → tag `v0.6.2`. (automated)
+- [ ] Releases → Draft a new release → tag `v0.7.0`. (automated)
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
-      `revocoin_tests.exe`, `revocoin-qt.exe`. (automated)
-- [ ] Add SHA-256 checksums for each binary. (automated)
-- [ ] Confirm the release notes repeat the no-value disclaimer. (automated)
+      `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
+- [ ] Add SHA-256 checksums for each asset. (automated)
+- [ ] Confirm the release notes state the no-listing, no-reliable-price, and
+      no-audit limits. (automated)
 - [ ] Confirm `npm run check:site` passes before pushing site changes. (automated
       in CI and the Pages workflow)
 - [ ] Pin the repository blurb or a "Start here" issue. (manual)

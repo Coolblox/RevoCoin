@@ -1,285 +1,1298 @@
 #include "main_window.hpp"
 
+#include "theme.hpp"
+
+#include "revocoin/crypto.hpp"
+#include "revocoin/market.hpp"
+#include "revocoin/p2p.hpp"
+#include "revocoin/payment_uri.hpp"
+
+#include <QAbstractItemView>
 #include <QApplication>
+#include <QButtonGroup>
+#include <QCheckBox>
 #include <QClipboard>
-#include <QCoreApplication>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QCompleter>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
+#include <QHash>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSet>
+#include <QSettings>
+#include <QSharedPointer>
+#include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QStringConverter>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStyle>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <vector>
+
+#ifndef REVOCOIN_VERSION
+#define REVOCOIN_VERSION "0.7.0"
+#endif
 
 namespace {
-QLabel* heading(const QString& text) {
-    auto* label = new QLabel(text);
-    QFont font = label->font();
-    font.setPointSize(18);
-    font.setBold(true);
-    label->setFont(font);
-    return label;
-}
-QLabel* card_title(const QString& text) {
-    auto* label = new QLabel(text);
-    label->setStyleSheet("color: #8d99ae; font-weight: 600;");
-    return label;
-}
-QLabel* amount_label() {
-    auto* label = new QLabel("0.00000000 RVC");
-    QFont font = label->font();
-    font.setPointSize(21);
-    font.setBold(true);
-    label->setFont(font);
-    return label;
-}
-QFont mono_font() {
-    QFont font("Consolas");
-    font.setStyleHint(QFont::Monospace);
-    return font;
-}
+
+constexpr std::int64_t DEFAULT_FEE = 1'000; // 0.00001000 RVC
+
+QString version_text() { return QStringLiteral(REVOCOIN_VERSION); }
+
 QString rvc(std::int64_t amount) {
-    return QString::fromStdString(revocoin::format_amount(amount)) + " RVC";
+    return QString::fromStdString(revocoin::format_amount(amount)) + QStringLiteral(" RVC");
 }
+
+QString short_text(const QString& value, int keep = 9) {
+    if (value.size() <= keep * 2 + 1) return value;
+    return value.left(keep) + QStringLiteral("…") + value.right(keep);
+}
+
+QString time_text(std::uint32_t timestamp) {
+    if (timestamp == 0) return QStringLiteral("—");
+    return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(timestamp)).toString(QStringLiteral("MMM d, h:mm AP"));
+}
+
+QString compact_time_text(std::uint32_t timestamp) {
+    if (timestamp == 0) return QStringLiteral("—");
+    return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(timestamp)).toString(QStringLiteral("MMM d HH:mm"));
+}
+
+QString currency_prefix(const QString& currency) {
+    if (currency == QStringLiteral("USD")) return QStringLiteral("$");
+    if (currency == QStringLiteral("EUR")) return QStringLiteral("€");
+    if (currency == QStringLiteral("GBP")) return QStringLiteral("£");
+    return currency + QStringLiteral(" ");
+}
+
+QString price_text(double price, const QString& currency) {
+    int decimals = 8;
+    if (price >= 1000.0) decimals = 2;
+    else if (price >= 1.0) decimals = 4;
+    else if (price >= 0.01) decimals = 6;
+    return currency_prefix(currency) + QString::number(price, 'f', decimals);
+}
+
+QString fiat_text(double value, const QString& currency) {
+    int decimals = 2;
+    if (value > 0.0 && value < 0.01) decimals = 6;
+    else if (value < 1.0) decimals = 4;
+    return currency_prefix(currency) + QString::number(value, 'f', decimals);
+}
+
+QLabel* label(const QString& text, const QString& objectName = {}) {
+    auto* widget = new QLabel(text);
+    if (!objectName.isEmpty()) widget->setObjectName(objectName);
+    return widget;
+}
+
+QLabel* wrapping_label(const QString& text, const QString& objectName = {}) {
+    auto* widget = label(text, objectName);
+    widget->setWordWrap(true);
+    return widget;
+}
+
+QPushButton* button(const QString& text, const QString& objectName = {}) {
+    auto* widget = new QPushButton(text);
+    if (!objectName.isEmpty()) widget->setObjectName(objectName);
+    widget->setCursor(Qt::PointingHandCursor);
+    return widget;
+}
+
+QFrame* card(QVBoxLayout** body, const QString& objectName = QStringLiteral("card")) {
+    auto* frame = new QFrame;
+    frame->setObjectName(objectName);
+    auto* layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(20, 18, 20, 18);
+    layout->setSpacing(10);
+    if (body != nullptr) *body = layout;
+    return frame;
+}
+
+QFrame* stat_card(const QString& title, QLabel** value, const QString& hint = {}) {
+    auto* frame = new QFrame;
+    frame->setObjectName(QStringLiteral("stat"));
+    auto* layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(4);
+    layout->addWidget(label(title, QStringLiteral("cardTitle")));
+    *value = label(QStringLiteral("—"), QStringLiteral("statValue"));
+    layout->addWidget(*value);
+    if (!hint.isEmpty()) layout->addWidget(wrapping_label(hint, QStringLiteral("fine")));
+    return frame;
+}
+
+QTableWidget* table(const QStringList& headers) {
+    auto* widget = new QTableWidget(0, headers.size());
+    widget->setHorizontalHeaderLabels(headers);
+    widget->verticalHeader()->setVisible(false);
+    widget->verticalHeader()->setDefaultSectionSize(38);
+    widget->setSelectionBehavior(QAbstractItemView::SelectRows);
+    widget->setSelectionMode(QAbstractItemView::SingleSelection);
+    widget->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    widget->setShowGrid(false);
+    widget->setWordWrap(false);
+    widget->setFocusPolicy(Qt::StrongFocus);
+    widget->horizontalHeader()->setHighlightSections(false);
+    widget->horizontalHeader()->setStretchLastSection(true);
+    widget->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    return widget;
+}
+
+void set_column_widths(QTableWidget* widget, const std::vector<int>& widths) {
+    for (int index = 0; index < static_cast<int>(widths.size()) && index < widget->columnCount(); ++index)
+        widget->setColumnWidth(index, widths[static_cast<std::size_t>(index)]);
+}
+
+void set_pill(QLabel* widget, const QString& text, const QString& tone) {
+    widget->setText(text);
+    widget->setObjectName(tone);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+bool loopback_host(const QString& host) {
+    return host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 ||
+           host == QStringLiteral("127.0.0.1") || host == QStringLiteral("::1");
+}
+
+bool normalize_peer_url(const QString& text, QString* normalized, QString* error) {
+    const auto trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Enter a peer URL, for example http://127.0.0.1:28447");
+        return false;
+    }
+    const QUrl url(trimmed);
+    if (!url.isValid() || url.host().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("That is not a valid peer URL.");
+        return false;
+    }
+    const auto scheme = url.scheme().toLower();
+    if (scheme != QStringLiteral("http") && scheme != QStringLiteral("https")) {
+        if (error != nullptr) *error = QStringLiteral("Peer URLs must start with http:// or https://.");
+        return false;
+    }
+    if (!url.userInfo().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Peer URLs must not contain a username or password.");
+        return false;
+    }
+    if (!url.query().isEmpty() || !url.fragment().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Peer URLs must not contain a query or fragment.");
+        return false;
+    }
+    const auto path = url.path();
+    if (!path.isEmpty() && path != QStringLiteral("/")) {
+        if (error != nullptr) *error = QStringLiteral("Use the relay's base URL without a path.");
+        return false;
+    }
+    QUrl canonical = url;
+    canonical.setPath(QString());
+    canonical.setQuery(QString());
+    canonical.setFragment(QString());
+    auto value = canonical.toString(QUrl::FullyEncoded);
+    while (value.endsWith('/')) value.chop(1);
+    if (normalized != nullptr) *normalized = value;
+    return true;
+}
+
+bool safe_feed_url(const QString& text, QString* error) {
+    const QUrl url(text.trimmed());
+    if (!url.isValid() || url.host().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Enter a valid HTTPS price-feed URL.");
+        return false;
+    }
+    if (!url.userInfo().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Price-feed URLs must not contain credentials.");
+        return false;
+    }
+    if (!url.fragment().isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("Price-feed URLs must not contain a fragment.");
+        return false;
+    }
+    if (url.scheme() == QStringLiteral("https")) return true;
+    if (url.scheme() == QStringLiteral("http") && loopback_host(url.host())) return true;
+    if (error != nullptr) *error = QStringLiteral("Price feeds must use https:// (http:// is allowed only for localhost).");
+    return false;
+}
+
+QString csv_field(QString value) {
+    value.replace('"', QStringLiteral("\"\""));
+    return '"' + value + '"';
+}
+
+void show_secret(QWidget* parent, const QString& title, const QString& secret, const QString& warning) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    dialog.setMinimumWidth(640);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(24, 22, 24, 20);
+    layout->setSpacing(12);
+    auto* heading = label(title, QStringLiteral("pageTitle"));
+    layout->addWidget(heading);
+    auto* notice = new QFrame;
+    notice->setObjectName(QStringLiteral("notice"));
+    auto* notice_layout = new QVBoxLayout(notice);
+    notice_layout->setContentsMargins(14, 12, 14, 12);
+    notice_layout->addWidget(wrapping_label(warning, QStringLiteral("muted")));
+    layout->addWidget(notice);
+
+    auto* secret_field = new QLineEdit(secret);
+    secret_field->setReadOnly(true);
+    secret_field->setObjectName(QStringLiteral("monoInput"));
+    secret_field->setCursorPosition(0);
+    layout->addWidget(secret_field);
+
+    auto* actions = new QHBoxLayout;
+    auto* copy = button(QStringLiteral("Copy to clipboard"), QStringLiteral("ghost"));
+    QObject::connect(copy, &QPushButton::clicked, &dialog, [secret] {
+        QApplication::clipboard()->setText(secret);
+    });
+    actions->addWidget(copy);
+    actions->addStretch();
+    auto* close = button(QStringLiteral("Done"), QStringLiteral("primary"));
+    QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+    actions->addWidget(close);
+    layout->addLayout(actions);
+    dialog.exec();
+}
+
+class ContactDialog final : public QDialog {
+public:
+    ContactDialog(QWidget* parent, const QString& label_value, const QString& address_value)
+        : QDialog(parent) {
+        setWindowTitle(label_value.isEmpty() ? QStringLiteral("Add contact") : QStringLiteral("Edit contact"));
+        setMinimumWidth(500);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(24, 22, 24, 20);
+        layout->setSpacing(14);
+        layout->addWidget(label(label_value.isEmpty() ? QStringLiteral("Add a contact")
+                                                      : QStringLiteral("Edit contact"),
+                                QStringLiteral("pageTitle")));
+        layout->addWidget(wrapping_label(
+            QStringLiteral("Contacts stay on this computer. They are labels for addresses, not a backup."),
+            QStringLiteral("muted")));
+        auto* form = new QFormLayout;
+        form->setSpacing(10);
+        label_ = new QLineEdit(label_value);
+        label_->setPlaceholderText(QStringLiteral("e.g. Alice — savings"));
+        address_ = new QLineEdit(address_value);
+        address_->setObjectName(QStringLiteral("monoInput"));
+        address_->setPlaceholderText(QStringLiteral("RevoCoin address"));
+        form->addRow(QStringLiteral("Label"), label_);
+        form->addRow(QStringLiteral("Address"), address_);
+        layout->addLayout(form);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        layout->addWidget(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+            const auto label_value_text = label_->text().trimmed();
+            const auto address_text = address_->text().trimmed();
+            if (label_value_text.isEmpty()) {
+                QMessageBox::warning(this, QStringLiteral("Missing label"), QStringLiteral("Give the contact a label."));
+                return;
+            }
+            if (!revocoin::is_valid_address(address_text.toStdString())) {
+                QMessageBox::warning(this, QStringLiteral("Invalid address"),
+                                     QStringLiteral("That is not a valid RevoCoin address."));
+                return;
+            }
+            accept();
+        });
+        QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    }
+
+    [[nodiscard]] QString label_value() const { return label_->text().trimmed(); }
+    [[nodiscard]] QString address_value() const { return address_->text().trimmed(); }
+
+private:
+    QLineEdit* label_{};
+    QLineEdit* address_{};
+};
+
+class CreateWalletDialog final : public QDialog {
+public:
+    explicit CreateWalletDialog(QWidget* parent) : QDialog(parent) {
+        setWindowTitle(QStringLiteral("Create wallet"));
+        setMinimumWidth(560);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(24, 22, 24, 20);
+        layout->setSpacing(14);
+        layout->addWidget(label(QStringLiteral("Create a new wallet"), QStringLiteral("pageTitle")));
+        layout->addWidget(wrapping_label(
+            QStringLiteral("A wallet is a key, not an account. Nothing leaves this computer when you create one."),
+            QStringLiteral("muted")));
+
+        auto* form = new QFormLayout;
+        form->setSpacing(10);
+        type_ = new QComboBox;
+        type_->addItem(QStringLiteral("HD wallet — a fresh address for every payment (recommended)"));
+        type_->addItem(QStringLiteral("Single-key wallet — one fixed address"));
+        form->addRow(QStringLiteral("Type"), type_);
+        passphrase_ = new QLineEdit;
+        passphrase_->setEchoMode(QLineEdit::Password);
+        passphrase_->setPlaceholderText(QStringLiteral("Optional — leave blank for an unencrypted file"));
+        form->addRow(QStringLiteral("Passphrase"), passphrase_);
+        confirm_ = new QLineEdit;
+        confirm_->setEchoMode(QLineEdit::Password);
+        confirm_->setPlaceholderText(QStringLiteral("Repeat the passphrase"));
+        form->addRow(QStringLiteral("Confirm"), confirm_);
+        layout->addLayout(form);
+
+        auto* notice = new QFrame;
+        notice->setObjectName(QStringLiteral("notice"));
+        auto* notice_layout = new QVBoxLayout(notice);
+        notice_layout->setContentsMargins(14, 12, 14, 12);
+        notice_layout->addWidget(wrapping_label(
+            QStringLiteral("There is no password reset. If you encrypt the wallet and lose the passphrase, "
+                           "you need the seed backup to recover it. Never share the seed or the private key."),
+            QStringLiteral("muted")));
+        layout->addWidget(notice);
+
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+        auto* create = buttons->addButton(QStringLiteral("Create wallet"), QDialogButtonBox::AcceptRole);
+        create->setObjectName(QStringLiteral("primary"));
+        layout->addWidget(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+            if (passphrase_->text() != confirm_->text()) {
+                QMessageBox::warning(this, QStringLiteral("Passphrase mismatch"),
+                                     QStringLiteral("The passphrases do not match."));
+                return;
+            }
+            accept();
+        });
+        QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    }
+
+    [[nodiscard]] bool hd() const { return type_->currentIndex() == 0; }
+    [[nodiscard]] QString passphrase() const { return passphrase_->text(); }
+
+private:
+    QComboBox* type_{};
+    QLineEdit* passphrase_{};
+    QLineEdit* confirm_{};
+};
+
 } // namespace
 
-MainWindow::MainWindow() {
-    setWindowTitle("RevoCoin Wallet");
-    setMinimumSize(900, 620);
-    load_state();
+MainWindow::MainWindow(bool demo, const QString& data_dir) : demo_(demo), data_override_(data_dir) {
+    setWindowTitle(demo ? QStringLiteral("RevoCoin Wallet — Demo") : QStringLiteral("RevoCoin Wallet"));
+    setWindowIcon(theme::app_icon());
+    qApp->setStyleSheet(theme::style_sheet());
+    setMinimumSize(1120, 720);
 
+    load_preferences();
+    load_state();
+    if (demo_) prepare_demo_state();
+    load_contacts();
+
+    network_ = new QNetworkAccessManager(this);
+    build_ui();
+    refresh();
+
+    sync_timer_ = new QTimer(this);
+    sync_timer_->setInterval(120'000);
+    connect(sync_timer_, &QTimer::timeout, this, [this] {
+        if (auto_sync_ && !sync_in_flight_) sync_peers(false);
+    });
+    sync_timer_->start();
+
+    market_timer_ = new QTimer(this);
+    market_timer_->setInterval(300'000);
+    connect(market_timer_, &QTimer::timeout, this, [this] { refresh_price(); });
+    market_timer_->start();
+
+    QTimer::singleShot(400, this, [this] { refresh_price(); });
+    QTimer::singleShot(700, this, [this] {
+        if (!peers_.isEmpty() && auto_sync_) sync_peers(false);
+    });
+}
+
+MainWindow::~MainWindow() = default;
+
+void MainWindow::show_page(int index) {
+    if (pages_ == nullptr || index < 0 || index >= pages_->count()) return;
+    pages_->setCurrentIndex(index);
+    if (index < nav_.size()) nav_[index]->setChecked(true);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    try {
+        save_state();
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not save the wallet"), QString::fromUtf8(error.what()));
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+    QMainWindow::closeEvent(event);
+}
+
+QHBoxLayout* MainWindow::add_page_header(QVBoxLayout* layout, const QString& title, const QString& subtitle) {
+    auto* header = new QHBoxLayout;
+    header->setSpacing(10);
+    auto* titles = new QVBoxLayout;
+    titles->setSpacing(2);
+    auto* title_label = label(title, QStringLiteral("pageTitle"));
+    title_label->setMinimumHeight(36);
+    titles->addWidget(title_label);
+    auto* subtitle_label = wrapping_label(subtitle, QStringLiteral("pageSubtitle"));
+    subtitle_label->setMinimumWidth(460);
+    titles->addWidget(subtitle_label);
+    header->addLayout(titles);
+    header->addStretch();
+    layout->addLayout(header);
+    return header;
+}
+
+QWidget* MainWindow::make_page(const QString& title, const QString& subtitle, QVBoxLayout** body,
+                               QHBoxLayout** header) {
+    auto* page = new QWidget;
+    auto* outer = new QVBoxLayout(page);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(16);
+    auto* header_layout = add_page_header(outer, title, subtitle);
+    auto* content = new QWidget;
+    auto* content_layout = new QVBoxLayout(content);
+    content_layout->setContentsMargins(0, 0, 0, 0);
+    content_layout->setSpacing(14);
+    outer->addWidget(content, 1);
+    if (body != nullptr) *body = content_layout;
+    if (header != nullptr) *header = header_layout;
+    return page;
+}
+
+void MainWindow::build_ui() {
     auto* root = new QWidget;
-    auto* layout = new QHBoxLayout(root);
-    layout->setContentsMargins(0, 0, 0, 0);
+    root->setObjectName(QStringLiteral("root"));
+    auto* shell = new QHBoxLayout(root);
+    shell->setContentsMargins(0, 0, 0, 0);
+    shell->setSpacing(0);
 
     auto* sidebar = new QFrame;
-    sidebar->setFixedWidth(190);
-    sidebar->setStyleSheet("background: #102a43; color: white;");
+    sidebar->setObjectName(QStringLiteral("sidebar"));
+    sidebar->setFixedWidth(244);
     auto* side = new QVBoxLayout(sidebar);
-    side->setContentsMargins(22, 28, 22, 28);
-    auto* logo = new QLabel("REVOCOIN\nWALLET");
-    QFont logo_font = logo->font();
-    logo_font.setBold(true);
-    logo_font.setPointSize(15);
-    logo->setFont(logo_font);
-    side->addWidget(logo);
-    side->addSpacing(34);
-    std::vector<QPushButton*> navigation;
-    for (const auto& text : {"Dashboard", "Receive", "Send", "Transactions", "Node"}) {
-        auto* item = new QPushButton(text);
-        item->setFlat(true);
-        item->setStyleSheet("QPushButton { padding: 10px 0; color: #d9e2ec; text-align: left; border: 0; } "
-                            "QPushButton:hover { color: white; font-weight: bold; }");
+    side->setContentsMargins(20, 24, 18, 20);
+    side->setSpacing(6);
+
+    auto* brand_row = new QHBoxLayout;
+    brand_row->setSpacing(11);
+    auto* mark = new QLabel;
+    mark->setPixmap(theme::app_icon().pixmap(42, 42));
+    mark->setFixedSize(42, 42);
+    brand_row->addWidget(mark);
+    auto* brand_text = new QVBoxLayout;
+    brand_text->setSpacing(0);
+    brand_text->addWidget(label(QStringLiteral("RevoCoin"), QStringLiteral("brandName")));
+    brand_text->addWidget(label(QStringLiteral("WALLET"), QStringLiteral("brandSub")));
+    brand_row->addLayout(brand_text);
+    brand_row->addStretch();
+    side->addLayout(brand_row);
+    side->addSpacing(28);
+    side->addWidget(label(QStringLiteral("MENU"), QStringLiteral("fine")));
+
+    pages_ = new QStackedWidget;
+    pages_->addWidget(build_overview_page());
+    pages_->addWidget(build_send_page());
+    pages_->addWidget(build_receive_page());
+    pages_->addWidget(build_activity_page());
+    pages_->addWidget(build_address_book_page());
+    pages_->addWidget(build_network_page());
+    pages_->addWidget(build_settings_page());
+
+    const QStringList navigation = {
+        QStringLiteral("◈   Overview"),   QStringLiteral("↗   Send"),      QStringLiteral("↙   Receive"),
+        QStringLiteral("≡   Activity"),   QStringLiteral("★   Address book"), QStringLiteral("⇄   Network"),
+        QStringLiteral("⚙   Settings"),
+    };
+    auto* group = new QButtonGroup(this);
+    group->setExclusive(true);
+    for (int index = 0; index < navigation.size(); ++index) {
+        auto* item = button(navigation[index], QStringLiteral("nav"));
+        item->setCheckable(true);
+        group->addButton(item, index);
         side->addWidget(item);
-        navigation.push_back(item);
+        nav_.push_back(item);
+        connect(item, &QPushButton::clicked, this, [this, index] { pages_->setCurrentIndex(index); });
     }
+    nav_.front()->setChecked(true);
+
     side->addStretch();
-    auto* network = new QLabel("● Local chain\nNo peers connected");
-    network->setStyleSheet("color: #9fb3c8;");
-    side->addWidget(network);
-    layout->addWidget(sidebar);
+    if (demo_) {
+        demo_badge_ = wrapping_label(QStringLiteral("DEMO WALLET\nLocal test chain. Not the RVC network."),
+                                     QStringLiteral("badgeAccent"));
+        demo_badge_->setAlignment(Qt::AlignCenter);
+        side->addWidget(demo_badge_);
+        side->addSpacing(8);
+    }
+    side->addWidget(label(QStringLiteral("NETWORK"), QStringLiteral("fine")));
+    sidebar_connection_ = label(QStringLiteral("● Local chain"), QStringLiteral("muted"));
+    side->addWidget(sidebar_connection_);
+    sidebar_detail_ = wrapping_label(QStringLiteral("No peers configured"), QStringLiteral("fine"));
+    side->addWidget(sidebar_detail_);
+    sync_label_ = wrapping_label(QStringLiteral("Last sync —"), QStringLiteral("fine"));
+    side->addWidget(sync_label_);
+    side->addSpacing(8);
+    side->addWidget(label(QStringLiteral("v%1 · experimental\nNo price is guaranteed.").arg(version_text()),
+                          QStringLiteral("fine")));
+    shell->addWidget(sidebar);
 
     auto* content = new QWidget;
+    content->setObjectName(QStringLiteral("root"));
     auto* main = new QVBoxLayout(content);
-    main->setContentsMargins(38, 30, 38, 30);
-    main->setSpacing(0);
-    auto* pages = new QStackedWidget;
-    main->addWidget(pages);
+    main->setContentsMargins(34, 26, 34, 18);
+    main->setSpacing(14);
+    main->addWidget(pages_, 1);
+    shell->addWidget(content, 1);
 
-    // Dashboard
-    auto* dashboard = new QWidget;
-    auto* dashboard_main = new QVBoxLayout(dashboard);
-    dashboard_main->setContentsMargins(0, 0, 0, 0);
-    dashboard_main->setSpacing(16);
-    auto* top = new QHBoxLayout;
-    top->addWidget(heading("Wallet dashboard"));
-    top->addStretch();
-    auto* new_wallet = new QPushButton("Create wallet");
-    top->addWidget(new_wallet);
-    mine_ = new QPushButton("Mine block");
-    mine_->setEnabled(false);
-    top->addWidget(mine_);
-    mine_mature_ = new QPushButton("Mine 100");
-    mine_mature_->setEnabled(false);
-    mine_mature_->setToolTip("Mine 100 blocks so the first coinbase rewards mature");
-    top->addWidget(mine_mature_);
-    dashboard_main->addLayout(top);
+    setCentralWidget(root);
+    statusBar()->showMessage(QStringLiteral("Local chain loaded"));
+    auto* version = label(QStringLiteral("v%1").arg(version_text()),
+                          QStringLiteral("fine"));
+    version->setContentsMargins(0, 0, 12, 0);
+    statusBar()->addPermanentWidget(version);
 
-    auto* cards = new QHBoxLayout;
-    auto* balance_card = new QFrame;
-    balance_card->setFrameShape(QFrame::StyledPanel);
-    auto* balance_layout = new QVBoxLayout(balance_card);
-    balance_layout->addWidget(card_title("TOTAL BALANCE"));
-    balance_ = amount_label();
-    balance_layout->addWidget(balance_);
-    cards->addWidget(balance_card);
-    auto* spendable_card = new QFrame;
-    spendable_card->setFrameShape(QFrame::StyledPanel);
-    auto* spendable_layout = new QVBoxLayout(spendable_card);
-    spendable_layout->addWidget(card_title("SPENDABLE (MATURE)"));
-    spendable_ = amount_label();
-    spendable_layout->addWidget(spendable_);
-    cards->addWidget(spendable_card);
-    auto* chain_card = new QFrame;
-    chain_card->setFrameShape(QFrame::StyledPanel);
-    auto* chain_layout = new QVBoxLayout(chain_card);
-    chain_layout->addWidget(card_title("CHAIN HEIGHT"));
-    height_ = amount_label();
-    chain_layout->addWidget(height_);
-    cards->addWidget(chain_card);
-    dashboard_main->addLayout(cards);
+    connect(pages_, &QStackedWidget::currentChanged, this, [this](int index) {
+        if (index >= 0 && index < nav_.size()) nav_[index]->setChecked(true);
+    });
+}
 
-    dashboard_main->addWidget(card_title("RECEIVING ADDRESS"));
-    address_ = new QPlainTextEdit;
+QWidget* MainWindow::build_overview_page() {
+    QVBoxLayout* body{};
+    QHBoxLayout* header{};
+    auto* page = make_page(QStringLiteral("Overview"),
+                           QStringLiteral("Balance, market price, and recent wallet activity."), &body, &header);
+    if (demo_) header->addWidget(label(QStringLiteral("DEMO MODE"), QStringLiteral("badgeAccent")));
+    auto* sync_now = button(QStringLiteral("Sync now"), QStringLiteral("ghost"));
+    header->addWidget(sync_now);
+
+    onboarding_ = new QFrame;
+    onboarding_->setObjectName(QStringLiteral("notice"));
+    auto* onboarding_layout = new QHBoxLayout(onboarding_);
+    onboarding_layout->setContentsMargins(18, 14, 18, 14);
+    onboarding_layout->setSpacing(14);
+    auto* onboarding_text = new QVBoxLayout;
+    onboarding_text->setSpacing(3);
+    onboarding_text->addWidget(label(QStringLiteral("No wallet in this profile yet"), QStringLiteral("cardTitle")));
+    onboarding_text->addWidget(wrapping_label(
+        QStringLiteral("Create a new HD wallet or import a seed you already saved. Keys stay on this computer."),
+        QStringLiteral("fine")));
+    onboarding_layout->addLayout(onboarding_text, 1);
+    auto* create_now = button(QStringLiteral("Create wallet"), QStringLiteral("primary"));
+    auto* import_now = button(QStringLiteral("Import seed"), QStringLiteral("ghost"));
+    onboarding_layout->addWidget(import_now);
+    onboarding_layout->addWidget(create_now);
+    body->addWidget(onboarding_);
+
+    auto* hero = new QFrame;
+    hero->setObjectName(QStringLiteral("hero"));
+    auto* hero_layout = new QHBoxLayout(hero);
+    hero_layout->setContentsMargins(26, 22, 26, 22);
+    hero_layout->setSpacing(24);
+
+    auto* left = new QVBoxLayout;
+    left->setSpacing(7);
+    left->addWidget(label(QStringLiteral("TOTAL BALANCE"), QStringLiteral("kicker")));
+    balance_ = label(QStringLiteral("0.00000000 RVC"), QStringLiteral("amount"));
+    left->addWidget(balance_);
+    fiat_ = label(QStringLiteral("No market price yet"), QStringLiteral("fiat"));
+    left->addWidget(fiat_);
+    left->addSpacing(6);
+    auto* address_row = new QHBoxLayout;
+    address_row->setSpacing(8);
+    address_row->addWidget(label(QStringLiteral("Receive"), QStringLiteral("muted")));
+    address_ = new QLineEdit;
     address_->setReadOnly(true);
-    address_->setPlaceholderText("Create a wallet to generate a RevoCoin address.");
-    address_->setFixedHeight(66);
-    address_->setFont(mono_font());
-    dashboard_main->addWidget(address_);
-    copy_ = new QPushButton("Copy address");
-    copy_->setEnabled(false);
-    dashboard_main->addWidget(copy_, 0, Qt::AlignLeft);
-    dashboard_main->addWidget(card_title("BEST BLOCK"));
-    tip_ = new QLabel("Genesis block");
-    tip_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    tip_->setStyleSheet("font-family: Consolas, monospace; color: #486581;");
-    dashboard_main->addWidget(tip_);
-    auto* maturity_note = new QLabel(
-        "Coinbase rewards mature after 100 confirmations, just like Bitcoin. "
-        "Use \"Mine 100\" to mature the first rewards, then Mine block to confirm a payment.");
-    maturity_note->setWordWrap(true);
-    maturity_note->setStyleSheet("color: #627d98;");
-    dashboard_main->addWidget(maturity_note);
-    dashboard_main->addStretch();
-    pages->addWidget(dashboard);
+    address_->setObjectName(QStringLiteral("monoInput"));
+    address_->setPlaceholderText(QStringLiteral("Create a wallet to generate an address"));
+    address_row->addWidget(address_, 1);
+    copy_address_ = button(QStringLiteral("Copy"), QStringLiteral("ghost"));
+    address_row->addWidget(copy_address_);
+    left->addLayout(address_row);
+    hero_layout->addLayout(left, 1);
 
-    // Receive
-    auto* receive = new QWidget;
-    auto* receive_layout = new QVBoxLayout(receive);
-    receive_layout->addWidget(heading("Receive RVC"));
-    auto* receive_text = new QLabel(
-        "Give this address to another wallet. It is a Base58Check encoding of the HASH160 of your "
-        "compressed secp256k1 public key, the same ownership model the Bitcoin whitepaper describes.");
-    receive_text->setWordWrap(true);
-    receive_text->setStyleSheet("color: #486581;");
-    receive_layout->addWidget(receive_text);
-    auto* receive_address = new QPlainTextEdit;
-    receive_address->setReadOnly(true);
-    receive_address->setFixedHeight(80);
-    receive_address->setFont(mono_font());
-    receive_layout->addWidget(receive_address);
-    receive_address_ = receive_address;
-    auto* receive_actions = new QHBoxLayout;
-    auto* receive_copy = new QPushButton("Copy address");
-    receive_actions->addWidget(receive_copy);
-    new_receive_ = new QPushButton("New receive address");
-    new_receive_->setEnabled(false);
-    new_receive_->setToolTip("Derive the next address in the HD receive chain");
-    receive_actions->addWidget(new_receive_);
-    receive_actions->addStretch();
-    receive_layout->addLayout(receive_actions);
-    receive_layout->addStretch();
-    pages->addWidget(receive);
+    auto* divider = new QFrame;
+    divider->setObjectName(QStringLiteral("divider"));
+    hero_layout->addWidget(divider);
 
-    // Send
-    auto* send = new QWidget;
-    auto* send_layout = new QVBoxLayout(send);
-    send_layout->addWidget(heading("Send RVC"));
-    auto* send_note = new QLabel(
-        "Transactions spend previous outputs with a signature over the whole transaction. "
-        "The payment enters the mempool and is confirmed when the next block is mined.");
-    send_note->setWordWrap(true);
-    send_note->setStyleSheet("color: #486581;");
-    send_layout->addWidget(send_note);
-    auto* form = new QFormLayout;
+    auto* right = new QVBoxLayout;
+    right->setSpacing(5);
+    right->addWidget(label(QStringLiteral("MARKET PRICE"), QStringLiteral("kicker")));
+    market_price_ = label(QStringLiteral("—"), QStringLiteral("statValue"));
+    right->addWidget(market_price_);
+    market_change_ = label(QStringLiteral("No venue configured"), QStringLiteral("fine"));
+    right->addWidget(market_change_);
+    market_detail_ = wrapping_label(QStringLiteral("RVC has no established market price yet."),
+                                    QStringLiteral("fine"));
+    market_detail_->setMaximumWidth(310);
+    right->addWidget(market_detail_);
+    auto* refresh_feed = button(QStringLiteral("Refresh feed"), QStringLiteral("link"));
+    right->addWidget(refresh_feed, 0, Qt::AlignLeft);
+    right->addStretch();
+    hero_layout->addLayout(right);
+    body->addWidget(hero);
+
+    auto* stats = new QHBoxLayout;
+    stats->setSpacing(12);
+    stats->addWidget(stat_card(QStringLiteral("SPENDABLE"), &spendable_, QStringLiteral("Mature coins only")));
+    stats->addWidget(stat_card(QStringLiteral("PENDING"), &pending_, QStringLiteral("Wallet mempool entries")));
+    stats->addWidget(stat_card(QStringLiteral("CHAIN HEIGHT"), &height_, QStringLiteral("Active tip")));
+    stats->addWidget(stat_card(QStringLiteral("PEERS"), &peers_stat_, QStringLiteral("Configured relays")));
+    body->addLayout(stats);
+
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(10);
+    auto* send = button(QStringLiteral("↗  Send RVC"), QStringLiteral("primary"));
+    auto* receive = button(QStringLiteral("↙  Receive"), QStringLiteral("ghost"));
+    auto* activity = button(QStringLiteral("≡  Activity"), QStringLiteral("ghost"));
+    auto* network = button(QStringLiteral("⇄  Network"), QStringLiteral("ghost"));
+    actions->addWidget(send);
+    actions->addWidget(receive);
+    actions->addWidget(activity);
+    actions->addWidget(network);
+    actions->addStretch();
+    body->addLayout(actions);
+
+    auto* bottom = new QHBoxLayout;
+    bottom->setSpacing(14);
+    QVBoxLayout* recent_body{};
+    auto* recent = card(&recent_body);
+    recent_body->addWidget(label(QStringLiteral("RECENT ACTIVITY"), QStringLiteral("cardTitle")));
+    recent_table_ = table({QStringLiteral("Time"), QStringLiteral("Type"), QStringLiteral("Amount"),
+                           QStringLiteral("Address"), QStringLiteral("Status")});
+    recent_table_->setMinimumHeight(205);
+    set_column_widths(recent_table_, {120, 80, 150, 160, 100});
+    recent_body->addWidget(recent_table_, 1);
+    auto* view_all = button(QStringLiteral("View all activity"), QStringLiteral("link"));
+    recent_body->addWidget(view_all, 0, Qt::AlignLeft);
+    bottom->addWidget(recent, 3);
+
+    QVBoxLayout* status_body{};
+    auto* status = card(&status_body);
+    status_body->addWidget(label(QStringLiteral("NETWORK & PRICE"), QStringLiteral("cardTitle")));
+    overview_status_ = wrapping_label(QString(), QStringLiteral("muted"));
+    overview_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    status_body->addWidget(overview_status_);
+    auto* open_network = button(QStringLiteral("Open network"), QStringLiteral("ghost"));
+    status_body->addWidget(open_network, 0, Qt::AlignLeft);
+    status_body->addStretch();
+    bottom->addWidget(status, 1);
+    body->addLayout(bottom, 1);
+
+    connect(sync_now, &QPushButton::clicked, this, [this] { sync_peers(true); });
+    connect(create_now, &QPushButton::clicked, this, [this] { create_wallet(); });
+    connect(import_now, &QPushButton::clicked, this, [this] { import_wallet(); });
+    connect(refresh_feed, &QPushButton::clicked, this, [this] { refresh_price(); });
+    connect(copy_address_, &QPushButton::clicked, this, [this] {
+        if (!address_->text().isEmpty()) {
+            QApplication::clipboard()->setText(address_->text());
+            statusBar()->showMessage(QStringLiteral("Address copied"), 2500);
+        }
+    });
+    connect(send, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(1); });
+    connect(receive, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(2); });
+    connect(activity, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(3); });
+    connect(network, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(5); });
+    connect(view_all, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(3); });
+    connect(open_network, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(5); });
+    return page;
+}
+
+QWidget* MainWindow::build_send_page() {
+    QVBoxLayout* body{};
+    auto* page = make_page(QStringLiteral("Send RVC"),
+                           QStringLiteral("Sign a payment locally. Nothing is sent until you confirm."), &body);
+
+    auto* columns = new QHBoxLayout;
+    columns->setSpacing(14);
+    QVBoxLayout* form_body{};
+    auto* form = card(&form_body);
+    form_body->addWidget(label(QStringLiteral("PAYMENT DETAILS"), QStringLiteral("cardTitle")));
+
+    form_body->addWidget(label(QStringLiteral("Destination"), QStringLiteral("muted")));
+    auto* destination_row = new QHBoxLayout;
+    destination_row->setSpacing(8);
     send_to_ = new QLineEdit;
-    send_to_->setPlaceholderText("RevoCoin address");
-    form->addRow("Destination", send_to_);
+    send_to_->setObjectName(QStringLiteral("monoInput"));
+    send_to_->setPlaceholderText(QStringLiteral("RVC address or revocoin: payment link"));
+    send_book_ = new QComboBox;
+    send_book_->setMinimumWidth(180);
+    send_book_->setToolTip(QStringLiteral("Choose a saved contact"));
+    destination_row->addWidget(send_to_, 1);
+    destination_row->addWidget(send_book_);
+    form_body->addLayout(destination_row);
+
+    form_body->addWidget(label(QStringLiteral("Amount"), QStringLiteral("muted")));
+    auto* amount_row = new QHBoxLayout;
+    amount_row->setSpacing(8);
     send_amount_ = new QLineEdit;
-    send_amount_->setPlaceholderText("0.00000000");
-    form->addRow("Amount (RVC)", send_amount_);
-    send_fee_ = new QLineEdit("0.00001000");
-    form->addRow("Fee (RVC)", send_fee_);
-    send_layout->addLayout(form);
-    send_ = new QPushButton("Sign and broadcast");
-    send_->setEnabled(false);
-    send_layout->addWidget(send_, 0, Qt::AlignLeft);
-    send_status_ = new QLabel;
-    send_status_->setWordWrap(true);
+    send_amount_->setPlaceholderText(QStringLiteral("0.00000000"));
+    auto* max_button = button(QStringLiteral("Max"), QStringLiteral("ghost"));
+    amount_row->addWidget(send_amount_, 1);
+    amount_row->addWidget(max_button);
+    form_body->addLayout(amount_row);
+
+    form_body->addWidget(label(QStringLiteral("Network fee"), QStringLiteral("muted")));
+    send_fee_ = new QLineEdit(QString::fromStdString(revocoin::format_amount(DEFAULT_FEE)));
+    form_body->addWidget(send_fee_);
+    send_available_ = label(QStringLiteral("Available: —"), QStringLiteral("fine"));
+    form_body->addWidget(send_available_);
+    form_body->addSpacing(4);
+    send_button_ = button(QStringLiteral("Review and send"), QStringLiteral("primary"));
+    form_body->addWidget(send_button_);
+
+    auto* warning = new QFrame;
+    warning->setObjectName(QStringLiteral("notice"));
+    auto* warning_layout = new QVBoxLayout(warning);
+    warning_layout->setContentsMargins(13, 11, 13, 11);
+    warning_layout->addWidget(wrapping_label(
+        QStringLiteral("Payments are irreversible. Check the address before signing; a block confirms the "
+                       "transaction and a fee goes to the miner."),
+        QStringLiteral("fine")));
+    form_body->addWidget(warning);
+    send_status_ = wrapping_label(QStringLiteral("No payment sent yet."), QStringLiteral("muted"));
     send_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    send_status_->setStyleSheet("color: #486581;");
-    send_layout->addWidget(send_status_);
-    send_layout->addStretch();
-    pages->addWidget(send);
+    form_body->addWidget(send_status_);
+    form_body->addStretch();
+    columns->addWidget(form, 3);
 
-    // Transactions
-    auto* transactions = new QWidget;
-    auto* transactions_layout = new QVBoxLayout(transactions);
-    transactions_layout->addWidget(heading("Transactions"));
-    history_ = new QPlainTextEdit;
-    history_->setReadOnly(true);
-    history_->setFont(mono_font());
-    history_->setPlaceholderText("No blocks have been mined yet.");
-    transactions_layout->addWidget(history_);
-    pages->addWidget(transactions);
+    QVBoxLayout* summary_body{};
+    auto* summary = card(&summary_body);
+    summary_body->addWidget(label(QStringLiteral("PAYMENT SUMMARY"), QStringLiteral("cardTitle")));
+    send_summary_ = wrapping_label(QStringLiteral("Enter a destination and amount."), QStringLiteral("muted"));
+    send_summary_->setTextFormat(Qt::RichText);
+    send_summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    summary_body->addWidget(send_summary_);
+    summary_body->addSpacing(8);
+    summary_body->addWidget(wrapping_label(
+        QStringLiteral("Your wallet signs with the key on this computer. The transaction enters the local "
+                       "mempool and is broadcast to configured peers."),
+        QStringLiteral("fine")));
+    summary_body->addStretch();
+    columns->addWidget(summary, 2);
+    body->addLayout(columns, 1);
 
-    // Node
-    auto* node = new QWidget;
-    auto* node_layout = new QVBoxLayout(node);
-    node_layout->addWidget(heading("Node"));
+    connect(send_to_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
+    connect(send_amount_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
+    connect(send_fee_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
+    connect(send_button_, &QPushButton::clicked, this, [this] { send_payment(); });
+    connect(max_button, &QPushButton::clicked, this, [this] {
+        if (!wallet_ready()) return;
+        try {
+            const auto fee = send_fee_->text().trimmed().isEmpty()
+                                 ? 0
+                                 : revocoin::parse_amount(send_fee_->text().toStdString());
+            const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
+                                              : chain_.spendable_balance(wallet_->address());
+            const auto amount = std::max<std::int64_t>(0, available - fee);
+            send_amount_->setText(QString::fromStdString(revocoin::format_amount(amount)));
+        } catch (const std::exception&) {
+            send_fee_->setFocus();
+        }
+    });
+    connect(send_book_, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
+        const auto address = send_book_->itemData(index).toString();
+        if (!address.isEmpty()) send_to_->setText(address);
+    });
+    return page;
+}
+
+QWidget* MainWindow::build_receive_page() {
+    QVBoxLayout* body{};
+    auto* page = make_page(QStringLiteral("Receive RVC"),
+                           QStringLiteral("Share an address or a payment request with the sender."), &body);
+
+    auto* columns = new QHBoxLayout;
+    columns->setSpacing(14);
+
+    QVBoxLayout* address_body{};
+    auto* address_card = card(&address_body);
+    address_body->addWidget(label(QStringLiteral("YOUR RECEIVE ADDRESS"), QStringLiteral("cardTitle")));
+    receive_address_ = new QLineEdit;
+    receive_address_->setReadOnly(true);
+    receive_address_->setObjectName(QStringLiteral("monoInput"));
+    address_body->addWidget(receive_address_);
+    auto* address_actions = new QHBoxLayout;
+    address_actions->setSpacing(8);
+    copy_receive_address_ = button(QStringLiteral("Copy address"), QStringLiteral("primary"));
+    new_receive_ = button(QStringLiteral("New address"), QStringLiteral("ghost"));
+    new_receive_->setToolTip(QStringLiteral("Derive the next address in the HD receive chain"));
+    address_actions->addWidget(copy_receive_address_);
+    address_actions->addWidget(new_receive_);
+    address_actions->addStretch();
+    address_body->addLayout(address_actions);
+    address_body->addWidget(wrapping_label(
+        QStringLiteral("Each HD address is derived from the same seed. Back up the seed once and every "
+                       "address remains recoverable."),
+        QStringLiteral("fine")));
+    addresses_table_ = table({QStringLiteral("#"), QStringLiteral("Address"), QStringLiteral("Balance"),
+                              QStringLiteral("Status")});
+    addresses_table_->setMinimumHeight(210);
+    set_column_widths(addresses_table_, {40, 200, 160, 90});
+    addresses_table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    address_body->addWidget(addresses_table_, 1);
+    columns->addWidget(address_card, 3);
+
+    QVBoxLayout* request_body{};
+    auto* request = card(&request_body);
+    request_body->addWidget(label(QStringLiteral("PAYMENT REQUEST"), QStringLiteral("cardTitle")));
+    request_body->addWidget(wrapping_label(
+        QStringLiteral("Create a link the sender can paste into their wallet. Amount is optional."),
+        QStringLiteral("muted")));
+    request_body->addWidget(label(QStringLiteral("Amount (RVC)"), QStringLiteral("fine")));
+    receive_amount_ = new QLineEdit;
+    receive_amount_->setPlaceholderText(QStringLiteral("0.00000000"));
+    request_body->addWidget(receive_amount_);
+    request_body->addWidget(label(QStringLiteral("Label"), QStringLiteral("fine")));
+    receive_label_ = new QLineEdit;
+    receive_label_->setPlaceholderText(QStringLiteral("e.g. Coffee"));
+    request_body->addWidget(receive_label_);
+    request_body->addWidget(label(QStringLiteral("Request link"), QStringLiteral("fine")));
+    receive_uri_ = new QLineEdit;
+    receive_uri_->setReadOnly(true);
+    receive_uri_->setObjectName(QStringLiteral("monoInput"));
+    request_body->addWidget(receive_uri_);
+    copy_uri_ = button(QStringLiteral("Copy payment request"), QStringLiteral("primary"));
+    request_body->addWidget(copy_uri_);
+    request_body->addWidget(wrapping_label(
+        QStringLiteral("Payment requests are plain links. No server, account, or email address is involved."),
+        QStringLiteral("fine")));
+    request_body->addStretch();
+    columns->addWidget(request, 2);
+    body->addLayout(columns, 1);
+
+    connect(copy_receive_address_, &QPushButton::clicked, this, [this] {
+        QApplication::clipboard()->setText(receive_address_->text());
+        statusBar()->showMessage(QStringLiteral("Receive address copied"), 2500);
+    });
+    connect(new_receive_, &QPushButton::clicked, this, [this] { new_receive_address(); });
+    connect(receive_amount_, &QLineEdit::textChanged, this, [this] { update_receive_uri(); });
+    connect(receive_label_, &QLineEdit::textChanged, this, [this] { update_receive_uri(); });
+    connect(copy_uri_, &QPushButton::clicked, this, [this] { copy_payment_request(); });
+    return page;
+}
+
+QWidget* MainWindow::build_activity_page() {
+    QVBoxLayout* body{};
+    QHBoxLayout* header{};
+    auto* page = make_page(QStringLiteral("Activity"),
+                           QStringLiteral("Every wallet transaction from your local chain."), &body, &header);
+    auto* export_button = button(QStringLiteral("Export CSV"), QStringLiteral("ghost"));
+    header->addWidget(export_button);
+
+    auto* filters = new QHBoxLayout;
+    filters->setSpacing(10);
+    activity_filter_ = new QComboBox;
+    activity_filter_->addItems({QStringLiteral("All activity"), QStringLiteral("Received"),
+                                QStringLiteral("Sent"), QStringLiteral("Mining")});
+    activity_search_ = new QLineEdit;
+    activity_search_->setPlaceholderText(QStringLiteral("Filter by address or transaction ID"));
+    activity_search_->setClearButtonEnabled(true);
+    activity_summary_ = label(QStringLiteral("No activity yet"), QStringLiteral("muted"));
+    filters->addWidget(activity_filter_);
+    filters->addWidget(activity_search_, 1);
+    filters->addWidget(activity_summary_);
+    body->addLayout(filters);
+
+    QVBoxLayout* table_body{};
+    auto* table_card = card(&table_body);
+    activity_table_ = table({QStringLiteral("Time"), QStringLiteral("Type"), QStringLiteral("Address"),
+                             QStringLiteral("Amount"), QStringLiteral("Status"),
+                             QStringLiteral("Confirmations")});
+    set_column_widths(activity_table_, {150, 110, 240, 170, 110, 110});
+    activity_table_->horizontalHeader()->setStretchLastSection(false);
+    activity_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    activity_table_->setMinimumHeight(320);
+    table_body->addWidget(activity_table_, 1);
+    body->addWidget(table_card, 1);
+
+    connect(export_button, &QPushButton::clicked, this, [this] { export_activity(); });
+    connect(activity_filter_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int) { filter_activity(); });
+    connect(activity_search_, &QLineEdit::textChanged, this, [this] { filter_activity(); });
+    connect(activity_table_, &QTableWidget::cellDoubleClicked, this,
+            [this](int row, int) { show_activity_details(row); });
+    return page;
+}
+
+QWidget* MainWindow::build_address_book_page() {
+    QVBoxLayout* body{};
+    QHBoxLayout* header{};
+    auto* page = make_page(QStringLiteral("Address book"),
+                           QStringLiteral("Local labels for addresses you use often."), &body, &header);
+    auto* add = button(QStringLiteral("＋  Add contact"), QStringLiteral("primary"));
+    header->addWidget(add);
+
+    QVBoxLayout* table_body{};
+    auto* table_card = card(&table_body);
+    contacts_empty_ = wrapping_label(
+        QStringLiteral("No contacts yet. Add a contact to give an address a friendly local label."),
+        QStringLiteral("fine"));
+    table_body->addWidget(contacts_empty_);
+    contacts_table_ = table({QStringLiteral("Label"), QStringLiteral("Address")});
+    contacts_table_->setColumnWidth(0, 220);
+    contacts_table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    contacts_table_->setMinimumHeight(280);
+    table_body->addWidget(contacts_table_, 1);
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(8);
+    edit_contact_ = button(QStringLiteral("Edit"), QStringLiteral("ghost"));
+    remove_contact_ = button(QStringLiteral("Remove"), QStringLiteral("danger"));
+    copy_contact_ = button(QStringLiteral("Copy address"), QStringLiteral("ghost"));
+    actions->addWidget(edit_contact_);
+    actions->addWidget(remove_contact_);
+    actions->addWidget(copy_contact_);
+    actions->addStretch();
+    table_body->addLayout(actions);
+    table_body->addWidget(wrapping_label(
+        QStringLiteral("The address book is stored in a local JSON file. It is not shared with peers and "
+                       "it is not part of the blockchain."),
+        QStringLiteral("fine")));
+    body->addWidget(table_card, 1);
+
+    const auto add_contact = [this] {
+        ContactDialog dialog(this, QString(), QString());
+        if (dialog.exec() != QDialog::Accepted) return;
+        contacts_.push_back({dialog.label_value(), dialog.address_value()});
+        save_contacts();
+        refresh_contacts();
+        statusBar()->showMessage(QStringLiteral("Contact saved"), 2500);
+    };
+    connect(add, &QPushButton::clicked, this, add_contact);
+    connect(edit_contact_, &QPushButton::clicked, this, [this] {
+        const auto row = contacts_table_->currentRow();
+        if (row < 0 || row >= contacts_.size()) return;
+        ContactDialog dialog(this, contacts_[row].label, contacts_[row].address);
+        if (dialog.exec() != QDialog::Accepted) return;
+        contacts_[row] = {dialog.label_value(), dialog.address_value()};
+        save_contacts();
+        refresh_contacts();
+        statusBar()->showMessage(QStringLiteral("Contact updated"), 2500);
+    });
+    connect(remove_contact_, &QPushButton::clicked, this, [this] {
+        const auto row = contacts_table_->currentRow();
+        if (row < 0 || row >= contacts_.size()) return;
+        if (QMessageBox::question(this, QStringLiteral("Remove contact"),
+                                  QStringLiteral("Remove \"%1\" from the address book?").arg(contacts_[row].label)) !=
+            QMessageBox::Yes)
+            return;
+        contacts_.removeAt(row);
+        save_contacts();
+        refresh_contacts();
+        statusBar()->showMessage(QStringLiteral("Contact removed"), 2500);
+    });
+    connect(copy_contact_, &QPushButton::clicked, this, [this] {
+        const auto row = contacts_table_->currentRow();
+        if (row < 0 || row >= contacts_.size()) return;
+        QApplication::clipboard()->setText(contacts_[row].address);
+        statusBar()->showMessage(QStringLiteral("Contact address copied"), 2500);
+    });
+    connect(contacts_table_, &QTableWidget::itemSelectionChanged, this, [this] {
+        const auto selected = contacts_table_->currentRow() >= 0;
+        edit_contact_->setEnabled(selected);
+        remove_contact_->setEnabled(selected);
+        copy_contact_->setEnabled(selected);
+    });
+    edit_contact_->setEnabled(false);
+    remove_contact_->setEnabled(false);
+    copy_contact_->setEnabled(false);
+    return page;
+}
+
+QWidget* MainWindow::build_network_page() {
+    QVBoxLayout* body{};
+    QHBoxLayout* header{};
+    auto* page = make_page(QStringLiteral("Network"),
+                           QStringLiteral("Sync with relays you choose. This wallet never accepts inbound connections."),
+                           &body, &header);
+    sync_button_ = button(QStringLiteral("Sync now"), QStringLiteral("primary"));
+    check_button_ = button(QStringLiteral("Check peers"), QStringLiteral("ghost"));
+    header->addWidget(check_button_);
+    header->addWidget(sync_button_);
+
+    auto* columns = new QHBoxLayout;
+    columns->setSpacing(14);
+    QVBoxLayout* peers_body{};
+    auto* peers_card = card(&peers_body);
+    peers_body->addWidget(label(QStringLiteral("PEERS"), QStringLiteral("cardTitle")));
+    peers_body->addWidget(wrapping_label(
+        QStringLiteral("Add the base URL of a public relay or a trusted writable node. The wallet only makes "
+                       "outbound HTTP requests."),
+        QStringLiteral("fine")));
+    peers_table_ = table({QStringLiteral("Peer"), QStringLiteral("Height"), QStringLiteral("Mode"),
+                          QStringLiteral("Status")});
+    set_column_widths(peers_table_, {260, 80, 100, 150});
+    peers_table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    peers_table_->setMinimumHeight(190);
+    peers_body->addWidget(peers_table_, 1);
+    auto* add_row = new QHBoxLayout;
+    add_row->setSpacing(8);
+    peer_input_ = new QLineEdit;
+    peer_input_->setPlaceholderText(QStringLiteral("https://relay.example.com or http://127.0.0.1:28447"));
+    auto* add_peer_button = button(QStringLiteral("Add"), QStringLiteral("ghost"));
+    add_row->addWidget(peer_input_, 1);
+    add_row->addWidget(add_peer_button);
+    peers_body->addLayout(add_row);
+    auto* peer_actions = new QHBoxLayout;
+    auto* remove_peer_button = button(QStringLiteral("Remove selected"), QStringLiteral("danger"));
+    peer_actions->addWidget(remove_peer_button);
+    peer_actions->addStretch();
+    peers_body->addLayout(peer_actions);
+    peers_body->addWidget(wrapping_label(
+        QStringLiteral("Public relays accept finished blocks and serve chain data; they do not accept "
+                       "transactions or expose mining."),
+        QStringLiteral("fine")));
+    columns->addWidget(peers_card, 3);
+
+    QVBoxLayout* node_body{};
+    auto* node_card = card(&node_body);
+    node_body->addWidget(label(QStringLiteral("LOCAL NODE"), QStringLiteral("cardTitle")));
+    node_summary_ = wrapping_label(QString(), QStringLiteral("muted"));
+    node_body->addWidget(node_summary_);
     node_info_ = new QPlainTextEdit;
     node_info_->setReadOnly(true);
-    node_info_->setFont(mono_font());
-    node_layout->addWidget(node_info_);
-    pages->addWidget(node);
+    node_info_->setObjectName(QStringLiteral("terminal"));
+    node_info_->setMinimumHeight(245);
+    node_body->addWidget(node_info_, 1);
+    columns->addWidget(node_card, 2);
+    body->addLayout(columns, 1);
 
-    layout->addWidget(content, 1);
-    setCentralWidget(root);
-    statusBar()->showMessage("Local chain loaded");
+    QVBoxLayout* miner_body{};
+    auto* miner = card(&miner_body);
+    miner_body->addWidget(label(QStringLiteral("LOCAL MINER"), QStringLiteral("cardTitle")));
+    miner_body->addWidget(wrapping_label(
+        QStringLiteral("RevoCoin's proof-of-work is intentionally easy. Mining here is for testing the chain "
+                       "and maturing coinbase rewards; it does not create a market price."),
+        QStringLiteral("fine")));
+    auto* miner_actions = new QHBoxLayout;
+    mine_one_ = button(QStringLiteral("Mine 1 block"), QStringLiteral("ghost"));
+    mine_hundred_ = button(QStringLiteral("Mine 100 blocks"), QStringLiteral("ghost"));
+    miner_actions->addWidget(mine_one_);
+    miner_actions->addWidget(mine_hundred_);
+    miner_actions->addStretch();
+    miner_body->addLayout(miner_actions);
+    body->addWidget(miner);
 
-    connect(new_wallet, &QPushButton::clicked, this, [this] { create_wallet(); });
-    connect(mine_, &QPushButton::clicked, this, [this] { mine_blocks(1); });
-    connect(mine_mature_, &QPushButton::clicked, this, [this] { mine_blocks(100); });
-    connect(send_, &QPushButton::clicked, this, [this] { send_payment(); });
-    connect(new_receive_, &QPushButton::clicked, this, [this] { new_receive_address(); });
-    connect(copy_, &QPushButton::clicked, this, [this] {
-        QApplication::clipboard()->setText(address_->toPlainText());
-        copy_->setText("Copied");
+    connect(sync_button_, &QPushButton::clicked, this, [this] { sync_peers(true); });
+    connect(check_button_, &QPushButton::clicked, this, [this] { check_peers(); });
+    connect(add_peer_button, &QPushButton::clicked, this, [this] { add_peer(); });
+    connect(peer_input_, &QLineEdit::returnPressed, this, [this] { add_peer(); });
+    connect(remove_peer_button, &QPushButton::clicked, this, [this] { remove_peer(); });
+    connect(mine_one_, &QPushButton::clicked, this, [this] { mine_blocks(1); });
+    connect(mine_hundred_, &QPushButton::clicked, this, [this] { mine_blocks(100); });
+    return page;
+}
+
+QWidget* MainWindow::build_settings_page() {
+    QVBoxLayout* body{};
+    auto* page = make_page(QStringLiteral("Settings"),
+                           QStringLiteral("Wallet backup, price feed, and local preferences."), &body);
+
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: none; }"));
+    auto* container = new QWidget;
+    auto* settings = new QVBoxLayout(container);
+    settings->setContentsMargins(0, 0, 8, 0);
+    settings->setSpacing(14);
+
+    QVBoxLayout* wallet_body{};
+    auto* wallet_card = card(&wallet_body);
+    wallet_body->addWidget(label(QStringLiteral("WALLET"), QStringLiteral("cardTitle")));
+    settings_wallet_ = wrapping_label(QString(), QStringLiteral("muted"));
+    settings_wallet_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    wallet_body->addWidget(settings_wallet_);
+    auto* wallet_actions = new QHBoxLayout;
+    wallet_actions->setSpacing(8);
+    backup_seed_ = button(QStringLiteral("Backup seed"), QStringLiteral("ghost"));
+    change_passphrase_ = button(QStringLiteral("Change passphrase"), QStringLiteral("ghost"));
+    auto* create = button(QStringLiteral("Create new wallet"), QStringLiteral("ghost"));
+    auto* import = button(QStringLiteral("Import seed"), QStringLiteral("ghost"));
+    wallet_actions->addWidget(backup_seed_);
+    wallet_actions->addWidget(change_passphrase_);
+    wallet_actions->addWidget(import);
+    wallet_actions->addWidget(create);
+    wallet_actions->addStretch();
+    wallet_body->addLayout(wallet_actions);
+    wallet_body->addWidget(wrapping_label(
+        QStringLiteral("Creating or importing a wallet replaces the wallet file in this profile. Back up "
+                       "the current seed first."),
+        QStringLiteral("fine")));
+    settings->addWidget(wallet_card);
+
+    QVBoxLayout* market_body{};
+    auto* market_card = card(&market_body);
+    market_body->addWidget(label(QStringLiteral("MARKET PRICE FEED"), QStringLiteral("cardTitle")));
+    market_body->addWidget(wrapping_label(
+        QStringLiteral("Optional. The wallet reads one external JSON feed and never invents a price. "
+                       "RVC has no exchange listing today, so leave this empty until a real venue exists."),
+        QStringLiteral("muted")));
+    feed_input_ = new QLineEdit;
+    feed_input_->setPlaceholderText(QStringLiteral("https://your-feed.example.com/revocoin.json"));
+    market_body->addWidget(feed_input_);
+    auto* feed_actions = new QHBoxLayout;
+    auto* save_feed = button(QStringLiteral("Save and refresh"), QStringLiteral("primary"));
+    auto* open_guide = button(QStringLiteral("Market guide"), QStringLiteral("link"));
+    feed_actions->addWidget(save_feed);
+    feed_actions->addWidget(open_guide);
+    feed_actions->addStretch();
+    market_body->addLayout(feed_actions);
+    market_body->addWidget(wrapping_label(
+        QStringLiteral("Expected JSON: {\"price\":0.0123,\"currency\":\"USD\",\"change24h\":1.5,"
+                       "\"volume24h\":1000,\"source\":\"Example\"}. CoinGecko-style single-coin responses "
+                       "are also accepted."),
+        QStringLiteral("fine")));
+    settings->addWidget(market_card);
+
+    QVBoxLayout* prefs_body{};
+    auto* prefs_card = card(&prefs_body);
+    prefs_body->addWidget(label(QStringLiteral("PREFERENCES & DATA"), QStringLiteral("cardTitle")));
+    auto_sync_check_ = new QCheckBox(QStringLiteral("Sync with configured peers automatically every two minutes"));
+    prefs_body->addWidget(auto_sync_check_);
+    auto* data_actions = new QHBoxLayout;
+    auto* open_folder = button(QStringLiteral("Open data folder"), QStringLiteral("ghost"));
+    auto* demo = button(QStringLiteral("Open demo wallet"), QStringLiteral("ghost"));
+    demo->setToolTip(QStringLiteral("Open a separate local test wallet without touching this profile"));
+    data_actions->addWidget(open_folder);
+    if (!demo_) data_actions->addWidget(demo);
+    data_actions->addStretch();
+    prefs_body->addLayout(data_actions);
+    prefs_body->addWidget(wrapping_label(
+        QStringLiteral("Chain: %1\nWallet: %2\nAddress book: %3").arg(chain_path_, wallet_path_, book_path_),
+        QStringLiteral("fine")));
+    settings->addWidget(prefs_card);
+
+    QVBoxLayout* about_body{};
+    auto* about = card(&about_body);
+    about_body->addWidget(label(QStringLiteral("ABOUT"), QStringLiteral("cardTitle")));
+    about_body->addWidget(wrapping_label(
+        QStringLiteral("RevoCoin Wallet %1 · experimental currency\n"
+                       "Separate from Bitcoin. No premine, no founder allocation, no token sale. "
+                       "Proof-of-work is intentionally easy; there is no guarantee of a market, liquidity, "
+                       "or any price. This software has not been audited.")
+            .arg(version_text()),
+        QStringLiteral("muted")));
+    about_body->addWidget(wrapping_label(
+        QStringLiteral("Never share your seed, private key, or wallet file. A peer can see your IP address, "
+                       "so use a trusted relay or your own node."),
+        QStringLiteral("fine")));
+    settings->addWidget(about);
+    settings->addStretch();
+
+    scroll->setWidget(container);
+    body->addWidget(scroll, 1);
+
+    connect(backup_seed_, &QPushButton::clicked, this, [this] {
+        if (hd_wallet_)
+            backup_seed();
+        else
+            show_private_key();
     });
-    connect(receive_copy, &QPushButton::clicked, this, [this, receive_address] {
-        QApplication::clipboard()->setText(receive_address->toPlainText());
+    connect(change_passphrase_, &QPushButton::clicked, this, [this] { change_passphrase(); });
+    connect(create, &QPushButton::clicked, this, [this] { create_wallet(); });
+    connect(import, &QPushButton::clicked, this, [this] { import_wallet(); });
+    connect(save_feed, &QPushButton::clicked, this, [this] { save_market_url(); });
+    connect(open_guide, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral(
+            "https://github.com/Coolblox/RevoCoin/blob/main/docs/MARKET.md")));
     });
-    for (int index = 0; index < static_cast<int>(navigation.size()); ++index)
-        connect(navigation[index], &QPushButton::clicked, this, [pages, index] { pages->setCurrentIndex(index); });
+    connect(open_folder, &QPushButton::clicked, this, [this] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(data_dir_));
+    });
+    connect(demo, &QPushButton::clicked, this, [] {
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--demo")});
+    });
+    connect(auto_sync_check_, &QCheckBox::toggled, this, [this](bool checked) {
+        auto_sync_ = checked;
+        save_preferences();
+    });
+    return page;
+}
 
-    refresh();
+void MainWindow::load_preferences() {
+    QSettings settings;
+    peers_.clear();
+    for (const auto& value : settings.value(QStringLiteral("network/peers")).toStringList()) {
+        QString normalized;
+        if (normalize_peer_url(value, &normalized, nullptr) &&
+            !peers_.contains(normalized))
+            peers_.push_back(normalized);
+    }
+    auto_sync_ = settings.value(QStringLiteral("network/autoSync"), true).toBool();
+    market_url_ = settings.value(QStringLiteral("market/feedUrl")).toString().trimmed();
+    if (!restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray()))
+        resize(1240, 820);
+}
+
+void MainWindow::save_preferences() {
+    QSettings settings;
+    settings.setValue(QStringLiteral("network/peers"), peers_);
+    settings.setValue(QStringLiteral("network/autoSync"), auto_sync_);
+    settings.setValue(QStringLiteral("market/feedUrl"), market_url_);
 }
 
 void MainWindow::load_state() {
-    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QDir().mkpath(directory);
-    chain_path_ = directory + "/revocoin-chain.dat";
-    wallet_path_ = directory + "/wallet.dat";
+    auto base = data_override_;
+    if (base.isEmpty()) {
+        base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (base.isEmpty()) base = QDir::homePath() + QStringLiteral("/.revocoin");
+    }
+    if (demo_) base += QStringLiteral("/demo");
+    data_dir_ = base;
+    QDir().mkpath(data_dir_);
+    chain_path_ = data_dir_ + QStringLiteral("/revocoin-chain.dat");
+    wallet_path_ = data_dir_ + QStringLiteral("/wallet.dat");
+    book_path_ = data_dir_ + QStringLiteral("/addressbook.json");
+
     try {
         if (QFile::exists(chain_path_)) chain_ = revocoin::Blockchain::load(chain_path_.toStdString());
     } catch (const std::exception& error) {
-        report_error("Could not load the chain", QString::fromUtf8(error.what()));
+        report_error(QStringLiteral("Could not load the chain"), QString::fromUtf8(error.what()));
     }
     if (!QFile::exists(wallet_path_)) return;
+
     try {
         if (revocoin::HdWallet::is_hd(wallet_path_.toStdString())) {
             if (!revocoin::HdWallet::is_encrypted(wallet_path_.toStdString())) {
@@ -289,13 +1302,14 @@ void MainWindow::load_state() {
             while (!hd_wallet_) {
                 bool accepted = false;
                 const auto passphrase = QInputDialog::getText(
-                    this, "Unlock wallet", "Wallet passphrase:", QLineEdit::Password, QString(), &accepted);
+                    this, QStringLiteral("Unlock wallet"), QStringLiteral("Wallet passphrase:"),
+                    QLineEdit::Password, QString(), &accepted);
                 if (!accepted) break;
                 try {
                     hd_wallet_ = revocoin::HdWallet::load(wallet_path_.toStdString(), passphrase.toStdString());
                     wallet_passphrase_ = passphrase;
                 } catch (const std::exception& error) {
-                    report_error("Could not open wallet", QString::fromUtf8(error.what()));
+                    report_error(QStringLiteral("Could not open wallet"), QString::fromUtf8(error.what()));
                 }
             }
             return;
@@ -307,18 +1321,61 @@ void MainWindow::load_state() {
         while (!wallet_) {
             bool accepted = false;
             const auto passphrase = QInputDialog::getText(
-                this, "Unlock wallet", "Wallet passphrase:", QLineEdit::Password, QString(), &accepted);
+                this, QStringLiteral("Unlock wallet"), QStringLiteral("Wallet passphrase:"),
+                QLineEdit::Password, QString(), &accepted);
             if (!accepted) break;
             try {
                 wallet_ = revocoin::Wallet::load(wallet_path_.toStdString(), passphrase.toStdString());
                 wallet_passphrase_ = passphrase;
             } catch (const std::exception& error) {
-                report_error("Could not open wallet", QString::fromUtf8(error.what()));
+                report_error(QStringLiteral("Could not open wallet"), QString::fromUtf8(error.what()));
             }
         }
     } catch (const std::exception& error) {
-        report_error("Could not load the wallet", QString::fromUtf8(error.what()));
+        report_error(QStringLiteral("Could not load the wallet"), QString::fromUtf8(error.what()));
     }
+}
+
+void MainWindow::prepare_demo_state() {
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    try {
+        if (!hd_wallet_) {
+            hd_wallet_ = revocoin::HdWallet::generate();
+            hd_wallet_->save(wallet_path_.toStdString());
+        }
+        const auto demo_address = hd_wallet_->address(hd_wallet_->next_index());
+        while (chain_.height() < 101) chain_.mine(demo_address);
+
+        // Build real, signed demo activity on a separate local chain.  This is
+        // not fabricated market data: it is a local test chain, and the UI says
+        // so.  The other wallet is intentionally not saved.
+        if (chain_.height() == 101) {
+            const auto other = revocoin::HdWallet::generate();
+            while (chain_.height() < 202) chain_.mine(other.address(0));
+            try {
+                std::uint32_t other_next = other.next_index();
+                const auto incoming = revocoin::create_hd_transaction(
+                    chain_, other, {{demo_address, 25 * revocoin::COIN}}, DEFAULT_FEE, &other_next);
+                std::string error;
+                if (chain_.submit_transaction(incoming, &error)) {
+                    chain_.mine(demo_address);
+                    std::uint32_t demo_next = hd_wallet_->next_index();
+                    const auto outgoing = revocoin::create_hd_transaction(
+                        chain_, *hd_wallet_, {{other.address(0), 4 * revocoin::COIN}}, DEFAULT_FEE, &demo_next);
+                    if (chain_.submit_transaction(outgoing, &error)) {
+                        hd_wallet_->set_next_index(demo_next);
+                        chain_.mine(demo_address);
+                    }
+                }
+            } catch (const std::exception&) {
+                // A demo chain without activity is still usable.
+            }
+        }
+        save_state();
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not prepare the demo wallet"), QString::fromUtf8(error.what()));
+    }
+    QApplication::restoreOverrideCursor();
 }
 
 void MainWindow::save_state() {
@@ -329,207 +1386,1264 @@ void MainWindow::save_state() {
         wallet_->save(wallet_path_.toStdString(), wallet_passphrase_.toStdString());
 }
 
+void MainWindow::load_contacts() {
+    contacts_.clear();
+    QFile file(book_path_);
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const auto document = QJsonDocument::fromJson(file.readAll());
+    if (!document.isArray()) return;
+    for (const auto& value : document.array()) {
+        if (!value.isObject()) continue;
+        const auto object = value.toObject();
+        const auto label_text = object.value(QStringLiteral("label")).toString().trimmed();
+        const auto address_text = object.value(QStringLiteral("address")).toString().trimmed();
+        if (label_text.isEmpty() || !revocoin::is_valid_address(address_text.toStdString())) continue;
+        contacts_.push_back({label_text, address_text});
+    }
+}
+
+void MainWindow::save_contacts() {
+    QJsonArray array;
+    for (const auto& contact : contacts_) {
+        array.append(QJsonObject{{QStringLiteral("label"), contact.label},
+                                 {QStringLiteral("address"), contact.address}});
+    }
+    QFile file(book_path_);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        report_error(QStringLiteral("Could not save the address book"), file.errorString());
+        return;
+    }
+    file.write(QJsonDocument(array).toJson(QJsonDocument::Indented));
+}
+
 std::string MainWindow::receive_address() const {
     if (hd_wallet_) return hd_wallet_->address(hd_wallet_->next_index());
     if (wallet_) return wallet_->address();
     return {};
 }
 
-void MainWindow::new_receive_address() {
-    if (!hd_wallet_) return;
-    try {
-        hd_wallet_->set_next_index(hd_wallet_->next_index() + 1);
-        save_state();
-        refresh();
-        statusBar()->showMessage("Derived a new receive address");
-    } catch (const std::exception& error) {
-        report_error("Could not derive a new address", QString::fromUtf8(error.what()));
+QStringList MainWindow::owned_addresses() const {
+    QStringList result;
+    if (hd_wallet_) {
+        const auto last = std::min<std::uint32_t>(hd_wallet_->next_index() + 20, 5'000);
+        for (std::uint32_t index = 0; index <= last; ++index)
+            result.push_back(QString::fromStdString(hd_wallet_->address(index)));
+    } else if (wallet_) {
+        result.push_back(QString::fromStdString(wallet_->address()));
+    }
+    return result;
+}
+
+QVector<MainWindow::ReceiveRow> MainWindow::receive_rows() const {
+    QVector<ReceiveRow> rows;
+    if (hd_wallet_) {
+        const auto current = hd_wallet_->next_index();
+        std::uint32_t first = 0;
+        if (current > 20) first = current - 12;
+        const auto last = std::min<std::uint32_t>(current + 6, 5'000);
+        for (std::uint32_t index = first; index <= last; ++index) {
+            const auto address = hd_wallet_->address(index);
+            rows.push_back({index, QString::fromStdString(address), chain_.balance(address), index < current});
+        }
+    } else if (wallet_) {
+        const auto address = wallet_->address();
+        rows.push_back({0, QString::fromStdString(address), chain_.balance(address), true});
+    }
+    return rows;
+}
+
+QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
+    QVector<ActivityEntry> entries;
+    if (!wallet_ready()) return entries;
+
+    const auto owned = owned_addresses();
+    const QSet<QString> owned_set(owned.begin(), owned.end());
+    struct Previous {
+        std::int64_t amount{};
+        QString address;
+    };
+    std::map<revocoin::OutPoint, Previous> previous;
+
+    const auto remember = [&previous](const revocoin::SignedTransaction& transaction, const revocoin::Block& block) {
+        for (std::size_t index = 0; index < transaction.outputs.size(); ++index) {
+            const auto& output = transaction.outputs[index];
+            previous[{transaction.id(), static_cast<std::uint32_t>(index)}] = {
+                output.amount, QString::fromStdString(revocoin::encode_address(output.pubkey_hash))};
+        }
+    };
+    for (const auto& block : chain_.chain())
+        for (const auto& transaction : block.transactions) remember(transaction, block);
+
+    const auto classify = [&](const revocoin::SignedTransaction& transaction, const revocoin::Block* block,
+                              bool pending) -> std::optional<ActivityEntry> {
+        std::int64_t inputs_total = 0;
+        std::int64_t outputs_total = 0;
+        std::int64_t received = 0;
+        std::int64_t spent_ours = 0;
+        bool spends_ours = false;
+        QString sender;
+        QSet<QString> recipients;
+
+        if (transaction.is_coinbase()) {
+            for (const auto& output : transaction.outputs) {
+                outputs_total += output.amount;
+                const auto address = QString::fromStdString(revocoin::encode_address(output.pubkey_hash));
+                if (owned_set.contains(address)) received += output.amount;
+            }
+            if (received <= 0) return std::nullopt;
+            ActivityEntry entry;
+            entry.kind = QStringLiteral("Mining");
+            entry.address = QStringLiteral("Block reward");
+            entry.txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
+            entry.amount = received;
+            entry.height = block != nullptr ? block->height : 0;
+            entry.confirmations = block != nullptr ? chain_.height() - block->height + 1 : 0;
+            entry.timestamp = block != nullptr ? block->header.timestamp
+                                               : static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch());
+            entry.time = time_text(entry.timestamp);
+            entry.pending = pending;
+            return entry;
+        }
+
+        for (const auto& input : transaction.inputs) {
+            const auto found = previous.find(input.previous_output);
+            if (found == previous.end()) continue;
+            inputs_total += found->second.amount;
+            if (owned_set.contains(found->second.address)) {
+                spends_ours = true;
+                spent_ours += found->second.amount;
+            }
+            if (sender.isEmpty() && !input.public_key.empty())
+                sender = QString::fromStdString(revocoin::encode_address(
+                    revocoin::hash160(input.public_key)));
+        }
+        for (const auto& output : transaction.outputs) {
+            outputs_total += output.amount;
+            const auto address = QString::fromStdString(revocoin::encode_address(output.pubkey_hash));
+            if (owned_set.contains(address)) received += output.amount;
+            else recipients.insert(address);
+        }
+
+        ActivityEntry entry;
+        entry.txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
+        entry.height = block != nullptr ? block->height : 0;
+        entry.confirmations = block != nullptr ? chain_.height() - block->height + 1 : 0;
+        entry.timestamp = block != nullptr ? block->header.timestamp
+                                           : static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch());
+        entry.time = time_text(entry.timestamp);
+        entry.pending = pending;
+
+        if (spends_ours) {
+            const auto sent = std::max<std::int64_t>(0, outputs_total - received);
+            entry.fee = std::max<std::int64_t>(0, inputs_total - outputs_total);
+            if (sent == 0) {
+                entry.kind = QStringLiteral("Self-transfer");
+                entry.address = QStringLiteral("Own wallet");
+                entry.amount = 0;
+            } else {
+                entry.kind = QStringLiteral("Sent");
+                entry.amount = sent;
+                if (recipients.size() == 1)
+                    entry.address = *recipients.begin();
+                else
+                    entry.address = QStringLiteral("%1 recipients").arg(recipients.size());
+            }
+            return entry;
+        }
+
+        if (received > 0) {
+            entry.kind = QStringLiteral("Received");
+            entry.amount = received;
+            entry.address = sender.isEmpty() ? QStringLiteral("Unknown sender") : sender;
+            return entry;
+        }
+        return std::nullopt;
+    };
+
+    for (const auto& block : chain_.chain())
+        for (const auto& transaction : block.transactions) {
+            if (auto entry = classify(transaction, &block, false)) entries.push_back(std::move(*entry));
+        }
+    for (const auto& [txid, transaction] : chain_.mempool()) {
+        (void)txid;
+        if (auto entry = classify(transaction, nullptr, true)) entries.push_back(std::move(*entry));
+    }
+
+    std::sort(entries.begin(), entries.end(), [](const ActivityEntry& left, const ActivityEntry& right) {
+        if (left.pending != right.pending) return left.pending;
+        if (left.height != right.height) return left.height > right.height;
+        return left.timestamp > right.timestamp;
+    });
+    return entries;
+}
+
+void MainWindow::refresh_activity() {
+    activity_ = collect_activity();
+    const auto pending = std::count_if(activity_.begin(), activity_.end(),
+                                       [](const ActivityEntry& entry) { return entry.pending; });
+    activity_summary_->setText(QStringLiteral("%1 entries · %2 pending")
+                                   .arg(activity_.size())
+                                   .arg(pending));
+    filter_activity();
+
+    recent_table_->clearSpans();
+    recent_table_->setRowCount(0);
+    if (activity_.isEmpty()) {
+        recent_table_->setRowCount(1);
+        auto* item = new QTableWidgetItem(
+            wallet_ready() ? QStringLiteral("No wallet activity yet. Mine a block or receive a payment.")
+                           : QStringLiteral("Create a wallet to start using RevoCoin."));
+        item->setForeground(QColor(QStringLiteral("#71829e")));
+        recent_table_->setItem(0, 0, item);
+        recent_table_->setSpan(0, 0, 1, recent_table_->columnCount());
+        return;
+    }
+    const auto count = std::min<int>(4, static_cast<int>(activity_.size()));
+    recent_table_->setRowCount(count);
+    for (int row = 0; row < count; ++row) {
+        const auto& entry = activity_[row];
+        auto* time = new QTableWidgetItem(compact_time_text(entry.timestamp));
+        time->setData(Qt::UserRole, row);
+        recent_table_->setItem(row, 0, time);
+        recent_table_->setItem(row, 1, new QTableWidgetItem(entry.kind));
+        const auto prefix = entry.kind == QStringLiteral("Sent") ? QStringLiteral("−")
+                            : entry.kind == QStringLiteral("Received") || entry.kind == QStringLiteral("Mining")
+                                ? QStringLiteral("+")
+                                : QString();
+        auto* amount = new QTableWidgetItem(prefix + rvc(entry.amount));
+        amount->setForeground(QColor(entry.kind == QStringLiteral("Sent") ? QStringLiteral("#ff8b8b")
+                                     : entry.kind == QStringLiteral("Self-transfer") ? QStringLiteral("#93a5c2")
+                                                                                     : QStringLiteral("#5fe0ad")));
+        recent_table_->setItem(row, 2, amount);
+        recent_table_->setItem(row, 3, new QTableWidgetItem(short_text(entry.address, 8)));
+        auto* status = new QTableWidgetItem(entry.pending ? QStringLiteral("Pending") : QStringLiteral("Confirmed"));
+        status->setForeground(QColor(entry.pending ? QStringLiteral("#ffb347") : QStringLiteral("#5fe0ad")));
+        recent_table_->setItem(row, 4, status);
     }
 }
 
-void MainWindow::report_error(const QString& title, const QString& message) {
-    QMessageBox::critical(this, title, message);
+void MainWindow::filter_activity() {
+    if (activity_table_ == nullptr) return;
+    const auto filter = activity_filter_->currentText();
+    const auto search = activity_search_->text().trimmed().toLower();
+    activity_table_->setRowCount(0);
+    int visible = 0;
+    for (int index = 0; index < activity_.size(); ++index) {
+        const auto& entry = activity_[index];
+        if (filter == QStringLiteral("Received") && entry.kind != QStringLiteral("Received")) continue;
+        if (filter == QStringLiteral("Sent") && entry.kind != QStringLiteral("Sent")) continue;
+        if (filter == QStringLiteral("Mining") && entry.kind != QStringLiteral("Mining")) continue;
+        if (!search.isEmpty() && !entry.address.toLower().contains(search) &&
+            !entry.txid.toLower().contains(search) && !entry.kind.toLower().contains(search))
+            continue;
+
+        const auto row = activity_table_->rowCount();
+        activity_table_->insertRow(row);
+        auto* time = new QTableWidgetItem(entry.time);
+        time->setData(Qt::UserRole, index);
+        activity_table_->setItem(row, 0, time);
+        activity_table_->setItem(row, 1, new QTableWidgetItem(entry.kind));
+        activity_table_->setItem(row, 2, new QTableWidgetItem(short_text(entry.address, 12)));
+        const auto prefix = entry.kind == QStringLiteral("Sent") ? QStringLiteral("−")
+                            : entry.kind == QStringLiteral("Received") || entry.kind == QStringLiteral("Mining")
+                                ? QStringLiteral("+")
+                                : QString();
+        auto* amount = new QTableWidgetItem(prefix + rvc(entry.amount));
+        amount->setForeground(QColor(entry.kind == QStringLiteral("Sent") ? QStringLiteral("#ff8b8b")
+                                     : entry.kind == QStringLiteral("Self-transfer") ? QStringLiteral("#93a5c2")
+                                                                                     : QStringLiteral("#5fe0ad")));
+        activity_table_->setItem(row, 3, amount);
+        auto* status = new QTableWidgetItem(entry.pending ? QStringLiteral("Pending") : QStringLiteral("Confirmed"));
+        status->setForeground(QColor(entry.pending ? QStringLiteral("#ffb347") : QStringLiteral("#5fe0ad")));
+        activity_table_->setItem(row, 4, status);
+        activity_table_->setItem(row, 5, new QTableWidgetItem(QString::number(entry.confirmations)));
+        ++visible;
+    }
+    if (activity_.isEmpty()) {
+        activity_summary_->setText(QStringLiteral("No activity yet"));
+    } else if (visible == 0) {
+        activity_summary_->setText(QStringLiteral("No entries match this filter"));
+    } else {
+        const auto pending = std::count_if(activity_.begin(), activity_.end(),
+                                           [](const ActivityEntry& entry) { return entry.pending; });
+        activity_summary_->setText(QStringLiteral("%1 shown · %2 total · %3 pending")
+                                       .arg(visible)
+                                       .arg(activity_.size())
+                                       .arg(pending));
+    }
+}
+
+std::optional<MainWindow::ActivityEntry> MainWindow::activity_at(int row) const {
+    if (row < 0 || row >= activity_table_->rowCount()) return std::nullopt;
+    const auto* item = activity_table_->item(row, 0);
+    if (item == nullptr) return std::nullopt;
+    const auto index = item->data(Qt::UserRole).toInt();
+    if (index < 0 || index >= activity_.size()) return std::nullopt;
+    return activity_[index];
+}
+
+void MainWindow::show_activity_details(int row) {
+    const auto entry = activity_at(row);
+    if (!entry.has_value()) return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Transaction details"));
+    dialog.setMinimumWidth(680);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(24, 22, 24, 20);
+    layout->setSpacing(12);
+    auto* title = label(QStringLiteral("%1 · %2").arg(entry->kind, rvc(entry->amount)),
+                        QStringLiteral("pageTitle"));
+    layout->addWidget(title);
+
+    auto* form = new QFormLayout;
+    form->setSpacing(10);
+    form->addRow(QStringLiteral("Status"),
+                 wrapping_label(entry->pending ? QStringLiteral("Pending in mempool")
+                                               : QStringLiteral("Confirmed"),
+                                QStringLiteral("muted")));
+    form->addRow(QStringLiteral("Time"), wrapping_label(entry->time, QStringLiteral("muted")));
+    form->addRow(QStringLiteral("Block"),
+                 wrapping_label(entry->pending ? QStringLiteral("Not mined yet")
+                                               : QStringLiteral("%1 · %2 confirmation(s)")
+                                                     .arg(entry->height)
+                                                     .arg(entry->confirmations),
+                                QStringLiteral("muted")));
+    form->addRow(QStringLiteral("Direction"), wrapping_label(entry->kind, QStringLiteral("muted")));
+    form->addRow(QStringLiteral("Address"),
+                 wrapping_label(short_text(entry->address, 22), QStringLiteral("mono")));
+    if (entry->fee > 0)
+        form->addRow(QStringLiteral("Fee"), wrapping_label(rvc(entry->fee), QStringLiteral("muted")));
+    layout->addLayout(form);
+
+    layout->addWidget(label(QStringLiteral("Transaction ID"), QStringLiteral("fine")));
+    auto* txid = new QLineEdit(entry->txid);
+    txid->setReadOnly(true);
+    txid->setObjectName(QStringLiteral("monoInput"));
+    txid->setCursorPosition(0);
+    layout->addWidget(txid);
+
+    auto* actions = new QHBoxLayout;
+    auto* copy = button(QStringLiteral("Copy transaction ID"), QStringLiteral("ghost"));
+    connect(copy, &QPushButton::clicked, &dialog, [entry] {
+        QApplication::clipboard()->setText(entry->txid);
+    });
+    actions->addWidget(copy);
+    actions->addStretch();
+    auto* close = button(QStringLiteral("Close"), QStringLiteral("primary"));
+    connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+    actions->addWidget(close);
+    layout->addLayout(actions);
+    dialog.exec();
+}
+
+void MainWindow::export_activity() {
+    if (activity_.isEmpty()) {
+        show_info(QStringLiteral("Nothing to export"), QStringLiteral("There is no wallet activity to export yet."));
+        return;
+    }
+    const auto path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export activity"), QDir::homePath() + QStringLiteral("/revocoin-activity.csv"),
+        QStringLiteral("CSV files (*.csv)"));
+    if (path.isEmpty()) return;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        report_error(QStringLiteral("Could not write the file"), file.errorString());
+        return;
+    }
+    QTextStream stream(&file);
+    stream.setEncoding(QStringConverter::Utf8);
+    stream << "date,type,address,amount_rvc,fee_rvc,status,confirmations,block,txid\n";
+    for (const auto& entry : activity_) {
+        const auto date = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(entry.timestamp)).toString(Qt::ISODate);
+        stream << csv_field(date) << ',' << csv_field(entry.kind) << ',' << csv_field(entry.address) << ','
+               << csv_field(QString::fromStdString(revocoin::format_amount(entry.amount))) << ','
+               << csv_field(QString::fromStdString(revocoin::format_amount(entry.fee))) << ','
+               << csv_field(entry.pending ? QStringLiteral("pending") : QStringLiteral("confirmed")) << ','
+               << entry.confirmations << ',' << entry.height << ',' << csv_field(entry.txid) << '\n';
+    }
+    statusBar()->showMessage(QStringLiteral("Exported %1 entries").arg(activity_.size()), 4000);
+}
+
+void MainWindow::refresh_receive_page() {
+    if (!wallet_ready()) {
+        receive_address_->clear();
+        receive_address_->setPlaceholderText(QStringLiteral("Create a wallet to generate an address"));
+        addresses_table_->setRowCount(0);
+        receive_uri_->clear();
+        copy_receive_address_->setEnabled(false);
+        new_receive_->setEnabled(false);
+        copy_uri_->setEnabled(false);
+        return;
+    }
+    const auto address = QString::fromStdString(receive_address());
+    receive_address_->setText(address);
+    copy_receive_address_->setEnabled(true);
+    new_receive_->setEnabled(hd_wallet_.has_value());
+
+    const auto rows = receive_rows();
+    addresses_table_->setRowCount(0);
+    for (const auto& row : rows) {
+        const auto index = addresses_table_->rowCount();
+        addresses_table_->insertRow(index);
+        addresses_table_->setItem(index, 0, new QTableWidgetItem(QString::number(row.index)));
+        auto* address_item = new QTableWidgetItem(short_text(row.address, 13));
+        address_item->setToolTip(row.address);
+        addresses_table_->setItem(index, 1, address_item);
+        addresses_table_->setItem(index, 2, new QTableWidgetItem(rvc(row.balance)));
+        QString status;
+        if (hd_wallet_ && row.index == hd_wallet_->next_index())
+            status = QStringLiteral("Current");
+        else if (row.used)
+            status = QStringLiteral("Used");
+        else
+            status = QStringLiteral("Unused");
+        auto* status_item = new QTableWidgetItem(status);
+        status_item->setForeground(QColor(status == QStringLiteral("Current") ? QStringLiteral("#ffb347")
+                                           : status == QStringLiteral("Used") ? QStringLiteral("#93a5c2")
+                                                                             : QStringLiteral("#5fe0ad")));
+        addresses_table_->setItem(index, 3, status_item);
+    }
+    update_receive_uri();
+}
+
+void MainWindow::refresh_contacts() {
+    if (contacts_table_ == nullptr) return;
+    const QSignalBlocker blocker(contacts_table_);
+    contacts_table_->setRowCount(0);
+    for (const auto& contact : contacts_) {
+        const auto row = contacts_table_->rowCount();
+        contacts_table_->insertRow(row);
+        contacts_table_->setItem(row, 0, new QTableWidgetItem(contact.label));
+        auto* address = new QTableWidgetItem(short_text(contact.address, 16));
+        address->setToolTip(contact.address);
+        contacts_table_->setItem(row, 1, address);
+    }
+    contacts_table_->clearSelection();
+    edit_contact_->setEnabled(false);
+    remove_contact_->setEnabled(false);
+    copy_contact_->setEnabled(false);
+    if (contacts_empty_ != nullptr) contacts_empty_->setVisible(contacts_.isEmpty());
+
+    if (send_book_ == nullptr) return;
+    const QSignalBlocker combo_blocker(send_book_);
+    send_book_->clear();
+    send_book_->addItem(QStringLiteral("Address book…"), QString());
+    for (const auto& contact : contacts_)
+        send_book_->addItem(QStringLiteral("%1 — %2").arg(contact.label, short_text(contact.address, 7)),
+                            contact.address);
+}
+
+void MainWindow::refresh_network() {
+    if (node_info_ == nullptr) return;
+    node_summary_->setText(QStringLiteral("%1 · %2 peer(s) configured")
+                               .arg(demo_ ? QStringLiteral("Demo local chain") : QStringLiteral("Local writable chain"))
+                               .arg(peers_.size()));
+    QString info;
+    info += QStringLiteral("Chain file:    %1\n").arg(chain_path_);
+    info += QStringLiteral("Wallet file:   %1\n").arg(wallet_path_);
+    info += QStringLiteral("Wallet type:   %1\n\n")
+                .arg(hd_wallet_ ? QStringLiteral("HD (rotating receive chain)")
+                                : wallet_ ? QStringLiteral("single-key") : QStringLiteral("none"));
+    info += QStringLiteral("Height:        %1\n").arg(chain_.height());
+    info += QStringLiteral("Best block:    %1\n")
+                .arg(QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())));
+    info += QStringLiteral("Genesis:       %1\n")
+                .arg(QString::fromStdString(revocoin::hash_to_string(revocoin::Blockchain::genesis_hash())));
+    info += QStringLiteral("Next bits:     0x%1\n").arg(chain_.next_bits(), 8, 16, QChar('0'));
+    info += QStringLiteral("Mempool:       %1 transaction(s)\n").arg(static_cast<qulonglong>(chain_.mempool().size()));
+    info += QStringLiteral("UTXOs:         %1\n").arg(static_cast<qulonglong>(chain_.utxos().size()));
+    info += QStringLiteral("Unspent total: %1\n").arg(rvc(chain_.total_unspent()));
+    info += QStringLiteral("Peers:         %1 configured, outbound only\n").arg(peers_.size());
+    node_info_->setPlainText(info);
+
+    peers_table_->setRowCount(0);
+    for (const auto& peer : peers_) {
+        const auto row = peers_table_->rowCount();
+        peers_table_->insertRow(row);
+        auto* peer_item = new QTableWidgetItem(peer);
+        peer_item->setToolTip(peer);
+        peers_table_->setItem(row, 0, peer_item);
+        peers_table_->setItem(row, 1, new QTableWidgetItem(
+            peer_heights_.contains(peer) ? QString::number(peer_heights_.value(peer)) : QStringLiteral("—")));
+        peers_table_->setItem(row, 2, new QTableWidgetItem(peer_modes_.value(peer, QStringLiteral("—"))));
+        auto* state = new QTableWidgetItem(peer_states_.value(peer, QStringLiteral("Not checked")));
+        state->setForeground(QColor(peer_states_.value(peer) == QStringLiteral("Online")
+                                        ? QStringLiteral("#5fe0ad")
+                                        : peer_states_.value(peer) == QStringLiteral("Offline")
+                                              ? QStringLiteral("#ff8b8b")
+                                              : QStringLiteral("#93a5c2")));
+        peers_table_->setItem(row, 3, state);
+    }
+
+    const auto ready = wallet_ready();
+    mine_one_->setEnabled(ready);
+    mine_hundred_->setEnabled(ready);
+}
+
+void MainWindow::refresh_settings() {
+    if (settings_wallet_ == nullptr) return;
+    if (!wallet_ready()) {
+        settings_wallet_->setText(
+            QStringLiteral("No wallet in this profile. Create one or import a seed to receive RVC.\n"
+                           "Wallet file: %1")
+                .arg(wallet_path_));
+        backup_seed_->setEnabled(false);
+        change_passphrase_->setEnabled(false);
+    } else {
+        const auto address = QString::fromStdString(receive_address());
+        settings_wallet_->setText(
+            QStringLiteral("%1 · %2\nReceive address: %3\nWallet file: %4")
+                .arg(hd_wallet_ ? QStringLiteral("HD wallet") : QStringLiteral("Single-key wallet"),
+                     wallet_passphrase_.isEmpty() ? QStringLiteral("unencrypted")
+                                                  : QStringLiteral("passphrase-encrypted"),
+                     address, wallet_path_));
+        backup_seed_->setEnabled(true);
+        backup_seed_->setText(hd_wallet_ ? QStringLiteral("Backup seed")
+                                         : QStringLiteral("Backup private key"));
+        change_passphrase_->setEnabled(true);
+    }
+    if (auto_sync_check_ != nullptr) {
+        const QSignalBlocker blocker(auto_sync_check_);
+        auto_sync_check_->setChecked(auto_sync_);
+    }
+    if (feed_input_ != nullptr && !feed_input_->hasFocus()) feed_input_->setText(market_url_);
+}
+
+void MainWindow::refresh() {
+    refresh_activity();
+    if (onboarding_ != nullptr) onboarding_->setVisible(!wallet_ready());
+    apply_balance_and_price();
+    height_->setText(QString::number(chain_.height()));
+    peers_stat_->setText(QString::number(peers_.size()));
+    sync_label_->setText(QStringLiteral("Last sync — ") + last_sync_text_);
+    sidebar_detail_->setText(peers_.isEmpty()
+                                 ? QStringLiteral("No peers configured")
+                                 : QStringLiteral("%1 peer(s) · last sync %2").arg(peers_.size()).arg(last_sync_text_));
+    if (peers_.isEmpty()) {
+        sidebar_connection_->setText(QStringLiteral("● Local chain"));
+        sidebar_connection_->setStyleSheet(QString());
+    } else {
+        sidebar_connection_->setText(QStringLiteral("● %1 peer(s) configured").arg(peers_.size()));
+        sidebar_connection_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+    }
+
+    QString feed;
+    if (market_url_.isEmpty()) feed = QStringLiteral("Not configured");
+    else if (quote_.has_value()) feed = QStringLiteral("%1 feed · %2").arg(
+        QString::fromStdString(quote_->currency),
+        quote_->source.empty() ? QUrl(market_url_).host() : QString::fromStdString(quote_->source));
+    else if (!market_error_.isEmpty()) feed = QStringLiteral("Unavailable");
+    else feed = QStringLiteral("Connecting…");
+    overview_status_->setText(QStringLiteral("Chain height      %1\nPeers configured  %2\nLast sync         %3\n"
+                                             "Price feed        %4")
+                                  .arg(chain_.height())
+                                  .arg(peers_.size())
+                                  .arg(last_sync_text_, feed));
+
+    refresh_receive_page();
+    refresh_network();
+    refresh_contacts();
+    refresh_settings();
+    refresh_market_labels();
+    update_send_summary();
+}
+
+void MainWindow::apply_balance_and_price() {
+    if (!wallet_ready()) {
+        balance_->setText(QStringLiteral("0.00000000 RVC"));
+        spendable_->setText(QStringLiteral("0.00000000 RVC"));
+        pending_->setText(QStringLiteral("0 tx"));
+        fiat_->setText(QStringLiteral("No market price yet"));
+        address_->clear();
+        address_->setPlaceholderText(QStringLiteral("Create a wallet to generate an address"));
+        copy_address_->setEnabled(false);
+        send_available_->setText(QStringLiteral("Available: create a wallet first"));
+        return;
+    }
+    const auto balance = hd_wallet_ ? hd_wallet_->balance(chain_) : chain_.balance(wallet_->address());
+    const auto spendable = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
+                                      : chain_.spendable_balance(wallet_->address());
+    balance_->setText(rvc(balance));
+    spendable_->setText(rvc(spendable));
+    const auto pending = std::count_if(activity_.begin(), activity_.end(),
+                                       [](const ActivityEntry& entry) { return entry.pending; });
+    pending_->setText(QStringLiteral("%1 tx").arg(pending));
+    address_->setText(QString::fromStdString(receive_address()));
+    copy_address_->setEnabled(true);
+    send_available_->setText(QStringLiteral("Available: %1").arg(rvc(spendable)));
+    if (quote_.has_value()) {
+        const auto value = quote_->price * static_cast<double>(balance) / static_cast<double>(revocoin::COIN);
+        fiat_->setText(QStringLiteral("≈ %1 at feed price")
+                           .arg(fiat_text(value, QString::fromStdString(quote_->currency))));
+    } else {
+        fiat_->setText(QStringLiteral("No market price yet"));
+    }
+}
+
+void MainWindow::refresh_market_labels() {
+    if (market_price_ == nullptr) return;
+    if (price_in_flight_ && !quote_.has_value()) {
+        market_price_->setText(QStringLiteral("Fetching…"));
+        market_change_->setText(QStringLiteral("Contacting the configured feed"));
+        market_change_->setStyleSheet(QString());
+        market_detail_->setText(QUrl(market_url_).host());
+    } else if (quote_.has_value()) {
+        market_price_->setText(price_text(quote_->price, QString::fromStdString(quote_->currency)));
+        if (quote_->change_24h.has_value()) {
+            const auto change = *quote_->change_24h;
+            market_change_->setText(QStringLiteral("%1%2% 24h")
+                                        .arg(change >= 0.0 ? QStringLiteral("+") : QString())
+                                        .arg(QString::number(change, 'f', 2)));
+            market_change_->setStyleSheet(change >= 0.0 ? QStringLiteral("color: #5fe0ad;")
+                                                        : QStringLiteral("color: #ff8b8b;"));
+        } else {
+            market_change_->setText(QStringLiteral("Indicative quote"));
+            market_change_->setStyleSheet(QString());
+        }
+        QString detail = QString::fromStdString(quote_->currency);
+        if (!quote_->source.empty()) detail += QStringLiteral(" · ") + QString::fromStdString(quote_->source);
+        else detail += QStringLiteral(" · ") + QUrl(market_url_).host();
+        if (quote_->volume_24h.has_value())
+            detail += QStringLiteral(" · 24h vol ") + QString::number(*quote_->volume_24h, 'f', 0);
+        if (!quote_->updated_at.empty()) detail += QStringLiteral(" · ") + QString::fromStdString(quote_->updated_at);
+        market_detail_->setText(detail);
+    } else if (market_url_.isEmpty()) {
+        market_price_->setText(QStringLiteral("—"));
+        market_change_->setText(QStringLiteral("No venue configured"));
+        market_change_->setStyleSheet(QString());
+        market_detail_->setText(
+            QStringLiteral("RVC has no exchange listing yet. The wallet never invents a price; add a real "
+                           "feed in Settings when a venue exists."));
+    } else {
+        market_price_->setText(QStringLiteral("Unavailable"));
+        market_change_->setText(QStringLiteral("Feed error"));
+        market_change_->setStyleSheet(QStringLiteral("color: #ff8b8b;"));
+        market_detail_->setText(market_error_.isEmpty()
+                                    ? QStringLiteral("The configured feed did not return a quote.")
+                                    : short_text(market_error_, 50));
+    }
+    apply_balance_and_price();
+}
+
+void MainWindow::update_send_summary() {
+    if (send_summary_ == nullptr) return;
+    if (!wallet_ready()) {
+        send_summary_->setText(QStringLiteral("Create a wallet before sending RVC."));
+        send_button_->setEnabled(false);
+        return;
+    }
+    const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
+                                      : chain_.spendable_balance(wallet_->address());
+    const auto destination_text = send_to_->text().trimmed();
+    std::string error;
+    const auto request = revocoin::parse_payment_request(destination_text.toStdString(), &error);
+    std::int64_t amount = 0;
+    bool amount_ok = false;
+    const auto amount_text = send_amount_->text().trimmed();
+    if (amount_text.isEmpty() && request.has_value() && request->amount.has_value()) {
+        amount = *request->amount;
+        amount_ok = true;
+    } else if (!amount_text.isEmpty()) {
+        try {
+            amount = revocoin::parse_amount(amount_text.toStdString());
+            amount_ok = amount > 0;
+        } catch (const std::exception&) {
+            amount_ok = false;
+        }
+    }
+    std::int64_t fee = 0;
+    bool fee_ok = true;
+    try {
+        fee = send_fee_->text().trimmed().isEmpty()
+                  ? 0
+                  : revocoin::parse_amount(send_fee_->text().trimmed().toStdString());
+    } catch (const std::exception&) {
+        fee_ok = false;
+    }
+    const auto total = amount + fee;
+    const auto valid_destination = request.has_value();
+    const auto enough = total <= available;
+    const auto ready = valid_destination && amount_ok && fee_ok && enough && total > 0;
+    send_button_->setEnabled(ready);
+
+    const auto muted = QStringLiteral("color:#8fa0bd;");
+    QString destination = valid_destination
+                              ? short_text(QString::fromStdString(request->address), 14)
+                              : QStringLiteral("Enter a valid address or payment link");
+    QString amount_text_display = amount_ok ? rvc(amount) : QStringLiteral("Enter a positive amount");
+    QString fee_text_display = fee_ok ? rvc(fee) : QStringLiteral("Invalid fee");
+    QString total_text = (amount_ok && fee_ok) ? rvc(total) : QStringLiteral("—");
+    if (!enough) total_text += QStringLiteral(" · exceeds spendable");
+    send_summary_->setText(QStringLiteral(
+                               "<div style='%1'>Destination</div><div style='font-size:15px;color:#e7eefc;'>%2</div>"
+                               "<div style='%1;margin-top:8px;'>Amount</div><div style='font-size:15px;color:#e7eefc;'>%3</div>"
+                               "<div style='%1;margin-top:8px;'>Fee</div><div style='font-size:15px;color:#e7eefc;'>%4</div>"
+                               "<div style='%1;margin-top:8px;'>Total</div><div style='font-size:18px;color:#ffb347;font-weight:bold;'>%5</div>")
+                               .arg(muted, destination, amount_text_display, fee_text_display, total_text));
+}
+
+void MainWindow::update_receive_uri() {
+    if (receive_uri_ == nullptr) return;
+    if (!wallet_ready()) {
+        receive_uri_->clear();
+        receive_uri_->setPlaceholderText(QStringLiteral("Create a wallet first"));
+        copy_uri_->setEnabled(false);
+        return;
+    }
+    try {
+        std::optional<std::int64_t> amount;
+        const auto amount_text = receive_amount_->text().trimmed();
+        if (!amount_text.isEmpty()) {
+            const auto parsed = revocoin::parse_amount(amount_text.toStdString());
+            if (parsed <= 0) throw std::invalid_argument("amount must be positive");
+            amount = parsed;
+        }
+        const auto uri = revocoin::make_payment_request(
+            receive_address(), amount, receive_label_->text().trimmed().toStdString());
+        receive_uri_->setText(QString::fromStdString(uri));
+        copy_uri_->setEnabled(true);
+    } catch (const std::exception&) {
+        receive_uri_->clear();
+        receive_uri_->setPlaceholderText(QStringLiteral("Enter a valid positive amount"));
+        copy_uri_->setEnabled(false);
+    }
+}
+
+void MainWindow::copy_payment_request() {
+    if (receive_uri_->text().isEmpty()) return;
+    QApplication::clipboard()->setText(receive_uri_->text());
+    statusBar()->showMessage(QStringLiteral("Payment request copied"), 2500);
 }
 
 void MainWindow::create_wallet() {
-    if (wallet_ || hd_wallet_) {
-        const auto answer = QMessageBox::question(this, "Create a new wallet?",
-                                                  "The existing wallet file will be replaced. Its private key cannot be recovered. Continue?");
-        if (answer != QMessageBox::Yes) return;
-    }
+    if (wallet_ready() &&
+        QMessageBox::question(this, QStringLiteral("Replace wallet"),
+                              QStringLiteral("This profile already has a wallet. Create a new one and replace the "
+                                             "wallet file? Back up the current seed first; the old wallet cannot "
+                                             "be recovered without it.")) != QMessageBox::Yes)
+        return;
 
-    const auto kind = QMessageBox::question(
-        this, "Wallet type",
-        "Create an HD wallet with rotating receive addresses?\n\n"
-        "Yes: HD wallet (m/44'/82'/0'/0/index)\nNo: single-key wallet",
-        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
-    if (kind == QMessageBox::Cancel) return;
-    const bool hd = kind == QMessageBox::Yes;
-
-    bool accepted = false;
-    const auto passphrase = QInputDialog::getText(
-        this, "Wallet passphrase",
-        "Optional passphrase (leave blank for an unencrypted wallet):",
-        QLineEdit::Password, QString(), &accepted);
-    if (!accepted) return;
-    if (!passphrase.isEmpty()) {
-        bool confirmed = false;
-        const auto again = QInputDialog::getText(
-            this, "Confirm passphrase", "Repeat the passphrase:", QLineEdit::Password, QString(), &confirmed);
-        if (!confirmed) return;
-        if (again != passphrase) {
-            report_error("Passphrase mismatch", "The passphrases do not match.");
-            return;
-        }
-    }
+    CreateWalletDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) return;
 
     try {
         wallet_.reset();
         hd_wallet_.reset();
-        if (hd) {
+        if (dialog.hd()) {
             hd_wallet_ = revocoin::HdWallet::generate();
-            hd_wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
         } else {
             wallet_ = revocoin::Wallet::create();
-            wallet_->save(wallet_path_.toStdString(), passphrase.toStdString());
         }
-        wallet_passphrase_ = passphrase;
-        send_status_->clear();
+        wallet_passphrase_ = dialog.passphrase();
+        save_state();
         refresh();
-        const auto message = QString("%1 wallet created").arg(hd ? "HD" : "Single-key");
-        statusBar()->showMessage(passphrase.isEmpty() ? message : message + " (encrypted)");
+        statusBar()->showMessage(QStringLiteral("Wallet created"), 4000);
+        if (hd_wallet_) {
+            show_secret(this, QStringLiteral("Back up your seed"),
+                        QString::fromStdString(hd_wallet_->seed_hex()),
+                        QStringLiteral("This 32-byte seed recovers every address in this wallet. Write it down "
+                                       "offline and never share it. Anyone who has the seed can spend your RVC."));
+        }
     } catch (const std::exception& error) {
-        report_error("Could not create the wallet", QString::fromUtf8(error.what()));
+        report_error(QStringLiteral("Could not create the wallet"), QString::fromUtf8(error.what()));
+    }
+}
+
+void MainWindow::import_wallet() {
+    if (wallet_ready() &&
+        QMessageBox::question(this, QStringLiteral("Replace wallet"),
+                              QStringLiteral("Importing a seed replaces the wallet file in this profile. Back up "
+                                             "the current wallet first. Continue?")) != QMessageBox::Yes)
+        return;
+
+    bool accepted = false;
+    const auto seed = QInputDialog::getMultiLineText(
+        this, QStringLiteral("Import HD wallet"),
+        QStringLiteral("Enter the 64-character hex seed:"), QString(), &accepted);
+    if (!accepted) return;
+    try {
+        auto imported = revocoin::HdWallet::from_seed_hex(seed.trimmed().toStdString());
+
+        bool passphrase_accepted = false;
+        const auto passphrase = QInputDialog::getText(
+            this, QStringLiteral("Wallet passphrase"),
+            QStringLiteral("Optional passphrase for the wallet file (leave blank for unencrypted):"),
+            QLineEdit::Password, QString(), &passphrase_accepted);
+        if (!passphrase_accepted) return;
+        if (!passphrase.isEmpty()) {
+            bool confirm_accepted = false;
+            const auto confirm = QInputDialog::getText(
+                this, QStringLiteral("Confirm passphrase"), QStringLiteral("Repeat the passphrase:"),
+                QLineEdit::Password, QString(), &confirm_accepted);
+            if (!confirm_accepted) return;
+            if (confirm != passphrase) {
+                report_error(QStringLiteral("Passphrase mismatch"), QStringLiteral("The passphrases do not match."));
+                return;
+            }
+        }
+
+        wallet_.reset();
+        hd_wallet_ = imported;
+        wallet_passphrase_ = passphrase;
+        save_state();
+        refresh();
+        statusBar()->showMessage(QStringLiteral("Wallet imported"), 4000);
+        show_info(QStringLiteral("Wallet imported"),
+                  QStringLiteral("Receive address: %1\n\nBack up the seed again and keep it offline.")
+                      .arg(QString::fromStdString(hd_wallet_->default_address())));
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not import the wallet"), QString::fromUtf8(error.what()));
+    }
+}
+
+void MainWindow::change_passphrase() {
+    if (!wallet_ready()) return;
+    if (!wallet_passphrase_.isEmpty()) {
+        bool accepted = false;
+        const auto current = QInputDialog::getText(
+            this, QStringLiteral("Current passphrase"), QStringLiteral("Enter the current passphrase:"),
+            QLineEdit::Password, QString(), &accepted);
+        if (!accepted) return;
+        if (current != wallet_passphrase_) {
+            report_error(QStringLiteral("Wrong passphrase"), QStringLiteral("The current passphrase is not correct."));
+            return;
+        }
+    }
+
+    bool accepted = false;
+    const auto passphrase = QInputDialog::getText(
+        this, QStringLiteral("New passphrase"),
+        QStringLiteral("New passphrase (leave blank to remove encryption):"),
+        QLineEdit::Password, QString(), &accepted);
+    if (!accepted) return;
+    if (!passphrase.isEmpty()) {
+        bool confirm_accepted = false;
+        const auto confirm = QInputDialog::getText(
+            this, QStringLiteral("Confirm passphrase"), QStringLiteral("Repeat the new passphrase:"),
+            QLineEdit::Password, QString(), &confirm_accepted);
+        if (!confirm_accepted) return;
+        if (confirm != passphrase) {
+            report_error(QStringLiteral("Passphrase mismatch"), QStringLiteral("The passphrases do not match."));
+            return;
+        }
+    } else if (QMessageBox::question(this, QStringLiteral("Remove encryption"),
+                                     QStringLiteral("Without a passphrase the wallet file is stored in "
+                                                    "plaintext. Continue?")) != QMessageBox::Yes) {
+        return;
+    }
+
+    try {
+        wallet_passphrase_ = passphrase;
+        save_state();
+        refresh_settings();
+        statusBar()->showMessage(passphrase.isEmpty() ? QStringLiteral("Wallet encryption removed")
+                                                      : QStringLiteral("Wallet passphrase changed"),
+                                 4000);
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not save the wallet"), QString::fromUtf8(error.what()));
+    }
+}
+
+void MainWindow::backup_seed() {
+    if (!hd_wallet_) return;
+    show_secret(this, QStringLiteral("HD wallet seed"),
+                QString::fromStdString(hd_wallet_->seed_hex()),
+                QStringLiteral("The seed recovers every address in this wallet. Write it down offline. "
+                               "Never share it, and never type it into a website."));
+}
+
+void MainWindow::show_private_key() {
+    if (!wallet_) return;
+    show_secret(this, QStringLiteral("Private key"),
+                QString::fromStdString(wallet_->key().secret_hex()),
+                QStringLiteral("This key controls the wallet's single address. Anyone who has it can spend "
+                               "the funds. Never share it."));
+}
+
+void MainWindow::new_receive_address() {
+    if (!hd_wallet_) {
+        show_info(QStringLiteral("Single-key wallet"),
+                  QStringLiteral("This wallet has one fixed address. Create an HD wallet for rotating addresses."));
+        return;
+    }
+    try {
+        const auto next = hd_wallet_->next_index();
+        hd_wallet_->set_next_index(next + 1);
+        save_state();
+        refresh();
+        statusBar()->showMessage(QStringLiteral("New receive address generated"), 3000);
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not derive a new address"), QString::fromUtf8(error.what()));
     }
 }
 
 void MainWindow::mine_blocks(int count) {
-    if (!wallet_ && !hd_wallet_) {
-        report_error("No wallet", "Create a wallet before mining.");
+    if (!wallet_ready()) {
+        show_info(QStringLiteral("Create a wallet first"),
+                  QStringLiteral("Mining credits the block reward to a wallet address."));
         return;
     }
-    const auto address = receive_address();
+    if (count <= 0) return;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     try {
-        for (int i = 0; i < count; ++i) {
-            chain_.mine(address);
-            if (count > 20 && i % 10 == 0) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        }
+        const auto miner = receive_address();
+        revocoin::Block last;
+        for (int index = 0; index < count; ++index) last = chain_.mine(miner);
         save_state();
         refresh();
-        statusBar()->showMessage(QString("Mined %1 block(s)").arg(count));
+        statusBar()->showMessage(
+            QStringLiteral("Mined %1 block(s) · height %2").arg(count).arg(chain_.height()), 5000);
+        if (sync_label_ != nullptr && !peers_.isEmpty()) broadcast_block(last);
+        if (count == 1)
+            show_info(QStringLiteral("Block mined"),
+                      QStringLiteral("The block reward needs %1 confirmations before it is spendable. "
+                                     "Mine more blocks or wait for the network to extend the chain.")
+                          .arg(revocoin::COINBASE_MATURITY));
     } catch (const std::exception& error) {
-        report_error("Mining failed", QString::fromUtf8(error.what()));
+        report_error(QStringLiteral("Mining failed"), QString::fromUtf8(error.what()));
     }
     QApplication::restoreOverrideCursor();
 }
 
 void MainWindow::send_payment() {
-    if (!wallet_ && !hd_wallet_) {
-        report_error("No wallet", "Create a wallet before sending.");
-        return;
-    }
-    try {
-        const auto amount = revocoin::parse_amount(send_amount_->text().toStdString());
-        std::int64_t fee = 0;
-        const auto fee_text = send_fee_->text().trimmed();
-        if (!fee_text.isEmpty() && fee_text != "0" && fee_text != "0.0" && fee_text != "0.00000000")
-            fee = revocoin::parse_amount(fee_text.toStdString());
+    if (!wallet_ready()) return;
 
-        revocoin::SignedTransaction transaction;
-        std::uint32_t next_receive = 0;
-        if (hd_wallet_) {
-            next_receive = hd_wallet_->next_index();
-            transaction = revocoin::create_hd_transaction(
-                chain_, *hd_wallet_, {{send_to_->text().toStdString(), amount}}, fee, &next_receive);
-        } else {
-            transaction = revocoin::create_transaction(
-                chain_, wallet_->key(), {{send_to_->text().toStdString(), amount}}, fee);
+    try {
+        std::string parse_error;
+        const auto request =
+            revocoin::parse_payment_request(send_to_->text().trimmed().toStdString(), &parse_error);
+        if (!request.has_value()) {
+            report_error(QStringLiteral("Invalid destination"), QString::fromStdString(parse_error));
+            return;
+        }
+        std::int64_t amount = 0;
+        const auto amount_text = send_amount_->text().trimmed();
+        if (!amount_text.isEmpty()) {
+            amount = revocoin::parse_amount(amount_text.toStdString());
+        } else if (request->amount.has_value()) {
+            amount = *request->amount;
+        }
+        if (amount <= 0) {
+            report_error(QStringLiteral("Invalid amount"), QStringLiteral("Enter an amount greater than zero."));
+            return;
+        }
+        const auto fee = send_fee_->text().trimmed().isEmpty()
+                             ? 0
+                             : revocoin::parse_amount(send_fee_->text().trimmed().toStdString());
+        const auto total = amount + fee;
+        const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
+                                          : chain_.spendable_balance(wallet_->address());
+        if (total > available) {
+            report_error(QStringLiteral("Not enough spendable RVC"),
+                         QStringLiteral("The payment plus fee is %1, but only %2 is spendable. Coinbase "
+                                        "rewards need %3 confirmations.")
+                             .arg(rvc(total), rvc(available))
+                             .arg(revocoin::COINBASE_MATURITY));
+            return;
         }
 
-        const auto txid = revocoin::hash_to_string(transaction.id());
-        std::string error;
-        if (!chain_.submit_transaction(transaction, &error))
-            throw std::runtime_error(error);
-        if (hd_wallet_) hd_wallet_->set_next_index(next_receive);
+        const auto destination = QString::fromStdString(request->address);
+        if (QMessageBox::question(
+                this, QStringLiteral("Send payment"),
+                QStringLiteral("Send %1 to\n%2\n\nNetwork fee: %3\nTotal: %4\n\nThis cannot be reversed.")
+                    .arg(rvc(amount), destination, rvc(fee), rvc(total))) != QMessageBox::Yes)
+            return;
+
+        revocoin::SignedTransaction transaction;
+        if (hd_wallet_) {
+            auto next = hd_wallet_->next_index();
+            transaction = revocoin::create_hd_transaction(chain_, *hd_wallet_,
+                                                          {{request->address, amount}}, fee, &next);
+            std::string error;
+            if (!chain_.submit_transaction(transaction, &error))
+                throw std::runtime_error(error.empty() ? "the transaction was rejected" : error);
+            hd_wallet_->set_next_index(next);
+        } else {
+            transaction = revocoin::create_transaction(chain_, wallet_->key(),
+                                                       {{request->address, amount}}, fee);
+            std::string error;
+            if (!chain_.submit_transaction(transaction, &error))
+                throw std::runtime_error(error.empty() ? "the transaction was rejected" : error);
+        }
+
         save_state();
         refresh();
-        QString message = QString("Accepted into the mempool.\n%1\nMine a block to confirm it.")
-                              .arg(QString::fromStdString(txid));
-        if (hd_wallet_) message += QString("\nNext receive index: %1").arg(next_receive);
-        send_status_->setText(message);
-        statusBar()->showMessage("Transaction accepted");
+        broadcast_transaction(transaction);
+        const auto txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
+        send_status_->setText(QStringLiteral("Payment signed locally. Transaction %1 is pending in the mempool.")
+                                  .arg(short_text(txid, 12)));
+        send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+        send_amount_->clear();
+        send_to_->clear();
+        update_send_summary();
+        statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1 peer(s)").arg(peers_.size()), 5000);
     } catch (const std::exception& error) {
-        report_error("Payment failed", QString::fromUtf8(error.what()));
+        send_status_->setText(QStringLiteral("Payment failed: ") + QString::fromUtf8(error.what()));
+        send_status_->setStyleSheet(QStringLiteral("color: #ff8b8b;"));
+        report_error(QStringLiteral("Could not send the payment"), QString::fromUtf8(error.what()));
     }
 }
 
-void MainWindow::refresh() {
-    height_->setText(QString::number(chain_.height()));
-    tip_->setText(QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())));
-    if (wallet_ || hd_wallet_) {
-        const auto address = QString::fromStdString(receive_address());
-        address_->setPlainText(address);
-        receive_address_->setPlainText(address);
-        const auto balance = hd_wallet_ ? hd_wallet_->balance(chain_) : chain_.balance(wallet_->address());
-        const auto spendable = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
-                                          : chain_.spendable_balance(wallet_->address());
-        balance_->setText(rvc(balance));
-        spendable_->setText(rvc(spendable));
-        copy_->setEnabled(true);
-        new_receive_->setEnabled(hd_wallet_.has_value());
-        mine_->setEnabled(true);
-        mine_mature_->setEnabled(true);
-        send_->setEnabled(true);
+void MainWindow::set_sync_busy(bool busy) {
+    sync_in_flight_ = busy;
+    if (sync_button_ != nullptr) sync_button_->setEnabled(!busy);
+    if (check_button_ != nullptr) check_button_->setEnabled(!busy);
+}
+
+void MainWindow::sync_peers(bool manual) {
+    if (peers_.isEmpty()) {
+        if (manual)
+            show_info(QStringLiteral("No peers configured"),
+                      QStringLiteral("Add a relay or node URL on the Network page. The wallet only makes "
+                                     "outbound connections."));
+        return;
+    }
+    if (sync_in_flight_) return;
+
+    set_sync_busy(true);
+    sync_pending_ = static_cast<int>(peers_.size());
+    sync_updated_ = false;
+    sync_broadcasts_ = 0;
+    sync_notes_.clear();
+    statusBar()->showMessage(QStringLiteral("Syncing with %1 peer(s)…").arg(peers_.size()));
+
+    for (const auto& peer : peers_) {
+        QNetworkRequest request{QUrl(peer + QStringLiteral("/chain"))};
+        request.setTransferTimeout(10'000);
+        request.setRawHeader("Accept", "application/json");
+        auto* reply = network_->get(request);
+        reply->setProperty("peer", peer);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            const auto peer = reply->property("peer").toString();
+            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (reply->error() != QNetworkReply::NoError || status != 200) {
+                peer_states_[peer] = QStringLiteral("Offline");
+                sync_notes_.push_back(QStringLiteral("%1: %2").arg(peer, reply->errorString()));
+            } else {
+                const auto body = reply->readAll();
+                const auto document = QJsonDocument::fromJson(body);
+                if (document.isObject()) {
+                    const auto chain_array = document.object().value(QStringLiteral("chain"));
+                    if (chain_array.isArray() && !chain_array.toArray().isEmpty())
+                        peer_heights_[peer] = static_cast<quint32>(chain_array.toArray().size() - 1);
+                }
+                std::string error;
+                const auto result = revocoin::p2p::import_chain(
+                    chain_, std::string(body.constData(), static_cast<std::size_t>(body.size())), &error);
+                if (!error.empty()) {
+                    peer_states_[peer] = QStringLiteral("Error");
+                    sync_notes_.push_back(QStringLiteral("%1: %2").arg(
+                        peer, QString::fromStdString(error)));
+                } else {
+                    peer_states_[peer] = QStringLiteral("Online");
+                    if (result.imported > 0)
+                        sync_notes_.push_back(QStringLiteral("%1: %2 new block(s)")
+                                                  .arg(peer)
+                                                  .arg(result.imported));
+                    if (result.updated) sync_updated_ = true;
+                }
+            }
+            peer_modes_[peer] = loopback_host(QUrl(peer).host())
+                                    ? QStringLiteral("Local node")
+                                    : QStringLiteral("Relay");
+            reply->deleteLater();
+            --sync_pending_;
+            if (sync_pending_ <= 0) finish_sync();
+        });
+    }
+}
+
+void MainWindow::finish_sync() {
+    set_sync_busy(false);
+    last_sync_text_ = QDateTime::currentDateTime().toString(QStringLiteral("MMM d, h:mm AP"));
+    try {
+        save_state();
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not save the synced chain"), QString::fromUtf8(error.what()));
+    }
+    refresh();
+    const auto online = std::count_if(peer_states_.begin(), peer_states_.end(),
+                                      [](const QString& state) { return state == QStringLiteral("Online"); });
+    QString message;
+    if (online == 0)
+        message = QStringLiteral("No peer responded");
+    else if (sync_updated_)
+        message = QStringLiteral("Chain updated to height %1").arg(chain_.height());
+    else
+        message = QStringLiteral("Already up to date at height %1").arg(chain_.height());
+    statusBar()->showMessage(message, 6000);
+    if (!sync_notes_.isEmpty()) node_summary_->setToolTip(sync_notes_.join('\n'));
+}
+
+void MainWindow::check_peers() {
+    if (peers_.isEmpty()) {
+        show_info(QStringLiteral("No peers configured"),
+                  QStringLiteral("Add a relay or node URL on the Network page first."));
+        return;
+    }
+    auto remaining = QSharedPointer<int>::create(static_cast<int>(peers_.size()));
+    statusBar()->showMessage(QStringLiteral("Checking peers…"));
+    for (const auto& peer : peers_) {
+        QNetworkRequest request{QUrl(peer)};
+        request.setTransferTimeout(8'000);
+        request.setRawHeader("Accept", "text/html,application/json");
+        auto* reply = network_->get(request);
+        reply->setProperty("peer", peer);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, remaining] {
+            const auto peer = reply->property("peer").toString();
+            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const auto ok = reply->error() == QNetworkReply::NoError && status > 0 && status < 500;
+            peer_states_[peer] = ok ? QStringLiteral("Online") : QStringLiteral("Offline");
+            peer_modes_[peer] = loopback_host(QUrl(peer).host()) ? QStringLiteral("Local node")
+                                                                 : QStringLiteral("Relay");
+            reply->deleteLater();
+            if (--(*remaining) <= 0) {
+                refresh_network();
+                const auto online = std::count_if(peer_states_.begin(), peer_states_.end(),
+                                                  [](const QString& state) {
+                                                      return state == QStringLiteral("Online");
+                                                  });
+                statusBar()->showMessage(
+                    QStringLiteral("%1 of %2 peer(s) responded").arg(online).arg(peers_.size()), 5000);
+            }
+        });
+    }
+}
+
+void MainWindow::add_peer() {
+    QString normalized;
+    QString error;
+    if (!normalize_peer_url(peer_input_->text(), &normalized, &error)) {
+        report_error(QStringLiteral("Invalid peer"), error);
+        return;
+    }
+    if (peers_.contains(normalized)) {
+        show_info(QStringLiteral("Peer already added"), QStringLiteral("%1 is already in the peer list.").arg(normalized));
+        return;
+    }
+    peers_.push_back(normalized);
+    save_preferences();
+    peer_input_->clear();
+    refresh_network();
+    statusBar()->showMessage(QStringLiteral("Peer added"), 3000);
+}
+
+void MainWindow::remove_peer() {
+    const auto row = peers_table_->currentRow();
+    if (row < 0 || row >= peers_.size()) return;
+    const auto peer = peers_[row];
+    if (QMessageBox::question(this, QStringLiteral("Remove peer"),
+                              QStringLiteral("Remove %1 from the peer list?").arg(peer)) != QMessageBox::Yes)
+        return;
+    peers_.removeAt(row);
+    peer_states_.remove(peer);
+    peer_modes_.remove(peer);
+    peer_heights_.remove(peer);
+    save_preferences();
+    refresh_network();
+    statusBar()->showMessage(QStringLiteral("Peer removed"), 3000);
+}
+
+void MainWindow::broadcast_block(const revocoin::Block& block) {
+    if (peers_.isEmpty()) return;
+    const auto body = QByteArray::fromStdString(revocoin::p2p::encode_block(block));
+    for (const auto& peer : peers_) {
+        QNetworkRequest request{QUrl(peer + QStringLiteral("/blocks"))};
+        request.setTransferTimeout(10'000);
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        auto* reply = network_->post(request, body);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            if (reply->error() != QNetworkReply::NoError) ++sync_broadcasts_;
+            reply->deleteLater();
+        });
+    }
+}
+
+void MainWindow::broadcast_transaction(const revocoin::SignedTransaction& transaction) {
+    if (peers_.isEmpty()) return;
+    const auto body = QByteArray::fromStdString(revocoin::p2p::encode_transaction(transaction));
+    for (const auto& peer : peers_) {
+        QNetworkRequest request{QUrl(peer + QStringLiteral("/transactions"))};
+        request.setTransferTimeout(10'000);
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        auto* reply = network_->post(request, body);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            if (reply->error() != QNetworkReply::NoError) ++sync_broadcasts_;
+            reply->deleteLater();
+        });
+    }
+}
+
+void MainWindow::refresh_price() {
+    if (market_url_.isEmpty()) {
+        quote_.reset();
+        market_error_.clear();
+        price_in_flight_ = false;
+        refresh_market_labels();
+        return;
+    }
+    if (price_in_flight_) return;
+
+    QNetworkRequest request{QUrl(market_url_)};
+    request.setTransferTimeout(10'000);
+    request.setRawHeader("Accept", "application/json");
+    price_in_flight_ = true;
+    refresh_market_labels();
+    auto* reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        price_in_flight_ = false;
+        if (reply->error() != QNetworkReply::NoError) {
+            quote_.reset();
+            market_error_ = reply->errorString();
+        } else {
+            std::string error;
+            const auto body = reply->readAll();
+            const auto parsed = revocoin::parse_market_quote(
+                std::string(body.constData(), static_cast<std::size_t>(body.size())), &error);
+            if (parsed.has_value()) {
+                quote_ = *parsed;
+                market_error_.clear();
+            } else {
+                quote_.reset();
+                market_error_ = QString::fromStdString(error);
+            }
+        }
+        reply->deleteLater();
+        refresh_market_labels();
+        refresh_settings();
+    });
+}
+
+void MainWindow::save_market_url() {
+    const auto value = feed_input_->text().trimmed();
+    if (!value.isEmpty()) {
+        QString error;
+        if (!safe_feed_url(value, &error)) {
+            report_error(QStringLiteral("Invalid price feed"), error);
+            return;
+        }
+    }
+    market_url_ = value;
+    save_preferences();
+    quote_.reset();
+    market_error_.clear();
+    refresh_market_labels();
+    refresh_settings();
+    if (market_url_.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("Price feed disabled"), 4000);
     } else {
-        address_->clear();
-        receive_address_->clear();
-        balance_->setText("0.00000000 RVC");
-        spendable_->setText("0.00000000 RVC");
-        copy_->setEnabled(false);
-        new_receive_->setEnabled(false);
-        mine_->setEnabled(false);
-        mine_mature_->setEnabled(false);
-        send_->setEnabled(false);
+        statusBar()->showMessage(QStringLiteral("Price feed saved"), 3000);
+        refresh_price();
     }
-
-    QString log;
-    const auto& blocks = chain_.chain();
-    const auto start = blocks.size() > 12 ? blocks.size() - 12 : 0;
-    for (std::size_t i = start; i < blocks.size(); ++i) {
-        const auto& block = blocks[i];
-        log += QString("Block %1  %2  (%3 tx)\n")
-                   .arg(block.height)
-                   .arg(QString::fromStdString(revocoin::hash_to_string(block.hash())))
-                   .arg(block.transactions.size());
-        for (const auto& transaction : block.transactions)
-            log += QString("   %1  inputs %2  outputs %3\n")
-                       .arg(QString::fromStdString(revocoin::hash_to_string(transaction.id())))
-                       .arg(static_cast<qulonglong>(transaction.inputs.size()))
-                       .arg(static_cast<qulonglong>(transaction.outputs.size()));
-    }
-    if (!chain_.mempool().empty()) {
-        log += "\nMempool:\n";
-        for (const auto& [txid, transaction] : chain_.mempool())
-            log += QString("   %1  inputs %2  outputs %3\n")
-                       .arg(QString::fromStdString(revocoin::hash_to_string(txid)))
-                       .arg(static_cast<qulonglong>(transaction.inputs.size()))
-                       .arg(static_cast<qulonglong>(transaction.outputs.size()));
-    }
-    history_->setPlainText(log);
-
-    QString info;
-    info += "Chain file:    " + chain_path_ + "\n";
-    info += "Wallet file:   " + wallet_path_ + "\n";
-    info += "Wallet type:   " +
-            QString(hd_wallet_ ? "HD (rotating receive chain)" : (wallet_ ? "single-key" : "none")) + "\n\n";
-    info += QString("Height:        %1\n").arg(chain_.height());
-    info += "Best block:    " + QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())) + "\n";
-    info += "Genesis:       " + QString::fromStdString(revocoin::hash_to_string(revocoin::Blockchain::genesis_hash())) + "\n";
-    info += QString("Next bits:     0x%1\n").arg(chain_.next_bits(), 8, 16, QChar('0'));
-    info += QString("Mempool:       %1 transaction(s)\n").arg(static_cast<qulonglong>(chain_.mempool().size()));
-    info += QString("UTXOs:         %1\n").arg(static_cast<qulonglong>(chain_.utxos().size()));
-    info += "Unspent total: " + rvc(chain_.total_unspent()) + "\n";
-    info += "Peers:         0 (offline local chain)\n";
-    node_info_->setPlainText(info);
 }
+
+void MainWindow::report_error(const QString& title, const QString& message) {
+    QMessageBox::critical(this, title, message.isEmpty() ? QStringLiteral("Unknown error") : message);
+}
+
+void MainWindow::show_info(const QString& title, const QString& message) {
+    QMessageBox::information(this, title, message);
+}
+
+

@@ -227,7 +227,7 @@ Do **not** tunnel the writable node: its `POST /mine`, `/transactions`, and
 - [ ] Wallet files and private keys are never copied into the image or repo.
 - [ ] The public host has no wallet and no wallet RPC.
 - [ ] The data file is a copy or a public relay file, not your only wallet backup.
-- [ ] The deployment states that RVC has no monetary value.
+- [ ] The deployment states that RVC has no exchange listing or reliable market price today.
 - [ ] `/health` is used for readiness checks.
 - [ ] CORS is GET-only; `POST` responses do not carry `Access-Control-Allow-Origin`.
 - [ ] The static site contains no temporary tunnel URL or wallet data.

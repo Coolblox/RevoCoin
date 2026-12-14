@@ -1,10 +1,13 @@
 #include "revocoin/chain.hpp"
 #include "revocoin/crypto.hpp"
 #include "revocoin/hd.hpp"
+#include "revocoin/market.hpp"
 #include "revocoin/p2p.hpp"
+#include "revocoin/payment_uri.hpp"
 #include "revocoin/wallet.hpp"
 
 #include <httplib.h>
+#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -662,6 +665,86 @@ void public_relay_mode() {
     limited.stop();
 }
 
+void payment_request_roundtrip() {
+    const auto key = KeyPair::generate();
+    const auto uri = make_payment_request(key.address(), 12'345'000'000, "Coffee & tea");
+    require(uri.starts_with("revocoin:" + key.address() + "?amount=123.45000000&label="),
+            "payment URI is not built correctly: " + uri);
+
+    std::string error;
+    const auto parsed = parse_payment_request(uri, &error);
+    require(parsed.has_value(), "payment URI did not parse: " + error);
+    require(parsed->address == key.address(), "payment URI address changed");
+    require(parsed->amount == 12'345'000'000, "payment URI amount changed");
+    require(parsed->label == "Coffee & tea", "payment URI label was not decoded");
+
+    const auto bare = parse_payment_request(key.address());
+    require(bare.has_value() && bare->address == key.address() && !bare->amount.has_value(),
+            "bare address did not parse");
+
+    require(!parse_payment_request("revocoin:not-an-address").has_value(), "invalid address accepted");
+    require(!parse_payment_request(uri + "&amount=oops").has_value(), "corrupted URI accepted");
+    require(!parse_payment_request("revocoin:" + key.address() + "?amount=-1").has_value(),
+            "negative payment amount accepted");
+}
+
+void market_quote_parsing() {
+    std::string error;
+    const auto direct = parse_market_quote(
+        R"({"price":0.0123,"currency":"usd","change24h":4.5,"volume24h":12000,"source":"Example"})", &error);
+    require(direct.has_value(), "direct market quote did not parse: " + error);
+    require(direct->price == 0.0123, "direct market price changed");
+    require(direct->currency == "USD", "market currency was not normalized");
+    require(direct->change_24h == 4.5, "market change was not parsed");
+    require(direct->volume_24h == 12000, "market volume was not parsed");
+    require(direct->source == "Example", "market source was not parsed");
+
+    const auto string_price = parse_market_quote(R"({"price":"0.5"})");
+    require(string_price.has_value() && string_price->price == 0.5, "string market price was not parsed");
+
+    const auto gecko = parse_market_quote(
+        R"({"revocoin":{"usd":0.25,"usd_24h_change":-2.5,"usd_24h_vol":5000}})");
+    require(gecko.has_value(), "CoinGecko-style quote did not parse");
+    require(gecko->price == 0.25, "CoinGecko price changed");
+    require(gecko->change_24h == -2.5, "CoinGecko change was not parsed");
+    require(gecko->volume_24h == 5000, "CoinGecko volume was not parsed");
+
+    require(!parse_market_quote("not json").has_value(), "malformed feed accepted");
+    require(!parse_market_quote(R"({"price":-1})").has_value(), "negative feed price accepted");
+    require(!parse_market_quote(R"({"price":null})").has_value(), "null feed price accepted");
+    const auto alternate = parse_market_quote(R"({"other":{"usd":1}})");
+    require(alternate.has_value() && alternate->price == 1.0, "alternate nested quote was rejected");
+    require(!parse_market_quote(R"({"revocoin":{"symbol":"RVC"}})").has_value(),
+            "nested quote without a price was accepted");
+}
+
+void chain_import_roundtrip() {
+    Blockchain source;
+    const auto miner = KeyPair::generate();
+    source.mine(miner.address());
+    source.mine(miner.address());
+
+    nlohmann::json state;
+    state["chain"] = nlohmann::json::array();
+    for (const auto& block : source.chain()) state["chain"].push_back(nlohmann::json::parse(p2p::encode_block(block)));
+    state["mempool"] = nlohmann::json::array();
+
+    Blockchain destination;
+    std::string error;
+    const auto result = p2p::import_chain(destination, state.dump(), &error);
+    require(result.updated && result.changed, "chain import did not update the destination: " + error);
+    require(result.imported == 2, "chain import did not count imported blocks");
+    require(destination.height() == source.height(), "chain import height mismatch");
+    require(destination.tip().hash() == source.tip().hash(), "chain import tip mismatch");
+
+    const auto again = p2p::import_chain(destination, state.dump());
+    require(!again.changed && again.imported == 0, "known chain was imported twice");
+
+    const auto before = destination.tip().hash();
+    require(!p2p::import_chain(destination, R"({"chain":[]})").updated, "empty chain was imported");
+    require(destination.tip().hash() == before, "invalid import changed the chain");
+}
+
 } // namespace
 
 int main() {
@@ -688,6 +771,9 @@ int main() {
     run("HD derivation vectors", hd_derivation_vectors);
     run("HD wallet roundtrip", hd_wallet_roundtrip);
     run("HD payment across addresses", hd_payment_across_addresses);
+    run("payment request URIs", payment_request_roundtrip);
+    run("market quote parsing", market_quote_parsing);
+    run("chain import", chain_import_roundtrip);
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);

@@ -148,7 +148,7 @@ const page = (title, content, context = {}) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="RevoCoin ${escapeHtml(title)}: an educational Bitcoin-whitepaper-style block explorer.">
+<meta name="description" content="RevoCoin ${escapeHtml(title)}: an independent proof-of-work currency explorer.">
 <meta name="theme-color" content="#0b0e13">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f7931a'/%3E%3Ctext x='32' y='45' font-family='Arial' font-size='38' font-weight='700' text-anchor='middle' fill='%230b0e13'%3ER%3C/text%3E%3C/svg%3E">
 <title>${escapeHtml(documentTitle)}</title>
@@ -267,7 +267,7 @@ const page = (title, content, context = {}) => {
 </header>
 <main id="main">${content}</main>
 <footer>
-  <p>RevoCoin is an educational Bitcoin-style chain. It is not Bitcoin and has no monetary value.</p>
+  <p>RevoCoin is an independent, fair-launch proof-of-work currency. It is not Bitcoin; there is no exchange listing or reliable market price today.</p>
   <p class="footer-links">
     <a href="${WEBSITE_URL}">Website</a>
     <a href="${PROJECT_URL}">GitHub</a>
@@ -349,9 +349,9 @@ function renderDashboard(node, context = {}) {
 
   return page('Explorer', `
     <section class="hero">
-      <div class="eyebrow">Educational chain · no monetary value</div>
+      <div class="eyebrow">Independent proof-of-work currency</div>
       <h1>RevoCoin Explorer</h1>
-      <p>A live view of a Bitcoin-whitepaper-style chain: hash-linked blocks, proof-of-work, UTXOs, and signed transactions. Search by block height, block hash, transaction id, or address.</p>
+      <p>A live view of an independent proof-of-work currency: hash-linked blocks, UTXOs, and signed transactions. Search by block height, block hash, transaction id, or address.</p>
       <div class="banner ${mode}">
         <span class="mode-dot" aria-hidden="true"></span>
         <div><strong>${bannerTitle}</strong> <span>${bannerText}</span></div>

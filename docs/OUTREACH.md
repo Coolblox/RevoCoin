@@ -1,0 +1,296 @@
+# Launch, listing, and liquidity execution plan
+
+This is the operator-facing checklist for turning the v0.7.0 release into real
+usage and, eventually, a real market price. It contains no promises and no
+growth hacks. Every step below can be done honestly, and every template is
+written to be safe to send as-is.
+
+Read [`MARKET.md`](MARKET.md) first. This document assumes its rules: no fake
+volume, no wash trading, no paid pumps, no promised price, no implied investment
+return, and no home-IP exposure.
+
+## The honest sequence
+
+```text
+release + stable relay -> real miners and users -> listing readiness package
+  -> applications and due diligence -> venue + voluntary market maker
+  -> published trades and depth -> real price observation (if it ever happens)
+```
+
+Skipping straight to "get it listed" produces an empty order book. Skipping
+straight to "make a price" produces a manipulated number that attracts
+regulators and scammers. The order matters.
+
+## Phase 0 — what must exist before any outreach (this week)
+
+- [ ] v0.7.0 is tagged, published, and the portable Qt ZIP runs on a clean
+      Windows machine.
+- [ ] GitHub description, topics, homepage, and social preview are set.
+- [ ] `https://coolblox.github.io/RevoCoin/` is live and `npm run check:site`
+      passes.
+- [ ] A **stable public block relay** is reachable over HTTPS. This is the
+      first real infrastructure gap: the site's live panel needs one URL, and
+      miners need a seed.
+- [ ] The relay is deployed per [`MINING.md`](MINING.md) and [`DEPLOY.md`](DEPLOY.md):
+      `REVOCOIN_PUBLIC=1`, bound to `127.0.0.1`, behind a TLS reverse proxy or
+      named outbound tunnel on a VPS, no wallet files, `POST /mine` and
+      `POST /transactions` return `403`.
+- [ ] `site/config.js` points `relay` at the stable relay hostname (never a
+      `trycloudflare.com` quick tunnel; `check-site.mjs` rejects ephemeral
+      hosts).
+- [ ] Uptime and disk monitoring are configured; the relay data file is backed
+      up if the chain matters.
+- [ ] Issues are enabled on GitHub, and a `START-HERE` issue or pinned blurb
+      explains how to mine and report bugs.
+- [ ] You have a public contact (GitHub issues or a dedicated email) and a
+      habit of answering in plain language.
+
+Rough cash cost: VPS $5–20/month, domain $10–15/year, TLS free via Let's
+Encrypt or the tunnel provider. Do not buy "marketing" or "listing guarantees"
+during this phase.
+
+## Phase 1 — real usage (days 1–21)
+
+Goal: prove other people can run the software, not that crypto Twitter saw a
+ticker.
+
+1. **Publish the launch post** (template below) on GitHub Releases, the project
+   site or a linked blog post, and one or two communities whose rules allow
+   project announcements. Bitcoin Talk's Announcements (Altcoins) board is the
+   traditional venue; read each community's self-promotion rules first.
+2. **Recruit miners, not buyers.** Ask people to point
+   `revocoin mine --node <relay>` at the relay or run their own node. Twenty
+   independent payout addresses are more credible than twenty thousand
+   followers.
+3. **Publish a weekly public log** in a GitHub Discussion or issue:
+   confirmed transactions, independent payout addresses, relays observed, bugs
+   fixed, PRs merged. No price, no speculation.
+4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
+   small patch releases (v0.7.1, v0.7.2, …) rather than sitting on fixes.
+5. **Reach small merchant experiments.** Ask someone who already sells a small
+   service or digital product to quote it in fiat and accept RVC at the day's
+   reference rate. A real invoice is worth more than a logo wall.
+6. **Keep a public OTC thread format** (below) for voluntary person-to-person
+   trades with escrow. Label every such trade "OTC" and never report it as an
+   exchange price.
+
+Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
+least one independent node or relay besides yours, 50+ confirmed transactions
+(excluding self-transfers), no open critical bugs, and a week of clean relay
+uptime.
+
+## Phase 2 — listing readiness (days 22–60)
+
+Build one **listing package** as a GitHub release asset or a single page linked
+from the repository. Exchanges and data aggregators ask for the same facts:
+
+- Project name, ticker (RVC), launch date, website, repository, explorer/relay.
+- Consensus summary: SHA-256d proof-of-work, 21,000,000 RVC cap, 210,000-block
+  halving, 2,016-block difficulty retarget, 100-block coinbase maturity.
+- Supply: no premine, no founder allocation, no sale; genesis output zero; all
+  coins mined. Include the genesis hash and a short verification command.
+- Address format and wallet/CLI notes for integration (below).
+- Maintainer identity and contact, jurisdiction, legal entity status (or an
+  honest "none yet").
+- Known limitations: no audit, no scripting/SPV, easy-to-attack proof-of-work
+  target, experimental software.
+
+### Integration notes to give a venue
+
+- Addresses are RevoCoin P2PKH-style Base58 addresses (own version byte, not
+  Bitcoin); there is no memo/tag field.
+- One confirmation is typical; exchanges should require more and test reorgs.
+  Coinbase outputs mature after 100 blocks.
+- A venue should run its own private node and wallet: `revocoin node` (writable
+  mode) behind localhost only, or use the wallet CLI in cold storage for
+  withdrawals. Do **not** point a venue at the public relay for wallet
+  operations.
+- Deposit detection can read the venue's private node via `revocoin address
+  <addr> --data-dir <path>` or the local explorer JSON. Withdrawals are signed
+  locally by the venue's own wallet; keys never leave the venue.
+- There is no JSON-RPC, no multi-address wallet API, and no mempool replacement
+  policy yet; the venue needs a small integration shim or manual operations.
+  State that plainly rather than overstating readiness.
+
+### Where to apply, in order
+
+1. **Data aggregators** — CoinGecko, CoinMarketCap, LiveCoinWatch. They
+   generally want a listed venue with real trades or clear community/usage
+   evidence; expect "not listed" until a venue exists. Submit the truthful
+   package and wait.
+2. **Small, transparent exchanges** — prioritize venues that publish listing
+   criteria, fees, custody arrangements, and jurisdiction. Avoid anonymous
+   "guaranteed listing" brokers.
+3. **Mining pools / mining directories** — a pool listing (once someone builds
+   a pool; RevoCoin has no share protocol yet) or an honest mining guide
+   submission can bring real hash power and distribution.
+4. **Wallets/portfolio trackers** — submit the chain parameters and public
+   relay for read-only tracking once a venue exists.
+
+### Questions to ask every venue before paying anything
+
+- Which regulator and jurisdiction apply to you? Who holds customer funds?
+- What exactly is the listing fee, market-making requirement, and integration
+  work? Is any of it refundable?
+- Will the venue publish real order-book depth and trades, or rely on
+  wash trading?
+- What are the delisting triggers and withdrawal guarantees?
+- Can you provide references from two other listed projects?
+
+If a venue guarantees a price, "volume support," or a listing date before due
+diligence, walk away. Never borrow money or use user funds to pay a listing
+fee.
+
+## Phase 3 — liquidity and price discovery (days 60+)
+
+Only after a real venue exists:
+
+1. **Start thin and honest.** Publish the market, pair, tick size, fees, and
+   spread. Small real trades at a wide spread are a legitimate start.
+2. **Market maker with disclosure.** If you or a third party provide liquidity,
+   publish who, how much, and on what terms. Use separate, disclosed addresses.
+   Never promise a floor price or "price protection."
+3. **Never manufacture volume.** No wash trading, no self-trades between your
+   own accounts, no paid volume bots, no spoofing. This is both unethical and,
+   in most jurisdictions, illegal market manipulation.
+4. **Configure the wallet feed only when real.** Once a venue publishes firm
+   quotes or trades, point **Settings → Market price feed** at a real feed that
+   follows the schema in [`MARKET.md`](MARKET.md). Include source, timestamp,
+   currency, and volume. Label stale or indicative quotes in your own status
+   posts.
+5. **Report depth, not hope.** Weekly: bid/ask depth within 5% of mid, realised
+   volume by venue, OTC trades separately, merchant volume separately.
+6. **Keep building usefulness.** Merchant acceptance, tipping, mining payouts,
+   and actual payments are what make a currency durable after the listing
+   novelty fades.
+
+## Outreach templates
+
+Edit placeholders in `<angle brackets>`. Keep every claim verifiable.
+
+### 1. Exchange listing inquiry
+
+```text
+Subject: Listing inquiry — RevoCoin (RVC), fair-launch proof-of-work currency
+
+Hello <venue> listings team,
+
+I maintain RevoCoin (RVC), an independent proof-of-work currency on its own
+chain (SHA-256d, 21,000,000 RVC cap, 210,000-block halving, no premine, no
+token sale).
+
+- Website:   https://coolblox.github.io/RevoCoin/
+- Source:    https://github.com/Coolblox/RevoCoin
+- Release:   https://github.com/Coolblox/RevoCoin/releases/latest
+- Explorer:  <stable public relay URL>
+- Genesis:   <genesis hash>
+
+Current facts: RVC is not listed anywhere yet, has no market maker, and the
+software has not been independently audited. It is experimental. We are looking
+for a transparent exchange that can handle custody, deposit/withdrawal
+integration, and compliance itself; we can supply integration notes, a JSON
+status endpoint, and a maintainer contact.
+
+Could you send your listing requirements, fees, timeline, and delisting policy?
+We are not asking for a guaranteed price or guaranteed volume.
+
+Thank you,
+<name>
+<public contact>
+```
+
+### 2. Bitcoin Talk announcement thread (opening post)
+
+```text
+[ANN] RevoCoin (RVC) — independent fair-launch proof-of-work currency
+(C++20 node, JS reference, Qt wallet, explorer)
+
+RevoCoin is its own peer-to-peer electronic cash system, not a Bitcoin fork or
+token. Separate genesis, address version, ports, and storage. SHA-256d
+proof-of-work, 21,000,000 RVC cap, 210,000-block halving.
+
+No premine. No founder allocation. No token sale. The genesis output is zero and
+unspendable; every spendable coin is mined.
+
+What exists today:
+- C++20 node and a byte-compatible JavaScript reference implementation
+- Qt 6 desktop wallet (Windows portable ZIP): payment requests, HD address
+  rotation, contacts, mining, peer sync, CSV export, optional market feed
+- Built-in block explorer with read-only and block-only public relay modes
+- Public block relay: <URL> (GET explorer/API, POST /blocks only)
+- 21 C++ tests, 39 JS tests including C++/JS parity and live node sync
+
+Honest limits: experimental, unaudited, no exchange listing, no market maker,
+no reliable market price today. Proof-of-work is intentionally easy. Treat RVC
+as experimental currency software, not an investment.
+
+Repo: https://github.com/Coolblox/RevoCoin
+Site: https://coolblox.github.io/RevoCoin/
+
+Miners: `revocoin mine --node <relay> --address <your RVC address>`. You can
+also run your own node and submit blocks. Feedback and bug reports welcome.
+```
+
+### 3. X / short announcement thread
+
+```text
+RevoCoin v0.7.0 is out: an independent, fair-launch proof-of-work currency with
+a rebuilt Qt desktop wallet, its own C++20 and JavaScript nodes, and a block
+explorer. No premine. No token sale. Every coin is mined.
+
+It is experimental software: no exchange listing, no reliable price, no audit.
+
+Code: github.com/Coolblox/RevoCoin
+```
+
+### 4. Merchant note
+
+```text
+Hi <name> — I run RevoCoin, an experimental proof-of-work currency. I'm looking
+for a few small merchants to test accepting it for a real product or service.
+You would quote in <local currency>, convert at the day's reference rate (or
+your own price), and receive RVC directly to your own wallet. No processor, no
+custody, no exclusivity. I can set up the wallet and invoice flow with you and
+publish the results honestly. If volume is zero, we'll say so.
+```
+
+### 5. OTC post format (only in communities that allow trading)
+
+```text
+[OTC] <BUY|SELL> <amount> RVC @ <price> <currency> — <venue/method>, max
+<size>, offer expires <date/time UTC>. Escrow: <escrow service or "face to
+face">, fee paid by <buyer/seller>. This is a private OTC offer, not an
+exchange price.
+```
+
+Never post wallet keys, a home address, or "guaranteed returns." Meet
+counterparties only through escrow or in person, and report completed trades
+truthfully as OTC.
+
+## Operating cadence
+
+- **Daily:** answer issues and listing emails; check relay uptime and disk.
+- **Weekly:** publish the usage log; release fixes; review open PRs.
+- **Monthly:** re-check venue due diligence, actual volume, and spend; update
+  the site, README, and `MARKET.md` whenever facts change.
+- **Whenever a fact changes** (listing, feed, audit, bug found): update the
+  copy everywhere the same day. Stale claims are how honest projects lose trust.
+
+## Red flags — stop and reassess
+
+- Anyone promising a listing, price, or volume for an upfront payment without
+  due diligence, or asking for RVC to "market make" on your behalf.
+- "Volume bots," "signal groups," paid pumps, or requests to buy your own
+  order book.
+- A venue that wants your wallet seed, KYC documents by chat, or remote access
+  to your machine.
+- Requests to change the supply, add a premine, or "treasury" to pay for
+  listings. Those break the fair launch; if you ever change tokenomics, that is
+  a different project and must be announced as one.
+- Your own impulse to report a single trade or a screenshot as "the price."
+
+## Bottom line
+
+Code can make RevoCoin usable. The market requires other people choosing to
+use it. Do the boring work: stable relay, real miners, clear docs, honest
+answers, transparent books. A real price may follow; it is not owed.

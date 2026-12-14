@@ -2,6 +2,56 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.7.0] — 2026-12-14
+
+### Added
+
+- A rebuilt Qt 6 desktop wallet with a dark/orange theme, sidebar navigation,
+  and Overview, Send, Receive, Activity, Address book, Network, and Settings
+  pages. Empty profiles get a create-or-import onboarding banner.
+- HD and single-key wallet flows in the wallet: create, import a seed, back up
+  the seed or private key, set or remove a passphrase, and rotate receive
+  addresses.
+- Payment request URIs in `revocoin:<address>?amount=…&label=…` form, with
+  `parse_payment_request` and `make_payment_request` in the C++ core and a
+  matching Receive page.
+- Contacts, payment confirmation, fee control, spendable-balance checks,
+  activity details, and activity CSV export.
+- Peer sync, best-work chain import, and transaction and block broadcast from the
+  wallet, using the new `p2p::import_chain` / `ChainImport` core API. The wallet
+  only makes outbound requests.
+- An optional market price feed in Settings. It reads one HTTPS JSON quote,
+  accepts direct or CoinGecko-style responses through `parse_market_quote`,
+  refreshes every five minutes, and shows `—` when no feed is configured. It
+  never synthesizes a price or volume.
+- `docs/MARKET.md`: the honest route to a real price, covering venues, two-sided
+  markets, liquidity, custody, compliance, listing requirements, metrics, and
+  red flags.
+- `docs/OUTREACH.md`: the operator's launch, listing, and liquidity execution
+  plan, with exchange, announcement, merchant, and OTC templates.
+- A portable Windows Qt ZIP built with `windeployqt` by the release publisher,
+  with checksums for every uploaded asset.
+- `--demo`, `--page`, `--data-dir`, `--screenshot`, and `--screenshot-delay`
+  command-line options for isolated profiles, documentation screenshots, and
+  repeatable UI checks.
+
+### Changed
+
+- The project is now described as an independent, fair-launch proof-of-work
+  currency rather than an educational chain with no monetary value. The copy is
+  explicit that there is no exchange listing, market maker, or reliable market
+  price today, and that the software has not been audited.
+- The README, website, 404 page, whitepaper, roadmap, launch kit, mining guide,
+  deployment guide, GitHub listing kit, and package metadata were reconciled with
+  that positioning.
+- The website adds wallet and market documentation cards, a desktop-wallet
+  feature, a market-feed feature, and a refreshed social card.
+- The release publisher builds the Qt wallet when Qt is available, updates the
+  repository description and topics, and uploads the portable ZIP instead of a
+  bare Qt executable.
+- Version bumped to `0.7.0`. No genesis, consensus, address, wire-protocol, or
+  wallet-format changes.
+
 ## [0.6.2] — 2026-12-14
 
 ### Added

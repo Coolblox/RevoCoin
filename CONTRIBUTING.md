@@ -1,8 +1,8 @@
 # Contributing to RevoCoin
 
-RevoCoin is an educational Bitcoin-style chain. Contributions are welcome, but
-the project has a strict rule: **do not present RVC as an investment or assign
-it monetary value.**
+RevoCoin is an independent, fair-launch proof-of-work currency. Contributions are
+welcome, but the project has a strict rule: **do not promise a price, liquidity,
+or returns, and do not fabricate volume, demand, holders, or market data.**
 
 ## Before changing consensus
 

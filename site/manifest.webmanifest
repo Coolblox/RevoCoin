@@ -1,7 +1,7 @@
 {
-  "name": "RevoCoin — educational blockchain",
+  "name": "RevoCoin — proof-of-work currency",
   "short_name": "RevoCoin",
-  "description": "An educational Bitcoin-whitepaper-style chain with a C++20 node, JavaScript reference, Qt wallet, and block explorer.",
+  "description": "An independent, fair-launch proof-of-work currency with a C++20 node, JavaScript reference, Qt desktop wallet, and block explorer.",
   "start_url": "./",
   "scope": "./",
   "display": "browser",

@@ -262,6 +262,61 @@ SignedTransaction decode_transaction(const std::string& text) {
     return transaction_from_json(parse_body(text));
 }
 
+ChainImport import_chain(Blockchain& chain, const std::string& text, std::string* error) {
+    json state;
+    try {
+        state = json::parse(text);
+    } catch (const json::parse_error&) {
+        if (error != nullptr) *error = "peer did not return valid JSON";
+        return ChainImport{};
+    }
+    if (!state.is_object() || !state.contains("chain") || !state.at("chain").is_array()) {
+        if (error != nullptr) *error = "peer response has no chain array";
+        return ChainImport{};
+    }
+
+    std::vector<Block> candidate;
+    try {
+        candidate.reserve(state.at("chain").size());
+        for (const auto& item : state.at("chain")) candidate.push_back(block_from_json(item));
+    } catch (const std::exception& exception) {
+        if (error != nullptr) *error = std::string("peer returned an invalid block: ") + exception.what();
+        return ChainImport{};
+    }
+    if (candidate.empty() || candidate.front().hash() != Blockchain::genesis_hash()) {
+        if (error != nullptr) *error = "peer chain does not start at the RevoCoin genesis block";
+        return ChainImport{};
+    }
+
+    ChainImport result;
+    const auto before = chain.tip().hash();
+    for (std::size_t i = 1; i < candidate.size(); ++i) {
+        if (chain.has_block(candidate[i].hash())) continue;
+        std::string ignored;
+        if (chain.accept_block(candidate[i], &ignored)) {
+            result.imported += 1;
+            result.updated = true;
+        }
+    }
+
+    if (state.contains("mempool") && state.at("mempool").is_array()) {
+        for (const auto& item : state.at("mempool")) {
+            try {
+                std::string ignored;
+                if (chain.submit_transaction(transaction_from_json(item), &ignored)) {
+                    result.pending += 1;
+                    result.updated = true;
+                }
+            } catch (const std::exception&) {
+                // One malformed mempool entry does not invalidate the chain.
+            }
+        }
+    }
+
+    result.changed = chain.tip().hash() != before;
+    return result;
+}
+
 class Server::Impl {
 public:
     Impl(Blockchain& chain, Options options)
@@ -336,52 +391,14 @@ public:
                 const auto response = client.Get("/chain");
                 if (!response || response->status != 200) continue;
 
-                json state;
-                try {
-                    state = json::parse(response->body);
-                } catch (const std::exception&) {
-                    continue;
+                ChainImport result;
+                {
+                    std::lock_guard lock(mutex_);
+                    result = import_chain(chain_, response->body);
                 }
-                if (!state.is_object() || !state.contains("chain") || !state.at("chain").is_array())
-                    continue;
-
-                std::vector<Block> candidate;
-                try {
-                    candidate.reserve(state.at("chain").size());
-                    for (const auto& item : state.at("chain")) candidate.push_back(block_from_json(item));
-                } catch (const std::exception&) {
-                    continue;
-                }
-                if (candidate.empty() || candidate.front().hash() != Blockchain::genesis_hash()) continue;
-
-                std::vector<SignedTransaction> pending;
-                if (state.contains("mempool") && state.at("mempool").is_array()) {
-                    for (const auto& item : state.at("mempool")) {
-                        try {
-                            pending.push_back(transaction_from_json(item));
-                        } catch (const std::exception&) {
-                            // One malformed mempool entry does not invalidate the chain.
-                        }
-                    }
-                }
-
-                std::lock_guard lock(mutex_);
-                const auto before = chain_.tip().hash();
-                bool modified = false;
-                for (std::size_t i = 1; i < candidate.size(); ++i) {
-                    if (chain_.has_block(candidate[i].hash())) continue;
-                    std::string ignored;
-                    // Invalid or stale blocks are simply not imported.  Fork
-                    // choice and replay validation happen inside accept_block.
-                    (void)chain_.accept_block(candidate[i], &ignored);
-                    modified = true;
-                }
-                for (const auto& transaction : pending) {
-                    std::string ignored;
-                    if (chain_.submit_transaction(transaction, &ignored)) modified = true;
-                }
-                if (chain_.tip().hash() != before) changed = true;
-                if (modified) notify_change();
+                if (!result.updated) continue;
+                changed = changed || result.changed;
+                notify_change();
             } catch (const std::exception&) {
                 // A peer being offline or malformed is normal; try again later.
             }

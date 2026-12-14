@@ -5,14 +5,19 @@
 [![Latest release](https://img.shields.io/github/v/release/Coolblox/RevoCoin?label=release&sort=semver)](https://github.com/Coolblox/RevoCoin/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**A separate, educational Bitcoin-whitepaper-style chain.**
+**An independent, fair-launch proof-of-work currency.**
 
-RevoCoin is not Bitcoin. It has its own genesis block, address version, ports,
-and data files, and it never connects to the Bitcoin network or uses BTC. It
-exists to make the ideas in Satoshi Nakamoto's whitepaper readable and runnable:
-signed transactions, UTXOs, a hash-linked timestamp server, proof-of-work,
-Merkle commitments, halving issuance, fees, wallets, a block explorer, and a
-small peer network.
+RevoCoin (RVC) is its own peer-to-peer electronic cash system. It has a separate
+genesis block, address version, ports, data files, and a 21,000,000 RVC supply
+cap, and it never connects to the Bitcoin network or uses BTC. The code makes the
+full stack readable and runnable: signed UTXOs, proof-of-work, Merkle
+commitments, halving issuance, fees, encrypted and HD wallets, a Qt desktop
+wallet, a block explorer, and a small peer network.
+
+RevoCoin is early and experimental. There is no exchange listing, market maker,
+or reliable market price today, and the software has not been audited. Fair
+launch is unchanged: the genesis output is zero and unspendable, and every
+spendable coin is mined.
 
 [![Screenshot of the RevoCoin project website](docs/assets/site-preview.png)](https://coolblox.github.io/RevoCoin/)
 
@@ -25,6 +30,8 @@ documentation links. The live explorer runs with your own node or a public relay
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
+- [Market and listing plan](docs/MARKET.md)
+- [Launch, listing, and liquidity execution plan](docs/OUTREACH.md)
 - [Deploy the explorer](docs/DEPLOY.md)
 - [Mine RVC and run a public relay](docs/MINING.md)
 - [Security policy](SECURITY.md)
@@ -33,7 +40,9 @@ documentation links. The live explorer runs with your own node or a public relay
 - [Contributing](CONTRIBUTING.md)
 - [License](LICENSE)
 
-> RVC has no monetary value. Do not use this software to custody assets.
+> RVC is experimental currency software, not an investment. There is no exchange
+> listing or reliable market price today, and no audit. Do not use this software
+> to custody assets you cannot afford to lose.
 
 ## Why this project
 
@@ -49,8 +58,12 @@ documentation links. The live explorer runs with your own node or a public relay
   search are served locally without a database.
 - **Bitcoin-style fork choice:** both nodes follow the branch with the most
   cumulative proof-of-work and reorganize when a better branch arrives.
+- **A desktop wallet that can do the work:** send and receive with payment
+  requests, rotate HD addresses, manage contacts, mine, sync with peers, export
+  activity, and configure an optional real market feed.
 - **Honest limits:** no scripting language, no SPV wallet, no automatic peer
-  discovery, no production hardening, no audit, and no real-world value.
+  discovery, no production hardening, no audit, no exchange listing, and no
+  reliable market price.
 
 ## Quick start
 
@@ -60,12 +73,28 @@ documentation links. The live explorer runs with your own node or a public relay
 .\build-qt\Release\revocoin-qt.exe
 ```
 
+The Qt 6 wallet is a full local client, not a mockup:
+
+- Overview, Send, Receive, Activity, Address book, Network, and Settings pages.
+- HD or single-key wallets with optional passphrase encryption, seed backup, and
+  one-click receive-address rotation.
+- Payment requests (`revocoin:<address>?amount=…&label=…`) that the Send page
+  parses directly.
+- Contacts, payment confirmation, fee control, and spendable-balance checks that
+  explain coinbase maturity.
+- Local mining, peer sync, block and transaction broadcast over HTTP, and
+  activity export to CSV.
+- An optional market feed. It is off by default and shows `—` until you configure
+  a real HTTPS JSON quote; the wallet never invents a price.
+
 Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
 a payment and mine a block to confirm it. You can set a passphrase when creating
-the wallet; the GUI asks for it whenever it opens an encrypted wallet. Choose an
-HD wallet to derive a fresh receive address with one button; the balance covers
-every derived address. The GUI stores state under Qt's per-user `AppDataLocation`
-(typically `%APPDATA%\RevoCoin\RevoCoin`).
+the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
+stores state under Qt's per-user `AppDataLocation` (typically
+`%APPDATA%\RevoCoin\RevoCoin`). Pass `--demo` for an isolated test profile or
+`--data-dir PATH` to choose a profile directory.
+
+[![RevoCoin desktop wallet overview](docs/assets/wallet.png)](docs/assets/wallet.png)
 
 ### First transaction demo
 
@@ -126,7 +155,8 @@ cmake --build build-qt --config Release
 ```
 
 `Mine 100` matures the first coinbase rewards. `Mine block` confirms a payment
-that is waiting in the mempool.
+that is waiting in the mempool. Releases include a portable Windows ZIP built
+with `windeployqt`, so the desktop wallet runs without a separate Qt install.
 
 ## Explorer and node
 
@@ -212,6 +242,34 @@ run `npm run assets`. It uses a locally installed Edge or Chrome in headless
 mode; the generated PNGs are committed, so CI and normal checkouts need no
 browser.
 
+## Market price feed
+
+The wallet can display a price, but it does not create one. Leave **Settings →
+Market price feed** empty and the wallet shows `—`. Configure an HTTPS JSON
+endpoint and the wallet polls it every five minutes with a ten-second timeout,
+without sending any address, key, or transaction.
+
+Direct quote shape:
+
+```json
+{
+  "price": 0.0123,
+  "currency": "USD",
+  "change24h": 1.5,
+  "volume24h": 1000,
+  "source": "Example venue",
+  "updatedAt": "2026-12-14T12:00:00Z"
+}
+```
+
+A CoinGecko-style single-coin object (`{"revocoin":{"usd":…}}`) is also accepted.
+HTTP is allowed only for localhost testing.
+
+RVC has no exchange listing or market maker today, so there is no live feed to
+point at. [`docs/MARKET.md`](docs/MARKET.md) explains what a real venue,
+two-sided market, liquidity, custody, and compliance would require, and why a
+paid listing or wash volume is not a market.
+
 ## Peer network
 
 Start two local nodes with a static peer relationship:
@@ -247,8 +305,9 @@ Peers are static; there is no automatic discovery, NAT traversal, TLS,
 authentication, or public-network hardening. A public block relay is a
 convenience seed and block-submission endpoint, not a trusted service: miners
 fetch and validate the chain locally, then submit only their finished block. The
-Qt desktop wallet still extends its own local chain and does not join the peer
-network.
+Qt wallet can pull `/chain` from the same peers, import the best-work branch, and
+broadcast locally signed transactions and blocks. It only makes outbound
+requests.
 
 ## Consensus parameters
 
@@ -430,11 +489,12 @@ of the suite still runs.
 
 ## One-command GitHub release
 
-`scripts/publish-github.mjs` builds the C++ release binaries (including the Qt
-wallet when it has already been built), writes SHA-256 checksums, updates the
-repository description and topics, creates or updates the release for the
-version in `package.json`, uploads the assets, and optionally triggers a Render
-deploy. It uses only Node built-ins, so no `gh` CLI or npm packages are needed.
+`scripts/publish-github.mjs` builds the C++ release binaries and the Qt wallet
+(when Qt is available), packages a portable `revocoin-qt-windows-x64.zip` with
+`windeployqt`, writes SHA-256 checksums, updates the repository description and
+topics, creates or updates the release for the version in `package.json`, uploads
+the assets, and optionally triggers a Render deploy. It uses only Node built-ins
+and system tools, so no `gh` CLI or npm packages are needed.
 
 Create a GitHub token (classic token with `repo`, or fine-grained token with
 Contents read/write and Administration read/write). The quickest option is a
@@ -450,7 +510,9 @@ npm.cmd run publish:github
 
 The dry run prints every action without calling GitHub. The real run reads the
 release notes from `docs/releases/v<version>.md`, so bump the file and version
-before publishing a new release.
+before publishing a new release. Set `QTDIR` (or install Qt at the default
+location) if `windeployqt` is not on `PATH`; pass `--no-qt` to skip the desktop
+wallet.
 
 The publisher defaults the repository homepage to the project's GitHub Pages URL
 (`https://<owner>.github.io/<repo>/`) so the public link stays stable. Override
@@ -509,8 +571,10 @@ supports it, but this is not a hardware wallet or secure key store.
   and atomic file replacement.
 - `cpp/src/hd.cpp` — domain-separated HD derivation, encrypted seed storage,
   receive-chain balances, and multi-address spending.
+- `cpp/src/market.cpp` — strict parsing for the optional market quote feed.
+- `cpp/src/payment_uri.cpp` — `revocoin:` payment request encoding and parsing.
 - `cpp/src/main.cpp` — C++ CLI, self-test, compatibility vectors.
-- `cpp/gui/` — Qt 6 desktop wallet.
+- `cpp/gui/` — Qt 6 desktop wallet, theme, and screenshot/demo entry points.
 - `cpp/tests/core_tests.cpp` — C++ test suite.
 - `src/core.js` — JavaScript consensus and cryptography.
 - `src/node.js` — JavaScript chain, UTXO set, mempool, reorgs, explorer lookups.
@@ -524,15 +588,18 @@ supports it, but this is not a hardware wallet or secure key store.
 - `scripts/check-site.mjs` — static-site checks used by CI.
 - `scripts/render-assets.mjs` — optional headless-browser renderer for the social
   card and README screenshot.
-- `docs/assets/site-preview.png` — screenshot used in this README.
-- `docs/` — whitepaper, roadmap, launch kit, deployment, and mining guides.
+- `scripts/publish-github.mjs` — release builder, Qt portable ZIP packager, and
+  GitHub publisher.
+- `docs/assets/` — site and wallet screenshots used in this README.
+- `docs/` — whitepaper, roadmap, launch kit, market plan, deployment, and mining
+  guides.
 - `test/` — Node test runner tests, including cross-implementation parity.
 - `.github/workflows/ci.yml` — Windows C++ and JavaScript CI.
 - `.github/workflows/pages.yml` — GitHub Pages deployment from `site/`.
 
 ## Security boundary
 
-This is a learning project, not a currency:
+This is experimental currency software, not an audited payment network:
 
 - No independent security audit, fuzzing, or formal verification.
 - No hardware signing or mnemonic backup flow. Both implementations support
@@ -543,11 +610,12 @@ This is a learning project, not a currency:
   Publish a read-only explorer or a block-only public relay behind a reverse
   proxy. Public mode rate limits are per process and are not a complete DoS
   defense.
-- Proof-of-work is intentionally easy; the chain has no market scarcity.
+- Proof-of-work is intentionally easy. The supply schedule is fixed, but there is
+  no market, liquidity, or price guarantee.
 - Only compressed single-key P2PKH-style ownership is implemented. There is no
   script language, multisig, SegWit, or Taproot.
 - Consensus changes can invalidate stored development chains. Delete your local
   data after pulling incompatible changes.
 
-Do not assign real monetary value to RVC and do not use this software to custody
-assets.
+Do not treat RVC as an investment, and do not use this software to custody assets
+you cannot afford to lose.

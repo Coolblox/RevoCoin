@@ -1,11 +1,12 @@
-# RevoCoin: A Peer-to-Peer Electronic Cash System for Education
+# RevoCoin: A Peer-to-Peer Electronic Cash System
 
-**Version 0.6.2 — December 2026**
+**Version 0.7.0 — December 2026**
 
-> RevoCoin is a separate, educational chain inspired by the design of Bitcoin.
-> It is not Bitcoin, does not connect to the Bitcoin network, and has no
-> monetary value. This paper describes the rules implemented by this
-> repository; it is not an investment document.
+> RevoCoin is an independent, experimental peer-to-peer currency inspired by the
+> design of Bitcoin. It is not Bitcoin, does not connect to the Bitcoin network,
+> and has no exchange listing or reliable market price today. This paper
+> describes the rules implemented by this repository; it is not an investment
+> document, and the software has not been audited.
 
 ## Abstract
 
@@ -230,9 +231,9 @@ explorer, and two peer implementations that sync and reorganize using cumulative
 work.
 
 It is deliberately not Bitcoin. It has a different genesis block, address
-version, ports, data files, and threat model. It has no monetary value and no
-security audit. Its value is educational: every rule can be read, run, broken,
-and tested.
+version, ports, data files, and threat model. It has no exchange listing, market
+maker, or reliable market price today, and no security audit. Its value is as
+working currency software: every rule can be read, run, broken, and tested.
 
 ## References
 

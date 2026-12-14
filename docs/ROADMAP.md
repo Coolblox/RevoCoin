@@ -3,8 +3,8 @@
 Bitcoin did not become useful through one release. It combined a published
 design, a fair genesis, a runnable node, an open network, wallets, an explorer,
 and years of careful maintenance. This roadmap follows the same sequence for
-RevoCoin, with one important difference: RevoCoin is an educational project and
-does not claim real monetary value.
+RevoCoin, with one important difference: RevoCoin is early and experimental. It
+does not claim a market price, adoption, or an audit.
 
 ## What is already implemented
 
@@ -111,6 +111,22 @@ does not claim real monetary value.
 - v0.6.1 was a C++ relay rate-limit reliability patch; v0.6.2 changes no chain
   or wallet behavior.
 
+### v0.7.0 — Desktop wallet and market honesty
+
+- A rebuilt Qt 6 wallet with Overview, Send, Receive, Activity, Address book,
+  Network, and Settings pages, a dark/orange theme, and empty-wallet onboarding.
+- HD and single-key wallets with passphrase management, seed backup, address
+  rotation, spendable-balance checks, and payment-request URIs.
+- Contact book, payment confirmation, activity details, and CSV export.
+- Peer sync, best-work chain import, and transaction and block broadcast from the
+  wallet. The wallet only makes outbound requests.
+- An optional HTTPS market quote feed with strict parsing, a timeout, and a
+  refresh interval. No feed means `—`, never a synthetic price.
+- A portable Windows release ZIP built with `windeployqt`, plus updated website,
+  repository metadata, and `docs/MARKET.md` with a truthful listing plan.
+- Core additions: `parse_payment_request`, `make_payment_request`,
+  `parse_market_quote`, and `p2p::import_chain`, with shared tests.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.
@@ -139,13 +155,18 @@ include:
 3. Host a stable project site and link it from the repository; host any live
    explorer separately behind a read-only or public relay deployment.
 4. Publish the demo command and a short "first five minutes" guide.
-5. State clearly that RVC has no monetary value and is not an investment.
+5. State clearly that RVC has no exchange listing or reliable market price today
+   and that the software is not audited.
 6. Recruit independent builders to run nodes, report bugs, and review consensus
    changes.
 7. Keep consensus changes behind compatibility tests and release notes.
+8. Publish the market and listing plan. Do not claim a price until a real venue,
+   real depth, and real trades exist.
 
 Popularity is not something software can guarantee. It depends on real users,
 maintainers, distribution, and time. RevoCoin can be built in Bitcoin's style,
-but it should not imitate Bitcoin's price speculation or make promises it cannot
-keep. See [`LAUNCH.md`](LAUNCH.md) for a responsible release and announcement
-checklist.
+but it should not imitate Bitcoin's speculative excesses or make promises it
+cannot keep. See [`LAUNCH.md`](LAUNCH.md) for a responsible release checklist,
+[`MARKET.md`](MARKET.md) for the route to a real price, and
+[`OUTREACH.md`](OUTREACH.md) for the operator's launch, listing, and liquidity
+execution plan with outreach templates.

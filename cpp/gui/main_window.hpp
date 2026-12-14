@@ -2,55 +2,246 @@
 
 #include "revocoin/chain.hpp"
 #include "revocoin/hd.hpp"
+#include "revocoin/market.hpp"
 #include "revocoin/wallet.hpp"
 
 #include <QMainWindow>
+#include <QHash>
 #include <QString>
+#include <QStringList>
+#include <QVector>
+#include <cstdint>
 #include <optional>
 #include <string>
 
+class QCheckBox;
+class QCloseEvent;
+class QComboBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
+class QNetworkAccessManager;
 class QPlainTextEdit;
 class QPushButton;
+class QStackedWidget;
+class QTableWidget;
+class QTimer;
+class QVBoxLayout;
+class QHBoxLayout;
 
 class MainWindow final : public QMainWindow {
 public:
-    MainWindow();
+    explicit MainWindow(bool demo = false, const QString& data_dir = {});
+    ~MainWindow() override;
+
+    void show_page(int index);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private:
+    struct Contact {
+        QString label;
+        QString address;
+    };
+
+    struct ActivityEntry {
+        QString kind;
+        QString address;
+        QString txid;
+        QString time;
+        std::int64_t amount{};
+        std::int64_t fee{};
+        std::uint32_t height{};
+        std::uint32_t confirmations{};
+        std::uint32_t timestamp{};
+        bool pending{};
+    };
+
+    struct ReceiveRow {
+        std::uint32_t index{};
+        QString address;
+        std::int64_t balance{};
+        bool used{};
+    };
+
+    // UI construction
+    void build_ui();
+    QWidget* build_overview_page();
+    QWidget* build_send_page();
+    QWidget* build_receive_page();
+    QWidget* build_activity_page();
+    QWidget* build_address_book_page();
+    QWidget* build_network_page();
+    QWidget* build_settings_page();
+    QHBoxLayout* add_page_header(QVBoxLayout* layout, const QString& title, const QString& subtitle);
+    QWidget* make_page(const QString& title, const QString& subtitle, QVBoxLayout** body,
+                       QHBoxLayout** header = nullptr);
+
+    // State
     void load_state();
     void save_state();
+    void prepare_demo_state();
+    void load_contacts();
+    void save_contacts();
+    void load_preferences();
+    void save_preferences();
+    void refresh();
+    void refresh_activity();
+    void refresh_receive_page();
+    void refresh_contacts();
+    void refresh_network();
+    void refresh_settings();
+    void refresh_market_labels();
+
+    // Wallet actions
     void create_wallet();
+    void import_wallet();
+    void change_passphrase();
+    void backup_seed();
+    void show_private_key();
+    void new_receive_address();
     void mine_blocks(int count);
     void send_payment();
-    void new_receive_address();
-    void refresh();
-    void report_error(const QString& title, const QString& message);
-    [[nodiscard]] std::string receive_address() const;
+    void copy_payment_request();
 
+    // Networking
+    void sync_peers(bool manual);
+    void check_peers();
+    void add_peer();
+    void remove_peer();
+    void broadcast_block(const revocoin::Block& block);
+    void broadcast_transaction(const revocoin::SignedTransaction& transaction);
+    void finish_sync();
+    void set_sync_busy(bool busy);
+
+    // Market
+    void refresh_price();
+    void save_market_url();
+
+    // Helpers
+    void report_error(const QString& title, const QString& message);
+    void show_info(const QString& title, const QString& message);
+    void show_activity_details(int row);
+    void export_activity();
+    void filter_activity();
+    void update_send_summary();
+    void update_receive_uri();
+    void apply_balance_and_price();
+    [[nodiscard]] std::string receive_address() const;
+    [[nodiscard]] QStringList owned_addresses() const;
+    [[nodiscard]] QVector<ActivityEntry> collect_activity() const;
+    [[nodiscard]] QVector<ReceiveRow> receive_rows() const;
+    [[nodiscard]] std::optional<ActivityEntry> activity_at(int row) const;
+    [[nodiscard]] bool wallet_ready() const { return wallet_.has_value() || hd_wallet_.has_value(); }
+
+    // Data
     revocoin::Blockchain chain_;
     std::optional<revocoin::Wallet> wallet_;
     std::optional<revocoin::HdWallet> hd_wallet_;
+    QString data_dir_;
+    QString data_override_;
     QString chain_path_;
     QString wallet_path_;
+    QString book_path_;
     QString wallet_passphrase_;
+    bool demo_{};
+    QVector<Contact> contacts_;
+    QVector<ActivityEntry> activity_;
 
+    std::optional<revocoin::MarketQuote> quote_;
+    QString market_error_;
+    QString market_url_;
+    bool price_in_flight_{};
+    QHash<QString, QString> peer_states_;
+    QHash<QString, QString> peer_modes_;
+    QHash<QString, quint32> peer_heights_;
+
+    QStringList peers_;
+    bool auto_sync_{true};
+    bool sync_in_flight_{};
+    int sync_pending_{};
+    bool sync_updated_{};
+    int sync_broadcasts_{};
+    QStringList sync_notes_;
+    QString last_sync_text_{"Never"};
+    int status_pending_{};
+
+    // Shell
+    QStackedWidget* pages_{};
+    QVector<QPushButton*> nav_;
+    QLabel* sidebar_connection_{};
+    QLabel* sidebar_detail_{};
+    QLabel* demo_badge_{};
+
+    // Overview
     QLabel* balance_{};
+    QLabel* fiat_{};
     QLabel* spendable_{};
+    QLabel* pending_{};
     QLabel* height_{};
-    QLabel* tip_{};
-    QLabel* send_status_{};
-    QPlainTextEdit* address_{};
-    QPlainTextEdit* receive_address_{};
-    QPlainTextEdit* history_{};
-    QPlainTextEdit* node_info_{};
+    QLabel* peers_stat_{};
+    QLabel* market_price_{};
+    QLabel* market_detail_{};
+    QLabel* market_change_{};
+    QLabel* sync_label_{};
+    QLabel* overview_status_{};
+    QFrame* onboarding_{};
+    QLineEdit* address_{};
+    QPushButton* copy_address_{};
+    QTableWidget* recent_table_{};
+
+    // Send
     QLineEdit* send_to_{};
     QLineEdit* send_amount_{};
     QLineEdit* send_fee_{};
-    QPushButton* copy_{};
+    QComboBox* send_book_{};
+    QLabel* send_summary_{};
+    QLabel* send_status_{};
+    QLabel* send_available_{};
+    QPushButton* send_button_{};
+
+    // Receive
+    QLineEdit* receive_address_{};
+    QLineEdit* receive_amount_{};
+    QLineEdit* receive_label_{};
+    QLineEdit* receive_uri_{};
+    QTableWidget* addresses_table_{};
     QPushButton* new_receive_{};
-    QPushButton* mine_{};
-    QPushButton* mine_mature_{};
-    QPushButton* send_{};
+    QPushButton* copy_receive_address_{};
+    QPushButton* copy_uri_{};
+
+    // Activity
+    QComboBox* activity_filter_{};
+    QLineEdit* activity_search_{};
+    QTableWidget* activity_table_{};
+    QLabel* activity_summary_{};
+
+    // Address book
+    QTableWidget* contacts_table_{};
+    QLabel* contacts_empty_{};
+    QPushButton* edit_contact_{};
+    QPushButton* remove_contact_{};
+    QPushButton* copy_contact_{};
+
+    // Network
+    QLineEdit* peer_input_{};
+    QTableWidget* peers_table_{};
+    QPushButton* sync_button_{};
+    QPushButton* check_button_{};
+    QPlainTextEdit* node_info_{};
+    QLabel* node_summary_{};
+    QPushButton* mine_one_{};
+    QPushButton* mine_hundred_{};
+
+    // Settings
+    QLineEdit* feed_input_{};
+    QLabel* settings_wallet_{};
+    QPushButton* backup_seed_{};
+    QPushButton* change_passphrase_{};
+    QCheckBox* auto_sync_check_{};
+
+    QNetworkAccessManager* network_{};
+    QTimer* sync_timer_{};
+    QTimer* market_timer_{};
 };

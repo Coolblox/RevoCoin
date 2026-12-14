@@ -18,8 +18,9 @@ Read-only mode is stricter and is still the right choice when you only want an
 explorer. Public mode exists because a chain where nobody can submit a block is
 not a network.
 
-> RVC has no monetary value. This is educational software, not an investment or a
-> production payment network. The proof-of-work target is intentionally easy.
+> RVC is experimental currency software, not an investment or a production
+> payment network. There is no exchange listing or reliable market price today.
+> The proof-of-work target is intentionally easy.
 
 ## Why a relay protects your home IP
 
@@ -196,7 +197,7 @@ the JavaScript relay also return `403`.
 - [ ] Add `--trust-proxy` only when the proxy is the sole path to the origin.
 - [ ] Keep the chain data file on persistent storage and back it up if it matters.
 - [ ] Monitor disk space and `/health`; the chain only grows.
-- [ ] State clearly that RVC has no monetary value.
+- [ ] State clearly that RVC has no exchange listing or reliable market price today.
 - [ ] Keep a separate writable node for wallet and transaction work.
 
 ## Limits
@@ -208,5 +209,5 @@ the JavaScript relay also return `403`.
 - No SPV or header-only sync. The miner downloads and validates the full chain.
 - No authentication or accounts. The relay is a public read service plus a
   block-submission endpoint.
-- No formal audit, fuzzing, or production hardening. Treat this as a readable
-  educational network, not a place to custody value.
+- No formal audit, fuzzing, or production hardening. Treat this as an
+  experimental network, not a place to custody value you cannot afford to lose.

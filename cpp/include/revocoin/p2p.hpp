@@ -19,6 +19,18 @@ namespace revocoin::p2p {
 [[nodiscard]] std::string encode_transaction(const SignedTransaction& transaction);
 [[nodiscard]] SignedTransaction decode_transaction(const std::string& text);
 
+// Applies a `/chain` response to a local chain.  Blocks are imported with the
+// same cumulative-work fork choice as the node, and valid mempool transactions
+// are merged.  A malformed response is rejected without changing the chain.
+struct ChainImport {
+    bool changed = false;   // the active tip moved, including a reorganization
+    bool updated = false;   // at least one block or transaction was accepted
+    std::size_t imported = 0;
+    std::size_t pending = 0;
+};
+[[nodiscard]] ChainImport import_chain(Blockchain& chain, const std::string& json,
+                                       std::string* error = nullptr);
+
 // A small HTTP transport with the same routes as the JavaScript node.  Peer
 // sync pulls `/chain` and imports blocks in order; `accept_block` applies
 // cumulative-work fork choice, so a peer with a more-work branch causes a

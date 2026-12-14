@@ -1,8 +1,9 @@
 # Security policy
 
-RevoCoin is educational software. RVC has no monetary value, and this project
-has not been independently audited. Do not use it to custody assets, and do not
-treat any wallet file as a substitute for a hardware wallet.
+RevoCoin is experimental currency software. It has no exchange listing or
+reliable market price today, and this project has not been independently audited.
+Do not use it to custody assets you cannot afford to lose, and do not treat any
+wallet file as a substitute for a hardware wallet.
 
 ## Supported versions
 
@@ -22,7 +23,7 @@ exploit before a fix is available.
 
 Include the affected version or commit, the component (consensus, wallet,
 peer transport, explorer, or GUI), reproduction steps, and the impact you
-believe the issue has. This is a volunteer educational project, so there is no
+believe the issue has. This is a volunteer open-source project, so there is no
 bug bounty and no guaranteed response time.
 
 ## Security model
@@ -138,4 +139,4 @@ bug bounty and no guaranteed response time.
 7. Keep the public host free of wallets, private keys, and wallet RPC.
 8. Keep the rate limits enabled and add the proxy's own abuse controls.
 9. Verify SHA-256 checksums before running release binaries.
-10. Treat RVC as a learning token with no monetary value.
+10. Treat RVC as an experiment: no listing, no reliable price, and no audit.
