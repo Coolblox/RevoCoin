@@ -255,4 +255,5 @@ If you are asked to pay for a guaranteed listing, guaranteed volume, or a
 guaranteed price, treat it as a red flag.
 
 For the concrete operator sequence, listing package requirements, and
-ready-to-send outreach templates, see [`OUTREACH.md`](OUTREACH.md).
+ready-to-send outreach templates, see [`OUTREACH.md`](OUTREACH.md). For the
+zero-cost hosting and launch path, see [`FREE.md`](FREE.md).

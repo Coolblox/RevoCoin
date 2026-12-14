@@ -26,8 +26,8 @@ not a network.
 
 Do not forward a port from your router to the node, and do not expose a writable
 node. Run the public relay on `127.0.0.1` and publish it through an **outbound**
-Cloudflare Tunnel or a VPS reverse proxy. The tunnel/proxy terminates TLS and
-keeps your home IP out of the chain's public surface.
+Cloudflare Tunnel, Tailscale Funnel, or a VPS reverse proxy. The tunnel/proxy
+terminates TLS and keeps your home IP out of the chain's public surface.
 
 A Cloudflare quick tunnel is enough for a temporary test:
 
@@ -40,8 +40,21 @@ cloudflared tunnel --url http://127.0.0.1:28446
 ```
 
 Cloudflare prints a `https://<random>.trycloudflare.com` URL. It changes each run.
-Use a named tunnel and your own domain for a stable address. Keep the relay bound
-to `127.0.0.1`; the tunnel is the only public listener.
+Use a named tunnel and a domain for a stable address, or use **Tailscale Funnel**
+for a stable free `https://<machine>.<tailnet>.ts.net` URL with no domain purchase.
+Keep the relay bound to `127.0.0.1`; the tunnel is the only public listener.
+
+```powershell
+# $0 path on a machine you own; see docs/FREE.md.
+.\scripts\free-relay.cmd
+# In another terminal, after `tailscale up`:
+tailscale funnel --bg 28446
+tailscale funnel status
+```
+
+Funnel only works over HTTPS and applies bandwidth limits; it is in beta. Do not
+add `--trust-proxy` for Funnel; use it only behind Cloudflare or a reverse proxy
+that overwrites incoming forwarding headers.
 
 A public or read-only relay sends `Access-Control-Allow-Origin: *` on `GET`
 responses, so the static project site can read `/status` from another origin.

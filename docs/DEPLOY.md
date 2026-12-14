@@ -29,8 +29,32 @@ block. The site is deliberately static and loads no third-party resources.
 To show live network data, set `relay` in `site/config.js` to a public relay, or
 append `?relay=https://relay.example.com` to the page URL for a one-off demo. The
 page calls only `GET /status`. With no relay configured it says so instead of
-showing an error. Do not commit a temporary tunnel URL to `site/config.js`; use a
-named tunnel or a stable VPS relay for the permanent link.
+showing an error. The committed config ships with an empty relay; do not commit a
+temporary tunnel URL. Use a named tunnel (such as Tailscale Funnel) or a stable
+VPS relay for a permanent link.
+
+## $0 relay with Tailscale Funnel
+
+You do not need a VPS or a purchased domain to start. Tailscale Funnel publishes a
+loopback relay at a stable `https://<machine>.<tailnet>.ts.net` URL with TLS and
+an outbound-only connection. It is free on all Tailscale plans, currently in beta,
+and subject to bandwidth limits. The host machine must stay online.
+
+```powershell
+# Terminal 1: wallet-free public relay on loopback.
+.\scripts\free-relay.cmd
+
+# Terminal 2: publish it. No router port or Administrator console needed for
+# port forwarding; approve Funnel in the browser the first time.
+tailscale funnel --bg 28446
+tailscale funnel status
+```
+
+Do not add `--trust-proxy` when using Funnel: the node cannot reliably
+distinguish client IPs through the tunnel, so the per-IP buckets act as a global
+limit. The free relay launcher refuses to run in a directory that contains a
+wallet. Full setup, Windows Task Scheduler, Linux systemd, and alternatives are
+in [`FREE.md`](FREE.md).
 
 ## Read-only explorer
 
@@ -79,7 +103,8 @@ REVOCOIN_BLOCK_RATE_LIMIT=30
 Set either limit to `0` to disable it. When a trusted proxy is the only path to
 the origin, add `--trust-proxy` (or `REVOCOIN_TRUST_PROXY=1`) so limits use
 `CF-Connecting-IP` or the first `X-Forwarded-For` entry. Never enable it on an
-origin that clients can reach directly; they could spoof the header.
+origin that clients can reach directly; they could spoof the header. Do not
+enable it for Tailscale Funnel, which is not a Cloudflare proxy.
 
 Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
 responses. That lets a static explorer on another origin read `/status`,

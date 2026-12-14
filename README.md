@@ -32,6 +32,7 @@ documentation links. The live explorer runs with your own node or a public relay
 - [Launch kit](docs/LAUNCH.md)
 - [Market and listing plan](docs/MARKET.md)
 - [Launch, listing, and liquidity execution plan](docs/OUTREACH.md)
+- [Run RevoCoin for $0](docs/FREE.md)
 - [Deploy the explorer](docs/DEPLOY.md)
 - [Mine RVC and run a public relay](docs/MINING.md)
 - [Security policy](SECURITY.md)
@@ -112,8 +113,8 @@ A public block relay serves the chain and accepts finished blocks without holdin
 a wallet or exposing mining and transaction endpoints:
 
 ```powershell
-# On the relay host (ideally behind an outbound tunnel).
-node src/cli.js start --public --trust-proxy --port 28446 --data data/public-relay.json
+# On the relay host (behind an outbound tunnel).
+node src/cli.js start --public --port 28446 --data data/public-relay.json
 ```
 
 ```powershell
@@ -123,7 +124,9 @@ node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_AD
 ```
 
 See [docs/MINING.md](docs/MINING.md) for continuous mining, local transaction
-workflow, rate limits, and Cloudflare Tunnel setup.
+workflow, rate limits, and tunnel setup. For a stable relay with **no VPS,
+domain, or card**, use [docs/FREE.md](docs/FREE.md) and
+`scripts/free-relay.cmd` with Tailscale Funnel.
 
 ### Build the C++ node
 
@@ -232,10 +235,11 @@ deployment includes a branded 404 page, a sitemap, a web manifest, and a
 1200×630 social card used by Open Graph and Twitter previews.
 
 The page is static by design: GitHub Pages cannot host a node. To show live
-network data, set `relay` in [`site/config.js`](site/config.js) to a public relay,
-or append `?relay=https://relay.example.com` to the URL for a one-off demo. The
-live panel only calls `GET /status`. Keep temporary tunnel URLs out of
-`site/config.js`; use a named tunnel or a stable VPS relay instead.
+network data without baking a personal hostname into the repository, append
+`?relay=https://your-relay.example.com` to the URL. The live panel only calls
+`GET /status`. The committed [`site/config.js`](site/config.js) keeps an empty
+`relay`; use a named tunnel such as Tailscale Funnel or a stable VPS relay for the
+permanent link. See [docs/FREE.md](docs/FREE.md) for the $0 relay path.
 
 To regenerate the social card and the README screenshot after editing the site,
 run `npm run assets`. It uses a locally installed Edge or Chrome in headless
@@ -586,13 +590,15 @@ supports it, but this is not a hardware wallet or secure key store.
 - `site/` — static GitHub Pages site: HTML, CSS, optional live-status client,
   branded 404 page, sitemap, manifest, and social card.
 - `scripts/check-site.mjs` — static-site checks used by CI.
+- `scripts/free-relay.ps1` and `scripts/free-relay.cmd` — start a wallet-free
+  public relay and publish it for $0 with Tailscale Funnel.
 - `scripts/render-assets.mjs` — optional headless-browser renderer for the social
   card and README screenshot.
 - `scripts/publish-github.mjs` — release builder, Qt portable ZIP packager, and
   GitHub publisher.
 - `docs/assets/` — site and wallet screenshots used in this README.
-- `docs/` — whitepaper, roadmap, launch kit, market plan, deployment, and mining
-  guides.
+- `docs/` — whitepaper, roadmap, launch kit, market plan, zero-cost hosting,
+  deployment, and mining guides.
 - `test/` — Node test runner tests, including cross-implementation parity.
 - `.github/workflows/ci.yml` — Windows C++ and JavaScript CI.
 - `.github/workflows/pages.yml` — GitHub Pages deployment from `site/`.

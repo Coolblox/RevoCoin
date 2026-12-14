@@ -186,7 +186,7 @@
 cmake --build build --config Release</code></pre>
         </article>
       </div>
-      <p class="section-note">The explorer binds to loopback by default. To share it, publish a <code>--read-only</code> explorer or a <code>--public</code> block relay behind an outbound tunnel or reverse proxy. Never expose the writable node. <a href="https://github.com/Coolblox/RevoCoin#quick-start">Full build and test instructions</a></p>
+      <p class="section-note">The explorer binds to loopback by default. To share it, publish a <code>--read-only</code> explorer or a <code>--public</code> block relay behind an outbound tunnel or reverse proxy. Never expose the writable node. No budget? <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">A $0 Tailscale Funnel path is documented here.</a> <a href="https://github.com/Coolblox/RevoCoin#quick-start">Full build and test instructions</a></p>
     </div>
   </section>
 
@@ -214,7 +214,7 @@ cmake --build build --config Release</code></pre>
             <div><dt>Mode</dt><dd id="stat-mode">—</dd></div>
             <div><dt>Genesis</dt><dd class="mono" id="stat-genesis" title="00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0">00000137…48b0</dd></div>
           </dl>
-          <p class="status-note" id="status-note">This page is static by design. Set the <code>relay</code> field in <code>site/config.js</code> to display live height and supply.</p>
+          <p class="status-note" id="status-note">This page is static by design. Append <code>?relay=</code> with a public relay URL, or configure a deployment, to display live height and supply.</p>
           <div class="status-actions">
             <a class="button small ghost" id="open-relay" href="#" hidden>Open explorer</a>
             <button class="button small ghost" id="refresh-status" type="button" hidden>Refresh</button>
@@ -223,12 +223,13 @@ cmake --build build --config Release</code></pre>
         <div class="network-copy">
           <h3>How the live panel works</h3>
           <ul class="check-list">
-            <li><strong>Opt in.</strong> Set <code>relay</code> in <code>site/config.js</code> to a public relay, or append <code>?relay=https://relay.example.com</code> for a one-off demo.</li>
+            <li><strong>Opt in.</strong> Append <code>?relay=https://relay.example.com</code> to this page, or configure a deployment. The committed config ships with an empty relay.</li>
             <li><strong>Read only.</strong> The page fetches <code>GET /status</code> and nothing else. It never sends a wallet, key, or transaction.</li>
             <li><strong>Cross-origin by design.</strong> Public and read-only nodes return <code>Access-Control-Allow-Origin: *</code> on GET requests. Mutation responses do not carry the wildcard.</li>
           </ul>
           <div class="network-actions">
             <a class="button small" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/MINING.md">Run a relay</a>
+            <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">Free relay ($0)</a>
             <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">Deployment guide</a>
           </div>
         </div>
@@ -314,13 +315,13 @@ cmake --build build --config Release</code></pre>
         <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">
           <span class="doc-meta">Deploy</span>
           <h3>Deployment guide</h3>
-          <p>Read-only explorers, public relays, Docker, Render, and outbound tunnels.</p>
+          <p>Read-only explorers, public relays, Docker, and a $0 Tailscale Funnel path.</p>
           <span class="doc-arrow" aria-hidden="true">→</span>
         </a>
-        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin">
-          <span class="doc-meta">Source</span>
-          <h3>Repository</h3>
-          <p>C++20, JavaScript, Qt wallet, test suite, CI, and the issue tracker.</p>
+        <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">
+          <span class="doc-meta">Zero cost</span>
+          <h3>Run for $0</h3>
+          <p>A stable HTTPS relay on hardware you own, with no VPS, domain purchase, or listing fee.</p>
           <span class="doc-arrow" aria-hidden="true">→</span>
         </a>
         <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/releases/latest">

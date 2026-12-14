@@ -30,14 +30,15 @@ regulators and scammers. The order matters.
       passes.
 - [ ] A **stable public block relay** is reachable over HTTPS. This is the
       first real infrastructure gap: the site's live panel needs one URL, and
-      miners need a seed.
+      miners need a seed. The $0 route is
+      [`FREE.md`](FREE.md): Tailscale Funnel on a machine you already own.
 - [ ] The relay is deployed per [`MINING.md`](MINING.md) and [`DEPLOY.md`](DEPLOY.md):
-      `REVOCOIN_PUBLIC=1`, bound to `127.0.0.1`, behind a TLS reverse proxy or
-      named outbound tunnel on a VPS, no wallet files, `POST /mine` and
-      `POST /transactions` return `403`.
-- [ ] `site/config.js` points `relay` at the stable relay hostname (never a
-      `trycloudflare.com` quick tunnel; `check-site.mjs` rejects ephemeral
-      hosts).
+      public mode, bound to `127.0.0.1`, behind a TLS reverse proxy or named
+      outbound tunnel, no wallet files, `POST /mine` and `POST /transactions`
+      return `403`.
+- [ ] The Funnel URL is shared as a `?relay=` link or in the launch post. The
+      committed `site/config.js` keeps an empty `relay`; never bake a personal
+      tunnel hostname into the public site.
 - [ ] Uptime and disk monitoring are configured; the relay data file is backed
       up if the chain matters.
 - [ ] Issues are enabled on GitHub, and a `START-HERE` issue or pinned blurb
@@ -45,9 +46,10 @@ regulators and scammers. The order matters.
 - [ ] You have a public contact (GitHub issues or a dedicated email) and a
       habit of answering in plain language.
 
-Rough cash cost: VPS $5–20/month, domain $10–15/year, TLS free via Let's
-Encrypt or the tunnel provider. Do not buy "marketing" or "listing guarantees"
-during this phase.
+Rough cash cost: **$0** with [`FREE.md`](FREE.md) on a machine you already own.
+Tailscale Funnel provides the stable HTTPS URL and TLS; GitHub Pages and Releases
+are free. A VPS, domain, or paid listing is optional, not required. Do not buy
+"marketing," "volume," or "guaranteed listing" services during this phase.
 
 ## Phase 1 — real usage (days 1–21)
 
@@ -94,6 +96,12 @@ from the repository. Exchanges and data aggregators ask for the same facts:
   honest "none yet").
 - Known limitations: no audit, no scripting/SPV, easy-to-attack proof-of-work
   target, experimental software.
+
+**Budget rule:** this plan assumes **$0**. Apply only to venues with transparent
+terms. Do not pay a listing fee, a market-making deposit, or a "volume
+guarantee." If a venue requires payment you cannot afford, skip it. Free
+aggregator applications, community OTC, and merchant acceptance are the path;
+see [`FREE.md`](FREE.md).
 
 ### Integration notes to give a venue
 

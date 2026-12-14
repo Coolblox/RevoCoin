@@ -2,6 +2,21 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [Unreleased]
+
+### Added
+
+- `docs/FREE.md` and `scripts/free-relay.ps1` / `scripts/free-relay.cmd`: a
+  zero-cost public relay path using Tailscale Funnel on hardware you already
+  own, plus Oracle Always Free and other no-cost options.
+- A $0 launch and listing budget rule in `docs/OUTREACH.md`; no paid listing,
+  market-making deposit, or guaranteed volume is required to start.
+
+### Changed
+
+- The README, website, mining guide, deployment guide, and market plan now point
+  to the free relay path and explain its limits.
+
 ## [0.7.0] — 2026-12-14
 
 ### Added
