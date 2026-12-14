@@ -1,6 +1,6 @@
 # RevoCoin: A Peer-to-Peer Electronic Cash System for Education
 
-**Version 0.6.1 — December 2026**
+**Version 0.6.2 — December 2026**
 
 > RevoCoin is a separate, educational chain inspired by the design of Bitcoin.
 > It is not Bitcoin, does not connect to the Bitcoin network, and has no

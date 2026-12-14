@@ -99,6 +99,18 @@ does not claim real monetary value.
   writable nodes, with a matching policy panel and mining or safety callout.
 - Publisher defaults the repository homepage to the project's Pages URL.
 
+### v0.6.2 — Public front door polish
+
+- Branded 1200×630 social card and Open Graph/Twitter `summary_large_image`
+  metadata with dimensions and alt text.
+- Branded 404 page, sitemap, web manifest, and `robots.txt` sitemap reference.
+- README badges and a live site screenshot; optional headless-browser renderer
+  for both generated PNGs.
+- Expanded site checks covering two pages, social metadata, PNG dimensions,
+  manifest icons, sitemap, crawler rules, inline styles, and third-party assets.
+- v0.6.1 was a C++ relay rate-limit reliability patch; v0.6.2 changes no chain
+  or wallet behavior.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.

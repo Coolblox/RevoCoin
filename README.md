@@ -1,5 +1,10 @@
 # RevoCoin
 
+[![CI](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml)
+[![Pages](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml)
+[![Latest release](https://img.shields.io/github/v/release/Coolblox/RevoCoin?label=release&sort=semver)](https://github.com/Coolblox/RevoCoin/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **A separate, educational Bitcoin-whitepaper-style chain.**
 
 RevoCoin is not Bitcoin. It has its own genesis block, address version, ports,
@@ -8,6 +13,8 @@ exists to make the ideas in Satoshi Nakamoto's whitepaper readable and runnable:
 signed transactions, UTXOs, a hash-linked timestamp server, proof-of-work,
 Merkle commitments, halving issuance, fees, wallets, a block explorer, and a
 small peer network.
+
+[![Screenshot of the RevoCoin project website](docs/assets/site-preview.png)](https://coolblox.github.io/RevoCoin/)
 
 **Website:** [coolblox.github.io/RevoCoin](https://coolblox.github.io/RevoCoin/)
 — the stable project page, with quick start, network status, parameters, and
@@ -190,13 +197,20 @@ is no separate address index yet.
 The stable project site is [coolblox.github.io/RevoCoin](https://coolblox.github.io/RevoCoin/),
 built from [`site/`](site/) and deployed by
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It is static HTML,
-CSS, and JavaScript with no third-party dependencies and no build step.
+CSS, and JavaScript with no third-party dependencies and no build step. The
+deployment includes a branded 404 page, a sitemap, a web manifest, and a
+1200×630 social card used by Open Graph and Twitter previews.
 
 The page is static by design: GitHub Pages cannot host a node. To show live
 network data, set `relay` in [`site/config.js`](site/config.js) to a public relay,
 or append `?relay=https://relay.example.com` to the URL for a one-off demo. The
 live panel only calls `GET /status`. Keep temporary tunnel URLs out of
 `site/config.js`; use a named tunnel or a stable VPS relay instead.
+
+To regenerate the social card and the README screenshot after editing the site,
+run `npm run assets`. It uses a locally installed Edge or Chrome in headless
+mode; the generated PNGs are committed, so CI and normal checkouts need no
+browser.
 
 ## Peer network
 
@@ -406,7 +420,7 @@ The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-wor
 fork choice, chain reorganization, encrypted/HD wallets, public-relay policy,
 per-IP rate limiting, proxy-header handling, CORS, and remote mining.
 `npm.cmd run check:site` verifies the static site's local assets, anchors, CSP,
-and relay configuration. Both suites
+social metadata, 404 page, manifest, sitemap, and relay configuration. Both suites
 contain the same fixed HD derivation vector, so a change that breaks
 cross-language key derivation fails in C++ and JavaScript. `test/p2p.test.js` and
 `test/public.test.js` run real JavaScript and C++ nodes together and check
@@ -505,8 +519,12 @@ supports it, but this is not a hardware wallet or secure key store.
 - `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
 - `src/hd.js` — BIP32-style HD derivation and HD payments.
 - `src/cli.js` — JavaScript CLI and launch demo.
-- `site/` — static GitHub Pages site: HTML, CSS, optional live-status client.
+- `site/` — static GitHub Pages site: HTML, CSS, optional live-status client,
+  branded 404 page, sitemap, manifest, and social card.
 - `scripts/check-site.mjs` — static-site checks used by CI.
+- `scripts/render-assets.mjs` — optional headless-browser renderer for the social
+  card and README screenshot.
+- `docs/assets/site-preview.png` — screenshot used in this README.
 - `docs/` — whitepaper, roadmap, launch kit, deployment, and mining guides.
 - `test/` — Node test runner tests, including cross-implementation parity.
 - `.github/workflows/ci.yml` — Windows C++ and JavaScript CI.

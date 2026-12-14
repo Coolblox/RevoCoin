@@ -78,60 +78,59 @@ Merkle commitments, halving issuance, fees, wallets, a block explorer, and a
 small peer network.
 ```
 
-## Social preview text
+## Social preview
 
-GitHub renders the repo name plus description in link cards. If you upload a
-custom social preview image, put this text on it:
+The repository card uses the same generated image as the website:
+[`site/social-card.png`](../site/social-card.png), a 1200×630 PNG. Upload it
+under **Settings → Social preview**. GitHub may center-crop it to 2:1; the text
+sits inside the safe area. Regenerate it with `npm run assets`.
+
+The card reads:
 
 ```text
 RevoCoin
-A Bitcoin-whitepaper-style chain you can read, run, and test.
-C++ · JavaScript · Explorer · Peer sync · Remote mining
-No premine. No real value.
+A blockchain you can read, run, and break.
+C++20 · JavaScript · Qt wallet · Explorer
+No premine. No founder allocation. No token sale. No real value.
 ```
 
-Image guidance: 1280×640 PNG, dark background (`#0c0f14`), orange accent
-(`#f7931a`), the wordmark `RevoCoin`, and the line
-`Educational chain · No monetary value`.
-
-## Latest release: v0.6.1
+## Latest release: v0.6.2
 
 Release title:
 
 ```text
-v0.6.1 — Reliable rate-limit responses
+v0.6.2 — A sharper public front door
 ```
 
-Release notes: use [`docs/releases/v0.6.1.md`](releases/v0.6.1.md). The publisher
+Release notes: use [`docs/releases/v0.6.2.md`](releases/v0.6.2.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.6.1 is a small reliability patch for the C++ public block relay.
-Consensus, genesis, addresses, wallet formats, and the JavaScript implementation
+RevoCoin v0.6.2 is a presentation release for the static project website. The
+chain, consensus rules, genesis, addresses, wallet formats, and wire protocol
 are unchanged.
 
-## Fixed
+## Added
 
-- Mutation rate limits now run after cpp-httplib has read the POST body. A 429
-  sent from the pre-routing handler could close the socket with unread data, and
-  Windows could reset the connection before the client read the response.
-  Rate-limited miners now reliably receive `429` with `Retry-After`.
-- The C++ public-relay test pins a forwarded client identity and reports the
-  transport error if a response is lost.
+- A branded 1200×630 social card with Open Graph and Twitter
+  `summary_large_image` metadata.
+- A branded 404 page marked `noindex`, plus a sitemap, web manifest, and
+  `robots.txt` sitemap reference.
+- README badges and a screenshot, and an optional `npm run assets` renderer.
+  The generated PNGs are committed, so CI needs no browser.
 
 ## Compatibility
 
 - No chain, wallet, address, wire-protocol, or configuration migration is
   required.
-- v0.6.0 remains the feature release: static GitHub Pages site, explorer polish,
-  GET-only CORS, and `Cache-Control: no-store`. See
-  [`docs/releases/v0.6.0.md`](releases/v0.6.0.md) for those highlights.
+- v0.6.1 remains the latest node change: reliable C++ rate-limit responses.
+  See [`docs/releases/v0.6.1.md`](releases/v0.6.1.md).
 
 ## Limitations
 
 - RVC has no monetary value and this software has not been audited.
-- A public relay is a convenience seed and block-submission endpoint, not a
-  trusted service.
+- GitHub Pages cannot host a node; the live panel reads a relay only when
+  configured.
 ```
 
 ## One-command publish
@@ -147,7 +146,7 @@ npm.cmd run publish:github
 
 It builds the Release binaries (the Qt wallet is included when it has already
 been built), writes `dist/SHA256SUMS.txt`, sets the description and all 19
-topics, creates or updates the release from `docs/releases/v0.6.1.md`, uploads
+topics, creates or updates the release from `docs/releases/v0.6.2.md`, uploads
 the binaries and checksums, and triggers `RENDER_DEPLOY_HOOK_URL` if it is set.
 A classic token needs `repo`; a fine-grained token needs Contents read/write and
 Administration read/write. Create a classic token with the
@@ -224,8 +223,8 @@ Items marked automated are handled by `npm run publish:github`.
       publisher default; use `--no-homepage` to skip)
 - [ ] GitHub Pages enabled with GitHub Actions as the source. (manual/one-time;
       the Pages workflow deploys `site/`)
-- [ ] Social preview image uploaded (1280×640). (manual)
-- [ ] Releases → Draft a new release → tag `v0.6.1`. (automated)
+- [ ] Social preview image uploaded: `site/social-card.png` (1200×630). (manual)
+- [ ] Releases → Draft a new release → tag `v0.6.2`. (automated)
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, `revocoin-qt.exe`. (automated)
 - [ ] Add SHA-256 checksums for each binary. (automated)

@@ -1,0 +1,18 @@
+{
+  "name": "RevoCoin — educational blockchain",
+  "short_name": "RevoCoin",
+  "description": "An educational Bitcoin-whitepaper-style chain with a C++20 node, JavaScript reference, Qt wallet, and block explorer.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "browser",
+  "background_color": "#080b10",
+  "theme_color": "#080b10",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

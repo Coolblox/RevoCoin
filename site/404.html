@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:">
+<meta name="robots" content="noindex">
+<title>Page not found — RevoCoin</title>
+<meta name="description" content="The requested RevoCoin page is not in the chain. Return to the project homepage or documentation.">
+<meta name="theme-color" content="#080b10">
+<!-- GitHub Pages serves this file for unknown paths at any depth, so the links
+     use the deployed project root rather than relative URLs. -->
+<link rel="icon" href="https://coolblox.github.io/RevoCoin/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://coolblox.github.io/RevoCoin/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="https://coolblox.github.io/RevoCoin/" aria-label="RevoCoin home">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="coin" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#ffb347"></stop>
+            <stop offset="1" stop-color="#f7931a"></stop>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="30" fill="url(#coin)"></circle>
+        <path fill="#171006" d="M22 14h13.5c7.5 0 12.5 4.4 12.5 11 0 4.4-2.3 7.8-6 9.4L49 50h-8.6l-5.6-13.5H30V50h-8V14zm8 6.8v9h5c3.2 0 5-1.7 5-4.5s-1.8-4.5-5-4.5h-5z"></path>
+      </svg>
+      <span>Revo<span class="accent">Coin</span></span>
+    </a>
+    <nav aria-label="Main">
+      <a href="https://coolblox.github.io/RevoCoin/">Overview</a>
+      <a href="https://coolblox.github.io/RevoCoin/#run">Run it</a>
+      <a href="https://coolblox.github.io/RevoCoin/#parameters">Parameters</a>
+      <a href="https://coolblox.github.io/RevoCoin/#docs">Docs</a>
+      <a class="nav-github" href="https://github.com/Coolblox/RevoCoin">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero not-found">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>404 · block not found</p>
+        <h1>This page is <span class="accent">not in the chain.</span></h1>
+        <p class="lede">The URL may be wrong, the page may have moved, or that block was never mined. The chain itself is fine. Start from the homepage, read the whitepaper, or run a node locally.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://coolblox.github.io/RevoCoin/">Back to the homepage</a>
+          <a class="button ghost" href="https://coolblox.github.io/RevoCoin/#run">Run RevoCoin</a>
+        </div>
+        <ul class="trust-list" aria-label="Project principles">
+          <li>No premine</li>
+          <li>No token sale</li>
+          <li>No real value</li>
+        </ul>
+      </div>
+
+      <div class="hero-card" aria-label="Lookup result">
+        <div class="terminal-bar">
+          <span class="terminal-dot red"></span>
+          <span class="terminal-dot yellow"></span>
+          <span class="terminal-dot green"></span>
+          <span class="terminal-title">lookup</span>
+        </div>
+        <pre class="terminal"><code><span class="prompt">$</span> revocoin lookup /missing
+
+<span class="bad">✗</span> no block, transaction, address, or page
+<span class="prompt">→</span> try the homepage or the explorer docs
+<span class="prompt">→</span> the chain is unchanged</code></pre>
+        <div class="terminal-foot">HTTP 404 · nothing was spent</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div>
+      <a class="brand" href="https://coolblox.github.io/RevoCoin/" aria-label="RevoCoin home">
+        <span>Revo<span class="accent">Coin</span></span>
+      </a>
+      <p>An educational Bitcoin-whitepaper-style chain. It is not Bitcoin and has no monetary value.</p>
+    </div>
+    <div class="footer-links">
+      <a href="https://coolblox.github.io/RevoCoin/">Website</a>
+      <a href="https://github.com/Coolblox/RevoCoin">GitHub</a>
+      <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">Whitepaper</a>
+      <a href="https://github.com/Coolblox/RevoCoin/releases/latest">Releases</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

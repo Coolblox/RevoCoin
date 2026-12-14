@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://coolblox.github.io/RevoCoin/sitemap.xml

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RevoCoin social card</title>
+<style>
+  :root {
+    --bg: #080b10;
+    --panel: #10161f;
+    --line: #1e2833;
+    --line-strong: #2a3543;
+    --text: #eef3fa;
+    --muted: #93a1b3;
+    --accent: #f7931a;
+    --accent-2: #ffb347;
+    --green: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 1200px; height: 630px; margin: 0; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(960px 560px at 18% -12%, rgba(247, 147, 26, 0.20), transparent 62%),
+      radial-gradient(760px 520px at 108% 112%, rgba(247, 147, 26, 0.09), transparent 62%),
+      linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+      var(--bg);
+    background-size: auto, auto, 54px 54px, 54px 54px, auto;
+    color: var(--text);
+    font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .card { width: 1200px; height: 630px; padding: 56px 64px 44px; display: flex; flex-direction: column; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 13px; }
+  .brand-mark { width: 48px; height: 48px; filter: drop-shadow(0 0 18px rgba(247, 147, 26, 0.28)); }
+  .brand-name { font-size: 33px; font-weight: 850; letter-spacing: -0.045em; }
+  .accent { color: var(--accent); }
+  .brand-name .accent { color: var(--accent-2); }
+  .pill {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 16px; border: 1px solid rgba(247, 147, 26, 0.34);
+    border-radius: 999px; background: rgba(247, 147, 26, 0.07);
+    color: var(--accent-2); font-size: 12px; font-weight: 800;
+    letter-spacing: 0.15em; text-transform: uppercase;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 5px rgba(247, 147, 26, 0.14); }
+  .main { flex: 1; display: grid; grid-template-columns: 654px 1fr; gap: 50px; align-items: center; padding-top: 14px; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 11px;
+    color: var(--accent-2); font-size: 12.5px; font-weight: 800;
+    letter-spacing: 0.145em; text-transform: uppercase;
+  }
+  h1 {
+    margin: 17px 0 0; max-width: 650px;
+    font-size: 62px; line-height: 1.04; letter-spacing: -0.045em; font-weight: 850;
+  }
+  .sub { margin: 21px 0 0; max-width: 618px; color: #b7c2d0; font-size: 20px; line-height: 1.45; }
+  .chips { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 25px; }
+  .chip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 13px; border: 1px solid var(--line-strong); border-radius: 999px;
+    background: rgba(255, 255, 255, 0.025); color: #c8d2df; font-size: 13.5px; font-weight: 650;
+  }
+  .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .terminal {
+    overflow: hidden; border: 1px solid var(--line-strong); border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 58%), var(--panel);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px;
+    border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, 0.018);
+  }
+  .bar i { width: 9px; height: 9px; border-radius: 50%; }
+  .red { background: #f87171; }
+  .yellow { background: #fbbf24; }
+  .green { background: #4ade80; }
+  .bar-title { margin-left: auto; color: #8fa0b4; font: 11px/1 ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; }
+  .term-body {
+    padding: 17px 19px 19px;
+    font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+    font-size: 14px; line-height: 1.9;
+  }
+  .prompt { color: var(--accent); }
+  .cmd { color: #dbe5f1; white-space: nowrap; }
+  .ok { color: var(--green); }
+  .hash {
+    margin-top: 13px; padding-top: 13px; border-top: 1px dashed var(--line-strong);
+    color: #6f8096; font-size: 11.5px; line-height: 1.55; white-space: nowrap;
+  }
+  .hash b { margin-right: 8px; color: #93a1b3; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  .bottom {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 17px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13.5px;
+  }
+  .url { color: var(--accent-2); font-weight: 650; letter-spacing: -0.01em; }
+  .note { color: #8291a5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="top">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="coin" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#ffb347"></stop>
+            <stop offset="1" stop-color="#f7931a"></stop>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="30" fill="url(#coin)"></circle>
+        <path fill="#171006" d="M22 14h13.5c7.5 0 12.5 4.4 12.5 11 0 4.4-2.3 7.8-6 9.4L49 50h-8.6l-5.6-13.5H30V50h-8V14zm8 6.8v9h5c3.2 0 5-1.7 5-4.5s-1.8-4.5-5-4.5h-5z"></path>
+      </svg>
+      <span class="brand-name">Revo<span class="accent">Coin</span></span>
+    </div>
+    <div class="pill"><span class="dot"></span>Educational chain</div>
+  </div>
+
+  <div class="main">
+    <div>
+      <div class="eyebrow"><span class="dot"></span>Bitcoin-whitepaper-style, not Bitcoin</div>
+      <h1>A blockchain you can <span class="accent">read, run, and break.</span></h1>
+      <p class="sub">A separate peer-to-peer chain with its own genesis, addresses, and ports. C++20 node, JavaScript reference, Qt wallet, and a built-in explorer.</p>
+      <div class="chips">
+        <span class="chip">No premine</span>
+        <span class="chip">No founder allocation</span>
+        <span class="chip">No token sale</span>
+        <span class="chip">No Bitcoin connection</span>
+      </div>
+    </div>
+
+    <div class="terminal">
+      <div class="bar">
+        <i class="red"></i><i class="yellow"></i><i class="green"></i>
+        <span class="bar-title">demo</span>
+      </div>
+      <div class="term-body">
+        <div class="cmd"><span class="prompt">$</span> node src/cli.js demo</div>
+        <div class="ok">✓ mined 101 blocks</div>
+        <div class="ok">✓ paid 10 RVC to a second wallet</div>
+        <div class="ok">✓ confirmed in block 101</div>
+        <div class="ok">✓ chain valid</div>
+        <div class="hash"><b>Genesis</b>00000137…031948b0</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <span class="url">coolblox.github.io/RevoCoin</span>
+    <span class="note">No monetary value · Educational software</span>
+  </div>
+</div>
+</body>
+</html>

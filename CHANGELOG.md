@@ -2,6 +2,36 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [0.6.2] — 2026-12-14
+
+### Added
+
+- A branded 1200×630 social card at `site/social-card.png`, wired into Open
+  Graph and Twitter `summary_large_image` metadata with dimensions and alt text.
+- A branded `site/404.html` with `noindex`, a lookup terminal, and links back to
+  the homepage, run instructions, whitepaper, and releases.
+- `site/sitemap.xml`, `site/manifest.webmanifest`, and a sitemap reference in
+  `site/robots.txt`.
+- `npm run assets`, an optional headless-browser renderer for the social card
+  and the README screenshot. The generated PNGs are committed, so CI needs no
+  browser.
+- CI, Pages, latest-release, and license badges plus a website screenshot in
+  `README.md`.
+
+### Changed
+
+- `scripts/check-site.mjs` now checks both pages, the social image and its PNG
+  dimensions, the 404 page, manifest, sitemap, robots metadata, inline style
+  attributes, third-party resources, and the existing CSP and relay guarantees.
+- The homepage description and social copy are tighter, and the page links to
+  its web manifest.
+- `docs/GITHUB.md` points at the generated social card for the repository's
+  social preview.
+
+### Version
+
+- Version bumped to `0.6.2`. No chain, wallet, address, or protocol changes.
+
 ## [0.6.1] — 2026-12-13
 
 ### Fixed
