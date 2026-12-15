@@ -102,44 +102,50 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.0
+## Latest release: v0.7.1
 
 Release title:
 
 ```text
-v0.7.0 — A real desktop wallet, and an honest price feed
+v0.7.1 — One-click relay and honest payment status
 ```
 
-Release notes: use [`docs/releases/v0.7.0.md`](releases/v0.7.0.md). The publisher
+Release notes: use [`docs/releases/v0.7.1.md`](releases/v0.7.1.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.0 is a desktop-wallet and market-honesty release. The chain,
-genesis, addresses, consensus rules, and wallet file formats are unchanged.
+RevoCoin v0.7.1 is a wallet usability patch. The chain, genesis, addresses,
+consensus rules, wire protocol, and wallet file formats are unchanged.
 
 ## Added
 
-- A rebuilt Qt 6 wallet with Overview, Send, Receive, Activity, Address book,
-  Network, and Settings pages, a dark/orange theme, and empty-wallet onboarding.
-- HD and single-key wallets with passphrase management, seed backup, address
-  rotation, payment-request URIs, contacts, activity details, and CSV export.
-- Peer sync, best-work chain import, and transaction and block broadcast from the
-  wallet. It only makes outbound requests.
-- An optional HTTPS market quote feed with strict parsing. No feed means `—`,
-  never a synthetic price.
-- A portable Windows ZIP built with `windeployqt`, plus `docs/MARKET.md` with a
-  truthful venue, liquidity, and listing plan.
+- A **Use public relay** button on the Qt wallet's Network page. It adds the
+  maintainer relay in one click, remains removable, and keeps the wallet
+  outbound-only.
+- A "New here?" block on the release page with the relay, explorer, live panel,
+  and checksum warning.
+
+## Changed
+
+- The Send page now reports what happened: how many peers accepted the
+  transaction, or that every peer rejected it and the payment is in the local
+  mempool until one block is mined. It no longer claims a rejected transaction
+  was broadcast.
 
 ## Compatibility
 
-- No chain, wallet, address, or wire-protocol migration is required.
-- Existing profiles keep their wallet, chain, and address book files.
+- No chain, wallet, address, wire-protocol, or configuration migration is
+  required.
+- Existing Qt profiles keep their wallet, chain, address book, and preferences.
+- The public relay is never added automatically; only the button adds it.
 
 ## Limitations
 
 - RVC has no exchange listing, market maker, or reliable market price today.
 - The software has not been audited. The proof-of-work target is intentionally
   easy and is not a store of value.
+- Public relays accept finished blocks, not raw transactions. Pay-by-mining is
+  the documented workaround.
 ```
 
 ## One-command publish
@@ -156,7 +162,8 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/v0.7.0.md`, uploads the assets, and triggers
+the release from `docs/releases/<tag>.md` (default: `docs/releases/v0.7.1.md`),
+uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
 token needs Contents read/write and Administration read/write. Create a classic
 token with the
@@ -235,7 +242,7 @@ Items marked automated are handled by `npm run publish:github`.
 - [ ] GitHub Pages enabled with GitHub Actions as the source. (manual/one-time;
       the Pages workflow deploys `site/`)
 - [ ] Social preview image uploaded: `site/social-card.png` (1200×630). (manual)
-- [ ] Releases → Draft a new release → tag `v0.7.0`. (automated)
+- [ ] Releases → Draft a new release → tag `v0.7.1`. (automated)
 - [ ] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
 - [ ] Add SHA-256 checksums for each asset. (automated)
