@@ -12,12 +12,16 @@ All notable changes to RevoCoin are documented here.
 - `scripts/free-relay-autostart.cmd` and `scripts/free-relay-stop.cmd`: one-time
   Task Scheduler setup so the Windows relay starts at sign-in, and a clean way
   to stop it.
-- `scripts/relay-watchdog.ps1`: a $0 supervisor that checks the relay every 30
-  seconds and restarts it if the node exits, logging to
+- `scripts/relay-watchdog.ps1`: a $0 supervisor that checks the relay and the
+  read-only explorer every 30 seconds and restarts whatever exits, logging to
   `data/free-relay/relay-watchdog.log`.
+- A public read-only HTML explorer: the JavaScript node in `--read-only` mode on
+  loopback `28445`, synced from the relay and published on Funnel port 8443.
+  Every POST route returns 403. `docs/FREE.md` documents the setup and the
+  watchdog keeps both processes alive from one sign-in entry.
 - `docs/START-HERE.md`: the newcomer path from wallet download to a first mined
-  block, with the live relay, seed-backup rules, coinbase maturity, and honest
-  limits.
+  block, with the live relay, the public explorer, seed-backup rules, coinbase
+  maturity, and honest limits.
 - `docs/ANNOUNCE.md`: ready-to-post launch copy for Bitcoin Talk, Reddit, X,
   Discord, and GitHub, plus a weekly update template and a "do not say" list.
 - The website now links the wallet download, the start-here guide, and the live

@@ -17,6 +17,7 @@ block relay.
 | --- | --- |
 | Public relay | `https://desktop-b5l3vi2.tail1fad98.ts.net` |
 | Live panel | `https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net` |
+| Public explorer | `https://desktop-b5l3vi2.tail1fad98.ts.net:8443/` — read-only HTML and JSON; every POST is rejected |
 | Mode | Public block relay: reads plus `POST /blocks`. No wallet, no `/mine`, no `/transactions`. |
 | Height at writing | 311 blocks |
 | Supply at writing | 15,550 RVC (311 × 50 RVC subsidy) |
@@ -173,7 +174,10 @@ nodes with `--peer`; see [`MINING.md`](MINING.md).
 
 ## 5. Verify the chain yourself
 
-Do not trust the relay, the explorer, or this document:
+Start with the public read-only explorer:
+**https://desktop-b5l3vi2.tail1fad98.ts.net:8443/** — it serves blocks,
+transactions, addresses, and UTXOs from a node that rejects every POST. Do not
+trust the relay, the explorer, or this document; verify locally:
 
 ```powershell
 # Consensus self-test.

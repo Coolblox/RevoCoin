@@ -134,6 +134,37 @@ shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden
 It starts the watchdog hidden at every sign-in. The watchdog keeps Tailscale
 Funnel pointed at the relay port and restarts the relay if it exits.
 
+### 4. Publish a read-only explorer (optional, same $0)
+
+The relay speaks JSON only. A human-readable explorer is a second node in
+`--read-only` mode; every POST route returns 403, so it can be public safely.
+The HTML explorer is the JavaScript node, not the C++ relay:
+
+```powershell
+node src/cli.js start --port 28445 --host 127.0.0.1 --read-only `
+  --peer http://127.0.0.1:28446 --data data\explorer\explorer-node.json
+tailscale funnel --bg --https=8443 28445
+tailscale funnel status
+```
+
+The explorer syncs from the relay, so it never needs its own miner or wallet. It
+appears at:
+
+```text
+https://<machine>.<tailnet>.ts.net:8443/
+```
+
+Funnel supports 443, 8443, and 10000 only; the first is already the relay. The
+bundled `scripts\relay-watchdog.ps1` starts and supervises both processes, so a
+single Startup entry keeps the relay on 443 and the explorer on 8443. Verify that
+writes are closed before sharing:
+
+```powershell
+curl.exe -i -X POST https://<machine>.<tailnet>.ts.net:8443/blocks -d "{}"
+```
+
+That must return `403`. Never publish the writable node.
+
 
 On Linux, use a user service and enable lingering so it starts without a login:
 
@@ -161,7 +192,7 @@ loginctl enable-linger "$USER"
 
 Do not run the relay as root. Keep the data file on disk; it only grows.
 
-### 4. Share the URL honestly
+### 5. Share the URL honestly
 
 Use a one-off live panel link:
 

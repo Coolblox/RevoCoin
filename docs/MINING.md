@@ -16,7 +16,11 @@ block.
 
 Read-only mode is stricter and is still the right choice when you only want an
 explorer. Public mode exists because a chain where nobody can submit a block is
-not a network.
+not a network. The live project runs both: a public relay on 443 and a separate
+read-only explorer on 8443, synced from that relay.
+
+The HTML explorer is the **JavaScript** node. The C++ binary serves the JSON API
+routes listed above; it does not render pages.
 
 > RVC is experimental currency software, not an investment or a production
 > payment network. There is no exchange listing or reliable market price today.

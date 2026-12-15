@@ -39,6 +39,7 @@ Source:      https://github.com/Coolblox/RevoCoin
 Site:        https://coolblox.github.io/RevoCoin/
 Relay:       https://desktop-b5l3vi2.tail1fad98.ts.net
 Live panel:  https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
+Explorer:    https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 Docs:        https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md
 ```
 
@@ -99,9 +100,11 @@ backup, payment requests, contacts, peer sync, CSV export
 [b]Live network[/b]
 Public relay: https://desktop-b5l3vi2.tail1fad98.ts.net
 Live panel: https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
+Read-only explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 The relay serves the chain and accepts finished blocks only. It holds no wallet
 and rejects mining and transaction endpoints. Wallets and miners validate the
-full chain locally.
+full chain locally. The explorer is a separate read-only node: every POST is
+rejected, and it syncs from the relay.
 
 [b]Get started[/b]
 Wallet and checksums: https://github.com/Coolblox/RevoCoin/releases/latest
@@ -158,6 +161,7 @@ per block, halving every 210,000 blocks, capped at 21,000,000 RVC.
 
 **Live now:**
 - Relay: https://desktop-b5l3vi2.tail1fad98.ts.net
+- Read-only explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 - Height 311, supply 15,550 RVC
 - Wallet: https://github.com/Coolblox/RevoCoin/releases/latest
 - Start here: https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md
@@ -206,6 +210,9 @@ Wallets validate the full chain locally. The relay never sees a private key.
 4/ Live network:
 https://desktop-b5l3vi2.tail1fad98.ts.net
 
+Read-only explorer:
+https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
+
 Wallet:
 https://github.com/Coolblox/RevoCoin/releases/latest
 
@@ -237,6 +244,7 @@ RevoCoin (RVC) is an independent proof-of-work currency with no premine and a
 live public relay. C++ node, JS reference, Qt wallet, explorer, tests.
 
 Relay: https://desktop-b5l3vi2.tail1fad98.ts.net
+Explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 Wallet: https://github.com/Coolblox/RevoCoin/releases/latest
 Start: https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md
 
@@ -260,15 +268,17 @@ RevoCoin is live: v0.7.0 wallet, public relay, and how to start
 The project now has a stable public relay and a complete newcomer path.
 
 - Relay: https://desktop-b5l3vi2.tail1fad98.ts.net
+- Read-only explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 - Live panel: https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
 - Height 311, supply 15,550 RVC, no premine
 - Wallet: https://github.com/Coolblox/RevoCoin/releases/latest
 - Guide: [docs/START-HERE.md](docs/START-HERE.md)
 
 The relay is a wallet-free public block relay: it serves chain data and accepts
-finished blocks, and rejects `/mine` and `/transactions`. It runs on hardware the
-maintainer already owns through Tailscale Funnel, so hosting costs $0 and no
-router port is open.
+finished blocks, and rejects `/mine` and `/transactions`. The explorer is a
+separate read-only node: every POST route is rejected and it syncs from the
+relay. Both run on hardware the maintainer already owns through Tailscale Funnel,
+so hosting costs $0 and no router port is open.
 
 There is still no exchange listing and no reliable price. The software is
 unaudited and proof-of-work is intentionally easy. Use the issue tracker for bugs
@@ -286,6 +296,7 @@ RevoCoin (RVC) is an easy SHA-256d chain looking for independent miners. It is
 experimental and unaudited; mine it to test the software, not to earn income.
 
 Relay: https://desktop-b5l3vi2.tail1fad98.ts.net
+Explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
 Height: 311. Subsidy: 50 RVC. Maturity: 100 blocks. Cap: 21,000,000 RVC.
 
 Node 22, one command:
