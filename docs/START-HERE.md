@@ -60,9 +60,9 @@ Linux and macOS users can build from source; see the
 
 ## 2. Create your wallet
 
-1. Unzip the portable wallet anywhere you can write, for example
-   `C:\RevoCoin`.
-2. Run `revocoin-qt.exe`.
+1. Unzip the portable wallet anywhere you can write, for example `C:\RevoCoin`.
+   The archive contains a folder named `revocoin-qt-windows-x64`.
+2. Open that folder and run `revocoin-qt.exe`.
 3. Choose **Create HD wallet**.
 4. Optional: set a passphrase. There is no password reset. Without the seed
    backup, a lost passphrase means lost coins.
