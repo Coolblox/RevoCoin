@@ -83,8 +83,10 @@ for (const [index, relay] of (registry.relays ?? []).entries()) {
     continue;
   }
   seen.add(base);
-  if (url.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
-    warn(`${label}: public relay uses plain http; prefer https`);
+  if (url.protocol === 'http:') {
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (loopback) warn(`${label}: loopback relay uses plain http; fine for testing, not for the registry`);
+    else fail(`${label}: a public relay must use https`);
   }
   entries.push({ label, base });
 }
