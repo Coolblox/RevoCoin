@@ -508,6 +508,14 @@ p { margin: 0; color: var(--muted); }
 .check-list strong { color: var(--text); }
 .check-list code { font-size: 0.85em; }
 .network-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.relay-endpoint {
+  margin: 16px 0 0;
+  color: var(--muted-2);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.relay-endpoint code { color: var(--text); }
 
 /* Parameters */
 .param-grid {

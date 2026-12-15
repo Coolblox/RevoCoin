@@ -70,7 +70,7 @@
 
   function showLink(href) {
     if (!openRelay) return;
-    openRelay.href = `${href}/`;
+    openRelay.href = `${href}/status`;
     openRelay.hidden = false;
     openRelay.removeAttribute('aria-disabled');
   }

@@ -3,7 +3,7 @@
 [![CI](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml)
 [![Pages](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml)
 [![Latest release](https://img.shields.io/github/v/release/Coolblox/RevoCoin?label=release&sort=semver)](https://github.com/Coolblox/RevoCoin/releases/latest)
-[![Chain height](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdesktop-b5l3vi2.tail1fad98.ts.net%2Fstatus&query=%24.height&label=chain%20height&color=f7931a)](https://desktop-b5l3vi2.tail1fad98.ts.net/status)
+[![Chain height](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdesktop-b5l3vi2.tail1fad98.ts.net%2Fstatus&query=%24.height&label=chain%20height&color=f7931a)](https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **An independent, fair-launch proof-of-work currency.**
@@ -24,15 +24,18 @@ spendable coin is mined.
 
 **Website:** [coolblox.github.io/RevoCoin](https://coolblox.github.io/RevoCoin/)
 — the stable project page, with quick start, network status, parameters, and
-documentation links. A read-only public explorer runs at
-[desktop-b5l3vi2.tail1fad98.ts.net:8443](https://desktop-b5l3vi2.tail1fad98.ts.net:8443/);
-you can also run an explorer locally.
+documentation links.
 
-**New to RevoCoin? [Start here](docs/START-HERE.md).** The current public relay is
-`https://desktop-b5l3vi2.tail1fad98.ts.net`, and the
-[live panel](https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net)
-shows its height. The relay is a convenience seed run on maintainer hardware, not
-a trusted service.
+**Live network**
+
+- **Block explorer:** https://desktop-b5l3vi2.tail1fad98.ts.net:8443/ — read-only HTML; every POST route is rejected
+- **Public relay:** https://desktop-b5l3vi2.tail1fad98.ts.net — JSON API; accepts finished blocks only
+- **Live status panel:** https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
+
+The relay is a wallet-free convenience seed run on maintainer hardware. It starts
+at sign-in and can be offline during reboots or power loss, so check `/status`
+before relying on it. **New to RevoCoin? [Start here](docs/START-HERE.md)** for the
+wallet download, seed backup, and a first mined block.
 
 - [Start here](docs/START-HERE.md)
 - [Website](https://coolblox.github.io/RevoCoin/)
