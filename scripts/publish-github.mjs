@@ -96,7 +96,7 @@ const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 
 const version = value('--version', packageJson.version);
 const tag = value('--tag', `v${version}`);
 const description = value('--description',
-  'An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.');
+  'An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, live public block relay, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.');
 const homepageOverride = value('--homepage', process.env.REVOCOIN_HOMEPAGE ?? '').trim();
 const renderHook = (process.env.RENDER_DEPLOY_HOOK_URL ?? '').trim();
 const token = (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? '').trim();
@@ -105,7 +105,7 @@ const topics = [
   'cryptocurrency', 'proof-of-work', 'cpp', 'cpp20', 'javascript', 'nodejs',
   'qt', 'wallet', 'blockchain', 'utxo', 'block-explorer', 'peer-to-peer',
   'p2p', 'secp256k1', 'cryptography', 'desktop-wallet', 'fair-launch',
-  'open-source', 'bitcoin-inspired', 'revocoin',
+  'open-source', 'sha256d', 'revocoin',
 ];
 
 function detectRepo() {
