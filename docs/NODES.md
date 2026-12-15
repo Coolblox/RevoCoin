@@ -75,8 +75,9 @@ cmake -S . -B build && cmake --build build --config Release
 tailscale funnel --bg 28446
 ```
 
-For a systemd unit and a watchdog, see [`FREE.md`](FREE.md) and
-`scripts/relay-watchdog.ps1` on Windows.
+For a systemd unit and a watchdog, see [`FREE.md`](FREE.md). On Windows,
+`scripts/install-relay-task.ps1` registers a per-user Scheduled Task that starts
+the watchdog at sign-in, checks every minute, and needs no Administrator prompt.
 
 ## Prove your node is on the right chain
 

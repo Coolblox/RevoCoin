@@ -122,5 +122,13 @@ if ($Peer) {
     $arguments += @('--peer', $Peer)
 }
 
-& $Exe @arguments
-exit $LASTEXITCODE
+# A hidden relay has nowhere to print, so keep its output next to the chain
+# file. If the process ever exits on its own, the reason survives in relay.log.
+$relayLog = Join-Path $DataDir 'relay.log'
+"{0:o}  starting relay on {1} (pid will follow)" -f (Get-Date), $Port |
+    Tee-Object -FilePath $relayLog -Append
+& $Exe @arguments 2>&1 | Tee-Object -FilePath $relayLog -Append
+$code = $LASTEXITCODE
+"{0:o}  relay exited with code {1}" -f (Get-Date), $code |
+    Tee-Object -FilePath $relayLog -Append
+exit $code

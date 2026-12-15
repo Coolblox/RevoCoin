@@ -94,20 +94,27 @@ curl.exe https://<machine>.<tailnet>.ts.net/health
 ### 3. Keep it running
 
 The relay must be running whenever you want the URL to serve the chain. On
-Windows, double-click `scripts/free-relay-autostart.cmd` and approve the UAC
-prompt once. It registers a **RevoCoin Free Relay** task that starts the relay
-watchdog hidden at every sign-in. The watchdog checks the relay every 30 seconds
-and restarts it if the node exits; it logs to
-`data/free-relay/relay-watchdog.log`. `scripts/free-relay-stop.cmd` stops both
-the watchdog and the relay, and `scripts/free-relay.cmd` runs the relay in the
-foreground for debugging.
+Windows, double-click `scripts/free-relay-autostart.cmd`. It registers a
+per-user **RevoCoin Relay Watchdog** task with no Administrator prompt. The task
+starts at every sign-in and checks every minute; the watchdog checks the relay
+every 30 seconds and restarts it if the node exits. It logs to
+`data/free-relay/relay-watchdog.log`, and the relay's own output is kept in
+`data/free-relay/relay.log`. `scripts/free-relay-stop.cmd` disables the task and
+stops the watchdog, relay, and explorer, and `scripts/free-relay.cmd` runs the
+relay in the foreground for debugging.
 
-To do it by hand, create a Task Scheduler task that runs at logon:
+To do it by hand, run:
 
-```text
-Program:   powershell.exe
-Arguments: -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\to\RevoCoin\scripts\relay-watchdog.ps1"
-Start in:  C:\path\to\RevoCoin
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-relay-task.ps1
+```
+
+It creates a logon trigger plus a one-minute repetition, with
+`MultipleInstances=IgnoreNew` so the repeat only replaces a watchdog that is no
+longer running. Remove it with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-relay-task.ps1 -Uninstall
 ```
 
 Use `free-relay.ps1` instead of the watchdog if you want a single process with
@@ -122,7 +129,7 @@ Copy-Item "$env:APPDATA\RevoCoin\RevoCoin\revocoin-chain.dat" "data\free-relay\r
 
 The relay validates the chain on load and serves it read-only to everyone.
 
-If you cannot approve an Administrator prompt, the Startup folder works without
+If you prefer not to use Task Scheduler, the Startup folder also works without
 UAC: create `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\RevoCoin
 Relay.vbs` containing
 

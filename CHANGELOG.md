@@ -13,6 +13,16 @@ All notable changes to RevoCoin are documented here.
   failure.
 - `docs/NODES.md`: how to run a node instead of renting a VPS, verify it against
   the pinned genesis, announce it in the registry, and what not to do.
+- `scripts/install-relay-task.ps1`: a per-user Scheduled Task that starts the
+  relay watchdog at sign-in, repeats every minute, and needs no Administrator
+  prompt. It replaces the UAC-based startup task.
+
+### Changed
+
+- `free-relay.ps1` keeps the relay's output in `data/free-relay/relay.log` and
+  logs the exit code, so a hidden relay that stops leaves evidence.
+- `free-relay-stop.cmd` now disables the Scheduled Task before stopping the
+  processes, so the watchdog does not start them again a minute later.
 
 ## [0.7.1] — 2026-12-15
 
