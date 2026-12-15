@@ -215,6 +215,7 @@ the relay, check whether you are behind, not whether the relay is "official".
 | --- | --- |
 | Where can I buy RVC? | Nowhere official. There is no exchange listing. |
 | What is RVC worth? | There is no reliable market price. A price needs real buyers and sellers at a venue. |
+| How do I send RVC through the relay? | Send from the wallet, then mine one block so the payment is included. See [paying with the relay as your only peer](#pay-someone-when-the-relay-is-your-only-peer). |
 | Is this Bitcoin? | No. Separate genesis, addresses, ports, and files. It never connects to Bitcoin. |
 | Is there a premine or team allocation? | No. Genesis output is zero; all coins are mined. |
 | Why is mining so easy? | The target is intentionally easy for an experimental chain. That also makes it easy to attack. |
