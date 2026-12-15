@@ -122,6 +122,10 @@ The miner downloads the chain, replays and validates every block, mines locally,
 and submits only the finished block. It keeps its own chain copy in
 `data/miner.json` unless you pass `--data`.
 
+The `revocoin.exe` in the current release is built without TLS, so its
+`mine --node` option cannot talk to an `https://` relay. Use the JavaScript miner
+above for the public relay, or point the C++ miner at a local `http://` node.
+
 Because the relay is published through a tunnel, every client shares one
 rate-limit bucket: the defaults are 240 requests and 30 block submissions per
 minute. For continuous mining, run your own node or relay; see [`FREE.md`](FREE.md).
