@@ -31,7 +31,8 @@ curl.exe https://desktop-b5l3vi2.tail1fad98.ts.net/health
 
 The relay is run by the maintainer on a home machine through Tailscale Funnel. It
 is a convenience seed, not a trusted service: your wallet fetches the chain and
-validates it locally. If it is offline, run your own node
+validates it locally. It starts at sign-in on that machine, so it can be offline
+during reboots, updates, or a power outage. If it is offline, run your own node
 ([`FREE.md`](FREE.md)) or ask in the issue tracker for the current relay.
 
 ## 1. Get the wallet
