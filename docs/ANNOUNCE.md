@@ -291,10 +291,10 @@ Height: 311. Subsidy: 50 RVC. Maturity: 100 blocks. Cap: 21,000,000 RVC.
 Node 22, one command:
 node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 10 --interval 2
 
-The miner validates the whole chain locally and submits only finished blocks. The
-relay has per-client rate limits; the defaults are 240 requests/minute and 30
-block submissions/minute. Run your own node or relay if you want to mine without
-depending on someone else's host: docs/FREE.md.
+The miner validates the whole chain locally and submits only finished blocks.
+The relay applies rate limits: 240 requests/minute and 30 block submissions per
+minute. Through the Funnel every client shares one bucket, so heavy mining should
+use your own node or relay: docs/FREE.md.
 ```
 
 ---
