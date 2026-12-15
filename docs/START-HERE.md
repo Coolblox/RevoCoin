@@ -232,6 +232,7 @@ the relay, check whether you are behind, not whether the relay is "official".
 ## Next
 
 - [Mine RVC and run a public relay](MINING.md)
+- [Run a node, not a VPS](NODES.md) and add it to the [relay registry](relays.json)
 - [Run the whole project for $0](FREE.md)
 - [Read the whitepaper](WHITEPAPER.md)
 - [Market and listing reality](MARKET.md)

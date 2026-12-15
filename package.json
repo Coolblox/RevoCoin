@@ -11,6 +11,7 @@
     "mine": "node src/cli.js mine",
     "wallet": "node src/cli.js wallet",
     "check:site": "node scripts/check-site.mjs",
+    "check:relays": "node scripts/check-relays.mjs",
     "assets": "node scripts/render-assets.mjs",
     "publish:github": "node scripts/publish-github.mjs",
     "publish:github:dry": "node scripts/publish-github.mjs --dry-run"

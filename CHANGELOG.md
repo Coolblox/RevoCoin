@@ -4,6 +4,16 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- A relay registry at `docs/relays.json`, a Node-only checker at
+  `scripts/check-relays.mjs`, and an offline test in `test/relays.test.js`. The
+  checker fetches every relay's `/status`, compares the genesis hash, and
+  reports height, mode, and mempool; `--strict` turns an offline relay into a
+  failure.
+- `docs/NODES.md`: how to run a node instead of renting a VPS, verify it against
+  the pinned genesis, announce it in the registry, and what not to do.
+
 ## [0.7.1] — 2026-12-15
 
 ### Added

@@ -35,9 +35,12 @@ documentation links.
 The relay is a wallet-free convenience seed run on maintainer hardware. It starts
 at sign-in and can be offline during reboots or power loss, so check `/status`
 before relying on it. **New to RevoCoin? [Start here](docs/START-HERE.md)** for the
-wallet download, seed backup, and a first mined block.
+wallet download, seed backup, and a first mined block. **Own a computer? [Run a
+node, not a VPS](docs/NODES.md)** and add it to the relay registry.
 
 - [Start here](docs/START-HERE.md)
+- [Run a node](docs/NODES.md)
+- [Relay registry](docs/relays.json)
 - [Website](https://coolblox.github.io/RevoCoin/)
 - [Public explorer](https://desktop-b5l3vi2.tail1fad98.ts.net:8443/)
 - [Latest release](https://github.com/Coolblox/RevoCoin/releases/latest)
@@ -328,6 +331,13 @@ fetch and validate the chain locally, then submit only their finished block. The
 Qt wallet can pull `/chain` from the same peers, import the best-work branch, and
 broadcast locally signed transactions and blocks. It only makes outbound
 requests.
+
+One relay is a single machine that can be switched off. More independent
+operators are the only real fix, and a paid VPS is not required:
+[`docs/NODES.md`](docs/NODES.md) covers a home-PC relay behind an outbound
+tunnel, a LAN-only node, and how to add an entry to
+[`docs/relays.json`](docs/relays.json). `node scripts/check-relays.mjs` verifies
+every registered relay against the pinned genesis.
 
 ## Consensus parameters
 
