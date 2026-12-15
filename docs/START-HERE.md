@@ -1,0 +1,203 @@
+# Start here
+
+RevoCoin (RVC) is an independent, fair-launch proof-of-work currency. It has its
+own genesis block, address format, ports, and data files, and it never connects
+to Bitcoin. The whole stack is readable and runnable: a C++20 node, a JavaScript
+reference implementation, a Qt desktop wallet, a built-in explorer, and a public
+block relay.
+
+> **Read this first.** RVC has no exchange listing and no reliable market price.
+> The software is unaudited and the proof-of-work target is intentionally easy,
+> so the chain is cheap to test and easy to attack. It is experimental currency,
+> not an investment or a store of value.
+
+## The live network right now
+
+| Item | Value |
+| --- | --- |
+| Public relay | `https://desktop-b5l3vi2.tail1fad98.ts.net` |
+| Live panel | `https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net` |
+| Mode | Public block relay: reads plus `POST /blocks`. No wallet, no `/mine`, no `/transactions`. |
+| Height at writing | 311 blocks |
+| Supply at writing | 15,550 RVC (311 × 50 RVC subsidy) |
+| Genesis | `00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0` |
+
+Check the current values yourself:
+
+```powershell
+curl.exe https://desktop-b5l3vi2.tail1fad98.ts.net/status
+curl.exe https://desktop-b5l3vi2.tail1fad98.ts.net/health
+```
+
+The relay is run by the maintainer on a home machine through Tailscale Funnel. It
+is a convenience seed, not a trusted service: your wallet fetches the chain and
+validates it locally. If it is offline, run your own node
+([`FREE.md`](FREE.md)) or ask in the issue tracker for the current relay.
+
+## 1. Get the wallet
+
+Download the latest Windows wallet from
+[the releases page](https://github.com/Coolblox/RevoCoin/releases/latest):
+
+| Asset | What it is |
+| --- | --- |
+| `revocoin-qt-windows-x64.zip` | Portable Qt 6 desktop wallet; unzip and run `revocoin-qt.exe`. No installer. |
+| `revocoin.exe` | Command-line node, miner, wallet, and relay. |
+| `SHA256SUMS.txt` | Checksums for every asset. |
+
+Verify before running:
+
+```powershell
+Get-FileHash .\revocoin-qt-windows-x64.zip -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+The two hashes must match. If they do not, delete the file and download it again.
+
+Linux and macOS users can build from source; see the
+[README](../README.md#build-the-c-node) and
+[`DEPLOY.md`](DEPLOY.md). There is no mobile wallet.
+
+## 2. Create your wallet
+
+1. Unzip the portable wallet anywhere you can write, for example
+   `C:\RevoCoin`.
+2. Run `revocoin-qt.exe`.
+3. Choose **Create HD wallet**.
+4. Optional: set a passphrase. There is no password reset. Without the seed
+   backup, a lost passphrase means lost coins.
+5. Click **Backup seed** and write down the **64-character hex seed** on paper.
+   RevoCoin HD wallets use a 32-byte hex seed, not BIP39 words. Anyone with that
+   seed controls every address and every coin in the wallet.
+6. Keep the seed offline. Never type it into a website, chat, or support message.
+   No maintainer will ever ask for it.
+
+The wallet stores its files in `%APPDATA%\RevoCoin\RevoCoin` and only makes
+outbound network connections.
+
+## 3. Connect to the live network
+
+1. Open the **Network** page.
+2. Paste the relay base URL:
+   `https://desktop-b5l3vi2.tail1fad98.ts.net`
+3. Click **Add**, then **Check peers**. It should report mode `public` and the
+   current height.
+4. Click **Sync now** and wait for the wallet height to match the relay height.
+
+The wallet pulls `/chain`, validates the proof-of-work and signatures locally,
+and imports the best-work branch. It never accepts inbound connections.
+
+## 4. Get RVC
+
+There is no exchange to buy from. Coins are mined, received from another person,
+or earned for work.
+
+### Mine one block with the wallet
+
+1. Sync to the current relay height first (step 3). Mining on a stale chain
+   creates a fork that the network will reject.
+2. Open the **Mining** page.
+3. Click **Mine 1 block**. The block reward is **50 RVC** and is credited to your
+   current receive address.
+4. The wallet broadcasts the finished block to the configured peer. Confirm the
+   height increased, both locally and on the relay.
+
+Mined coins are **coinbase outputs** and mature after **100 blocks**. They show
+as mining rewards immediately but are not spendable until then. On an easy chain
+that is minutes of mining, not days.
+
+### Mine with the CLI (more control)
+
+You need [Node.js 22+](https://nodejs.org/). Clone the repository and run:
+
+```powershell
+git clone https://github.com/Coolblox/RevoCoin.git
+cd RevoCoin
+node src/cli.js wallet hd-create my-wallet.json
+node src/cli.js wallet addresses my-wallet.json
+node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 1
+```
+
+The miner downloads the chain, replays and validates every block, mines locally,
+and submits only the finished block. It keeps its own chain copy in
+`data/miner.json` unless you pass `--data`.
+
+Useful variations:
+
+```powershell
+# Mine 10 blocks with a pause between them.
+node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 10 --interval 2
+
+# Keep mining until you stop it.
+node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 0
+```
+
+See [`MINING.md`](MINING.md) for rate limits, running your own relay, and
+protecting your home IP.
+
+### Receive from another person
+
+The **Receive** page creates a `revocoin:<address>?amount=...&label=...` request.
+Only trade with people you trust, and label any person-to-person trade **OTC**.
+An OTC trade is not an exchange price and does not create a market.
+
+## 5. Verify the chain yourself
+
+Do not trust the relay, the explorer, or this document:
+
+```powershell
+# Consensus self-test.
+.\build\Release\revocoin.exe selftest
+
+# Full C++ test suite.
+.\build\Release\revocoin_tests.exe
+
+# JavaScript reference tests.
+npm.cmd test
+```
+
+Run your own writable node and compare heights:
+
+```powershell
+node src/cli.js start --port 28444
+```
+
+Then open `http://127.0.0.1:28444/` for the explorer. If your height differs from
+the relay, check whether you are behind, not whether the relay is "official".
+
+## Safety and honest limits
+
+- **No price.** There is no listing, no market maker, and no reliable quote. Any
+  number you see is unofficial or OTC. Do not buy RVC expecting a return.
+- **No audit.** The code is readable and tested, but nobody has audited it.
+- **Easy proof-of-work.** Low difficulty means low cost to mine and low cost to
+  attack. Treat the chain as a testbed for a currency, not a vault.
+- **No recovery service.** Your seed is the only backup. Nobody can restore a
+  lost wallet.
+- **No official chat.** The project communicates through GitHub issues. Anyone
+  who DMs you first claiming to be support is a scammer.
+- **No premine.** The genesis output is zero and unspendable. Every spendable
+  coin comes from proof-of-work under a fixed halving schedule capped at
+  21,000,000 RVC.
+
+## Questions people ask
+
+| Question | Answer |
+| --- | --- |
+| Where can I buy RVC? | Nowhere official. There is no exchange listing. |
+| What is RVC worth? | There is no reliable market price. A price needs real buyers and sellers at a venue. |
+| Is this Bitcoin? | No. Separate genesis, addresses, ports, and files. It never connects to Bitcoin. |
+| Is there a premine or team allocation? | No. Genesis output is zero; all coins are mined. |
+| Why is mining so easy? | The target is intentionally easy for an experimental chain. That also makes it easy to attack. |
+| How many coins exist? | 50 RVC per block, halving every 210,000 blocks, capped at 21,000,000 RVC. |
+| When can I spend mined coins? | After 100 confirmations (coinbase maturity). |
+| Can I run a node or relay? | Yes. See [`FREE.md`](FREE.md) for the $0 path and [`DEPLOY.md`](DEPLOY.md) for deployment. |
+| Where do I report a bug? | [GitHub issues](https://github.com/Coolblox/RevoCoin/issues). Include your OS, version, and steps. |
+
+## Next
+
+- [Mine RVC and run a public relay](MINING.md)
+- [Run the whole project for $0](FREE.md)
+- [Read the whitepaper](WHITEPAPER.md)
+- [Market and listing reality](MARKET.md)
+- [Contribute](../CONTRIBUTING.md)

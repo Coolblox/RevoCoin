@@ -12,6 +12,13 @@ All notable changes to RevoCoin are documented here.
 - `scripts/free-relay-autostart.cmd` and `scripts/free-relay-stop.cmd`: one-time
   Task Scheduler setup so the Windows relay starts at sign-in, and a clean way
   to stop it.
+- `docs/START-HERE.md`: the newcomer path from wallet download to a first mined
+  block, with the live relay, seed-backup rules, coinbase maturity, and honest
+  limits.
+- `docs/ANNOUNCE.md`: ready-to-post launch copy for Bitcoin Talk, Reddit, X,
+  Discord, and GitHub, plus a weekly update template and a "do not say" list.
+- The website now links the wallet download and the start-here guide from the
+  hero, navigation, and documentation grid.
 - A $0 launch and listing budget rule in `docs/OUTREACH.md`; no paid listing,
   market-making deposit, or guaranteed volume is required to start.
 

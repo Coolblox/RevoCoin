@@ -25,8 +25,16 @@ spendable coin is mined.
 — the stable project page, with quick start, network status, parameters, and
 documentation links. The live explorer runs with your own node or a public relay.
 
+**New to RevoCoin? [Start here](docs/START-HERE.md).** The current public relay is
+`https://desktop-b5l3vi2.tail1fad98.ts.net`, and the
+[live panel](https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net)
+shows its height. The relay is a convenience seed run on maintainer hardware, not
+a trusted service.
+
+- [Start here](docs/START-HERE.md)
 - [Website](https://coolblox.github.io/RevoCoin/)
 - [Latest release](https://github.com/Coolblox/RevoCoin/releases/latest)
+- [Announcement drafts](docs/ANNOUNCE.md)
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)
