@@ -36,6 +36,7 @@ a trusted service.
 - [Website](https://coolblox.github.io/RevoCoin/)
 - [Latest release](https://github.com/Coolblox/RevoCoin/releases/latest)
 - [Announcement drafts](docs/ANNOUNCE.md)
+- [Announcements and questions](https://github.com/Coolblox/RevoCoin/discussions)
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)

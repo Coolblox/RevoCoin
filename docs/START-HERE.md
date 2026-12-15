@@ -149,6 +149,27 @@ The **Receive** page creates a `revocoin:<address>?amount=...&label=...` request
 Only trade with people you trust, and label any person-to-person trade **OTC**.
 An OTC trade is not an exchange price and does not create a market.
 
+### Pay someone when the relay is your only peer
+
+The public relay accepts finished blocks, not raw transactions. If it is your
+only peer, a payment waits in your local mempool until you mine it into a block:
+
+```powershell
+# Sender, after a synced `mine --node ...` run has written data/miner.json.
+node src/cli.js send --wallet my-wallet.json --to RECIPIENT_ADDRESS --amount 5 --fee 0.01 --data data/miner.json
+node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 1 --data data/miner.json
+```
+
+The second command fetches and validates the relay's chain, carries your
+mempool, mines the payment, and submits the finished block. The recipient syncs
+and can spend the output immediately; only coinbase rewards have the 100-block
+maturity. The fee goes to you because you mined the block.
+
+In the desktop wallet the same rule applies: **Send**, then **Mine 1 block** on
+the Mining page. This is a workaround for a small network, not a substitute for
+transaction relay between nodes. For ordinary propagation, connect two writable
+nodes with `--peer`; see [`MINING.md`](MINING.md).
+
 ## 5. Verify the chain yourself
 
 Do not trust the relay, the explorer, or this document:
@@ -182,8 +203,8 @@ the relay, check whether you are behind, not whether the relay is "official".
   attack. Treat the chain as a testbed for a currency, not a vault.
 - **No recovery service.** Your seed is the only backup. Nobody can restore a
   lost wallet.
-- **No official chat.** The project communicates through GitHub issues. Anyone
-  who DMs you first claiming to be support is a scammer.
+- **No official chat.** The project communicates through GitHub issues and
+  Discussions. Anyone who DMs you first claiming to be support is a scammer.
 - **No premine.** The genesis output is zero and unspendable. Every spendable
   coin comes from proof-of-work under a fixed halving schedule capped at
   21,000,000 RVC.
