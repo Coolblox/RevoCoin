@@ -4,6 +4,8 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-15
+
 ### Added
 
 - `docs/FREE.md` and `scripts/free-relay.ps1` / `scripts/free-relay.cmd`: a
@@ -29,9 +31,16 @@ All notable changes to RevoCoin are documented here.
   carries a Shields.io chain-height badge that reads the public relay.
 - A $0 launch and listing budget rule in `docs/OUTREACH.md`; no paid listing,
   market-making deposit, or guaranteed volume is required to start.
+- A **Use public relay** button on the Qt wallet's Network page. It adds the
+  maintainer's relay as a convenience seed in one click; the relay remains
+  removable and replaceable.
 
 ### Changed
 
+- The Qt Send page now reports what actually happened to a transaction. If every
+  configured peer rejects it — as a public relay does for raw transactions — the
+  wallet says the payment is in the local mempool and tells the user to mine one
+  block, instead of claiming it was broadcast.
 - The README, website, mining guide, deployment guide, and market plan now point
   to the free relay path and explain its limits.
 

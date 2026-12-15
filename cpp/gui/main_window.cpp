@@ -72,12 +72,13 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.0"
+#define REVOCOIN_VERSION "0.7.1"
 #endif
 
 namespace {
 
 constexpr std::int64_t DEFAULT_FEE = 1'000; // 0.00001000 RVC
+constexpr auto PUBLIC_RELAY = "https://desktop-b5l3vi2.tail1fad98.ts.net";
 
 QString version_text() { return QStringLiteral(REVOCOIN_VERSION); }
 
@@ -1074,6 +1075,15 @@ QWidget* MainWindow::build_network_page() {
     add_row->addWidget(peer_input_, 1);
     add_row->addWidget(add_peer_button);
     peers_body->addLayout(add_row);
+    auto* preset_row = new QHBoxLayout;
+    auto* public_relay_button = button(QStringLiteral("Use public relay"), QStringLiteral("ghost"));
+    preset_row->addWidget(public_relay_button);
+    preset_row->addStretch();
+    peers_body->addLayout(preset_row);
+    peers_body->addWidget(wrapping_label(
+        QStringLiteral("One-click seed: the maintainer's public relay at desktop-b5l3vi2.tail1fad98.ts.net. "
+                       "It can be offline; remove it and add another relay if you prefer."),
+        QStringLiteral("fine")));
     auto* peer_actions = new QHBoxLayout;
     auto* remove_peer_button = button(QStringLiteral("Remove selected"), QStringLiteral("danger"));
     peer_actions->addWidget(remove_peer_button);
@@ -1117,6 +1127,10 @@ QWidget* MainWindow::build_network_page() {
     connect(sync_button_, &QPushButton::clicked, this, [this] { sync_peers(true); });
     connect(check_button_, &QPushButton::clicked, this, [this] { check_peers(); });
     connect(add_peer_button, &QPushButton::clicked, this, [this] { add_peer(); });
+    connect(public_relay_button, &QPushButton::clicked, this, [this] {
+        peer_input_->setText(QString::fromUtf8(PUBLIC_RELAY));
+        add_peer();
+    });
     connect(peer_input_, &QLineEdit::returnPressed, this, [this] { add_peer(); });
     connect(remove_peer_button, &QPushButton::clicked, this, [this] { remove_peer(); });
     connect(mine_one_, &QPushButton::clicked, this, [this] { mine_blocks(1); });
@@ -2369,15 +2383,37 @@ void MainWindow::send_payment() {
 
         save_state();
         refresh();
-        broadcast_transaction(transaction);
         const auto txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
         send_status_->setText(QStringLiteral("Payment signed locally. Transaction %1 is pending in the mempool.")
                                   .arg(short_text(txid, 12)));
-        send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+        send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
         send_amount_->clear();
         send_to_->clear();
         update_send_summary();
-        statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1 peer(s)").arg(peers_.size()), 5000);
+        statusBar()->showMessage(QStringLiteral("Broadcasting transaction to %1 peer(s)...").arg(peers_.size()), 5000);
+        broadcast_transaction(transaction, [this](int accepted, int total) {
+            if (total == 0) {
+                send_status_->setText(QStringLiteral(
+                    "Payment is in your local mempool. Add a relay on the Network page, or open Mining and "
+                    "mine 1 block to confirm it."));
+                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+                statusBar()->showMessage(QStringLiteral("No relay configured; the payment stays local until mined"), 8000);
+                return;
+            }
+            if (accepted == 0) {
+                send_status_->setText(QStringLiteral(
+                    "Payment is in your local mempool. Public relays reject raw transactions: open Mining and "
+                    "mine 1 block to confirm it."));
+                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+                statusBar()->showMessage(QStringLiteral("Relay rejected the transaction; mine 1 block to confirm it"), 8000);
+                return;
+            }
+            send_status_->setText(QStringLiteral(
+                "Payment broadcast to %1 of %2 peer(s). It confirms when a block includes it.")
+                                      .arg(accepted).arg(total));
+            send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+            statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1 of %2 peer(s)").arg(accepted).arg(total), 5000);
+        });
     } catch (const std::exception& error) {
         send_status_->setText(QStringLiteral("Payment failed: ") + QString::fromUtf8(error.what()));
         send_status_->setStyleSheet(QStringLiteral("color: #ff8b8b;"));
@@ -2560,18 +2596,31 @@ void MainWindow::broadcast_block(const revocoin::Block& block) {
     }
 }
 
-void MainWindow::broadcast_transaction(const revocoin::SignedTransaction& transaction) {
-    if (peers_.isEmpty()) return;
+void MainWindow::broadcast_transaction(const revocoin::SignedTransaction& transaction,
+                                       std::function<void(int, int)> done) {
+    if (peers_.isEmpty()) {
+        if (done) done(0, 0);
+        return;
+    }
     const auto body = QByteArray::fromStdString(revocoin::p2p::encode_transaction(transaction));
+    const int total = peers_.size();
+    auto remaining = std::make_shared<int>(total);
+    auto accepted = std::make_shared<int>(0);
     for (const auto& peer : peers_) {
         QNetworkRequest request{QUrl(peer + QStringLiteral("/transactions"))};
         request.setTransferTimeout(10'000);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         auto* reply = network_->post(request, body);
-        connect(reply, &QNetworkReply::finished, this, [this, reply] {
-            if (reply->error() != QNetworkReply::NoError) ++sync_broadcasts_;
-            reply->deleteLater();
-        });
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, remaining, accepted, total, done] {
+                    if (reply->error() == QNetworkReply::NoError) {
+                        ++*accepted;
+                    } else {
+                        ++sync_broadcasts_;
+                    }
+                    reply->deleteLater();
+                    if (--*remaining == 0 && done) done(*accepted, total);
+                });
     }
 }
 

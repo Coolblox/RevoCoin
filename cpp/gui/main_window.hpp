@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QVector>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -111,7 +112,8 @@ private:
     void add_peer();
     void remove_peer();
     void broadcast_block(const revocoin::Block& block);
-    void broadcast_transaction(const revocoin::SignedTransaction& transaction);
+    void broadcast_transaction(const revocoin::SignedTransaction& transaction,
+                               std::function<void(int accepted, int total)> done = {});
     void finish_sync();
     void set_sync_busy(bool busy);
 

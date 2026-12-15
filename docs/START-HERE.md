@@ -80,10 +80,10 @@ outbound network connections.
 ## 3. Connect to the live network
 
 1. Open the **Network** page.
-2. Paste the relay base URL:
-   `https://desktop-b5l3vi2.tail1fad98.ts.net`
-3. Click **Add**, then **Check peers**. It should report mode `public` and the
-   current height.
+2. Click **Use public relay**. It adds
+   `https://desktop-b5l3vi2.tail1fad98.ts.net` in one click. On a build older
+   than v0.7.1, paste that URL and click **Add** instead.
+3. Click **Check peers**. It should report mode `public` and the current height.
 4. Click **Sync now** and wait for the wallet height to match the relay height.
 
 The wallet pulls `/chain`, validates the proof-of-work and signatures locally,

@@ -259,7 +259,7 @@ Experimental currency, not an investment.
 **Title**
 
 ```text
-RevoCoin is live: v0.7.0 wallet, public relay, and how to start
+RevoCoin is live: v0.7.1 wallet, public relay, and how to start
 ```
 
 **Body**

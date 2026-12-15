@@ -1,6 +1,6 @@
 # Launch, listing, and liquidity execution plan
 
-This is the operator-facing checklist for turning the v0.7.0 release into real
+This is the operator-facing checklist for turning the v0.7.1 release into real
 usage and, eventually, a real market price. It contains no promises and no
 growth hacks. Every step below can be done honestly, and every template is
 written to be safe to send as-is.
@@ -23,7 +23,7 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [ ] v0.7.0 is tagged, published, and the portable Qt ZIP runs on a clean
+- [ ] v0.7.1 is tagged, published, and the portable Qt ZIP runs on a clean
       Windows machine.
 - [ ] GitHub description, topics, homepage, and social preview are set.
 - [ ] `https://coolblox.github.io/RevoCoin/` is live and `npm run check:site`
@@ -242,7 +242,7 @@ also run your own node and submit blocks. Feedback and bug reports welcome.
 ### 3. X / short announcement thread
 
 ```text
-RevoCoin v0.7.0 is out: an independent, fair-launch proof-of-work currency with
+RevoCoin v0.7.1 is out: an independent, fair-launch proof-of-work currency with
 a rebuilt Qt desktop wallet, its own C++20 and JavaScript nodes, and a block
 explorer. No premine. No token sale. Every coin is mined.
 
