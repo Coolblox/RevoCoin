@@ -18,6 +18,10 @@ or require a minimum account age. Follow them; do not argue with moderators.
 
 ## Canonical facts block
 
+Refresh **height** and **supply** from
+`https://desktop-b5l3vi2.tail1fad98.ts.net/status` immediately before posting;
+the values below are a snapshot from launch day.
+
 Use these numbers and links consistently:
 
 ```text
