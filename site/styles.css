@@ -260,6 +260,8 @@ p { margin: 0; color: var(--muted); }
   line-height: 1.68;
 }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 28px; }
+.hero-live { margin: 22px 0 0; font-size: 14px; color: var(--muted); }
+.hero-live a { font-weight: 700; }
 .trust-list {
   display: flex;
   flex-wrap: wrap;

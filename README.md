@@ -3,6 +3,7 @@
 [![CI](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/ci.yml)
 [![Pages](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/Coolblox/RevoCoin/actions/workflows/pages.yml)
 [![Latest release](https://img.shields.io/github/v/release/Coolblox/RevoCoin?label=release&sort=semver)](https://github.com/Coolblox/RevoCoin/releases/latest)
+[![Chain height](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdesktop-b5l3vi2.tail1fad98.ts.net%2Fstatus&query=%24.height&label=chain%20height&color=f7931a)](https://desktop-b5l3vi2.tail1fad98.ts.net/status)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **An independent, fair-launch proof-of-work currency.**

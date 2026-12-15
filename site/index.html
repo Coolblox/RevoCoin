@@ -77,6 +77,7 @@
           <li>No token sale</li>
           <li>No Bitcoin connection</li>
         </ul>
+        <p class="hero-live"><a href="./?relay=https://desktop-b5l3vi2.tail1fad98.ts.net">See the live chain — height, supply, and mode <span aria-hidden="true">→</span></a></p>
       </div>
 
       <div class="hero-card" aria-label="Quick start terminal">
@@ -196,7 +197,7 @@ cmake --build build --config Release</code></pre>
       <div class="section-head">
         <p class="eyebrow">Network</p>
         <h2>The homepage is static. The chain is not.</h2>
-        <p class="section-lede">GitHub Pages cannot host a node, so the live panel stays honest: it reads a relay only when one is configured. Point it at your own public relay, or run the explorer locally.</p>
+        <p class="section-lede">GitHub Pages cannot host a node, so the live panel stays honest: it reads a relay only when one is configured. The maintainer's public relay is online now; you can also point the panel at your own relay or a local explorer.</p>
       </div>
       <div class="network-grid">
         <div class="status-card" id="status-card" data-state="unconfigured" aria-live="polite">
@@ -229,7 +230,8 @@ cmake --build build --config Release</code></pre>
             <li><strong>Cross-origin by design.</strong> Public and read-only nodes return <code>Access-Control-Allow-Origin: *</code> on GET requests. Mutation responses do not carry the wildcard.</li>
           </ul>
           <div class="network-actions">
-            <a class="button small" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/MINING.md">Run a relay</a>
+            <a class="button small" href="./?relay=https://desktop-b5l3vi2.tail1fad98.ts.net">Open the live panel</a>
+            <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/MINING.md">Run a relay</a>
             <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">Free relay ($0)</a>
             <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">Deployment guide</a>
           </div>
