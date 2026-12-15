@@ -9,6 +9,9 @@ All notable changes to RevoCoin are documented here.
 - `docs/FREE.md` and `scripts/free-relay.ps1` / `scripts/free-relay.cmd`: a
   zero-cost public relay path using Tailscale Funnel on hardware you already
   own, plus Oracle Always Free and other no-cost options.
+- `scripts/free-relay-autostart.cmd` and `scripts/free-relay-stop.cmd`: one-time
+  Task Scheduler setup so the Windows relay starts at sign-in, and a clean way
+  to stop it.
 - A $0 launch and listing budget rule in `docs/OUTREACH.md`; no paid listing,
   market-making deposit, or guaranteed volume is required to start.
 

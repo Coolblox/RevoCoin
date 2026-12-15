@@ -94,13 +94,28 @@ curl.exe https://<machine>.<tailnet>.ts.net/health
 ### 3. Keep it running
 
 The relay must be running whenever you want the URL to serve the chain. On
-Windows, create a Task Scheduler task that runs at logon:
+Windows, double-click `scripts/free-relay-autostart.cmd` and approve the UAC
+prompt once. It registers a **RevoCoin Free Relay** task that starts the relay
+hidden at every sign-in. `scripts/free-relay-stop.cmd` stops it again, and
+`scripts/free-relay.cmd` runs it in the foreground for debugging.
+
+To do it by hand, create a Task Scheduler task that runs at logon:
 
 ```text
 Program:   powershell.exe
-Arguments: -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\RevoCoin\scripts\free-relay.ps1"
+Arguments: -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\to\RevoCoin\scripts\free-relay.ps1"
 Start in:  C:\path\to\RevoCoin
 ```
+
+If you have an existing wallet chain file, stop the writable node and copy the
+chain (not the wallet) into the relay data folder before starting the relay:
+
+```powershell
+Copy-Item "$env:APPDATA\RevoCoin\RevoCoin\revocoin-chain.dat" "data\free-relay\relay-chain.dat"
+```
+
+The relay validates the chain on load and serves it read-only to everyone.
+
 
 On Linux, use a user service and enable lingering so it starts without a login:
 
