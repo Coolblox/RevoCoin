@@ -116,6 +116,17 @@ Copy-Item "$env:APPDATA\RevoCoin\RevoCoin\revocoin-chain.dat" "data\free-relay\r
 
 The relay validates the chain on load and serves it read-only to everyone.
 
+If you cannot approve an Administrator prompt, the Startup folder works without
+UAC: create `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\RevoCoin
+Relay.vbs` containing
+
+```vbscript
+Set shell = CreateObject("WScript.Shell")
+shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""C:\path\to\RevoCoin\scripts\free-relay.ps1""", 0, False
+```
+
+It starts the relay hidden at every sign-in.
+
 
 On Linux, use a user service and enable lingering so it starts without a login:
 
