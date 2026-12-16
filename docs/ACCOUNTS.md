@@ -137,11 +137,13 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Credentials and security
 
-- Account passwords, X and Reddit authenticator secrets, and backup codes live
-  in a private temporary credential store outside the repository.
-- Before handoff, the private store must be moved into a password manager or a
-  DPAPI-encrypted local bundle owned by the Windows user, and plaintext copies
-  deleted.
+- Account passwords, X and Reddit authenticator secrets, and backup codes were
+  moved into a Windows DPAPI-encrypted bundle under the user's `Documents`
+  folder, outside the repository. A helper script there opens it in Notepad for
+  the signed-in Windows user. Plaintext temporary copies were deleted.
+- The bundle can only be decrypted by the same Windows user on this PC. Move
+  the secrets into a password manager and keep offline recovery codes so a
+  Windows profile loss does not lock the accounts out.
 - The project email is the single point of failure. Add a recovery email or
   phone and save the account passwords offline. Never commit credentials.
 - Never post wallet seed phrases, private keys, or wallet files anywhere.
@@ -155,4 +157,5 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 - [ ] Reddit community `r/RevoCoin` created after the account is old enough
 - [ ] X launch thread posted with refreshed height and supply
 - [ ] Reddit launch post in a venue that allows it
-- [ ] Credentials moved into encrypted offline storage; plaintext temp copies removed
+- [ ] Move secrets into the user's password manager and store recovery codes offline
+- [x] Credentials encrypted with Windows DPAPI outside the repo; plaintext temp copies removed
