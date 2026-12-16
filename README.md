@@ -45,6 +45,7 @@ node, not a VPS](docs/NODES.md)** and add it to the relay registry.
 - [Public explorer](https://desktop-b5l3vi2.tail1fad98.ts.net:8443/)
 - [Latest release](https://github.com/Coolblox/RevoCoin/releases/latest)
 - [Announcement drafts](docs/ANNOUNCE.md)
+- [Social accounts and profile kit](docs/ACCOUNTS.md)
 - [Announcements and questions](https://github.com/Coolblox/RevoCoin/discussions)
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
