@@ -1,152 +1,158 @@
-# Social accounts and profile kit
+# Official accounts and profile kit
 
-Plan for the official RevoCoin (RVC) accounts. **No account has been created yet.**
-X and Reddit require a user-owned email or phone plus a verification code; this
-machine cannot receive those codes, and fabricated emails or CAPTCHA bypasses are
-not used. Bitcoin Talk requires a working email and two CAPTCHAs solved by a
-person.
+Status on 2026-12-16. This file records public account information only. Passwords,
+authenticator secrets, and backup codes are **not** stored in this repository.
 
-The handle checks below were run on 2026-12-16. Re-check at signup; names can be
-taken at any time.
+## Created accounts
 
-## Handles
+| Service | Identity | Status | 2FA |
+| --- | --- | --- | --- |
+| Email | `revocoin.rvc@gmail.com` | Created and signed in. Display name `RevoCoin RVC`; birth date 1990-01-01; gender rather not say. Recovery email and phone not added yet. | Google account protections left at defaults; recovery setup incomplete. |
+| X | [`@RevoCoinRVC`](https://x.com/RevoCoinRVC) | Created, email verified, profile and artwork live. | Authenticator app enabled; backup code saved privately. |
+| Reddit | [`u/RevoCoinRVC`](https://www.reddit.com/user/RevoCoinRVC/) | Created, email verified, profile and artwork live. | Authenticator app enabled; 10 backup codes saved privately. |
+| Bitcoin Talk | `RevoCoinRVC` (planned) | Registration form filled, including username, email, and password. **Waiting for a person to solve the visual CAPTCHA and reCAPTCHA and submit it.** No account exists yet. | Not available until registration completes. |
 
-| Platform | Preferred handle | Backup handles | Status on 2026-12-16 | Signup requirement |
-| --- | --- | --- | --- | --- |
-| X | `@RevoCoinRVC` | `@RevoCoinProject`, `@RVC_Coin` | Free. `@RevoCoin` is taken (dormant since July 2014). | Email or phone + code; new accounts may be asked for a phone. |
-| Reddit | `u/RevoCoinRVC` | `u/RevoCoin_RVC` | Free. `u/RevoCoin` exists. | Phone, Apple, or email + verification. |
-| Bitcoin Talk | `RevoCoinRVC` | `RevoCoin_RVC` | No profile found for `RevoCoinRVC`. | Working email (recommended), visual CAPTCHA, reCAPTCHA. |
-| Reddit subreddit | `r/RevoCoin` | `r/RevoCoinRVC` | Existence not confirmed; Reddit blocks automated lookups. Try `r/RevoCoin` at creation. | Requires a Reddit account; new accounts may be rate-limited. |
+Handles were chosen to match across platforms. Never buy followers, engagement,
+volume, or promotion; never mass-DM; never ask for a seed phrase or private key.
+Do not run signup or posting bots.
 
-Rules for the handles:
+## Live profiles
 
-- Use the same handle everywhere so people can verify the account is the project.
-- Put the website and repository in every profile that allows links.
-- Never buy followers, engagement, volume, or promotion.
-- Never mass-DM, DM first, or ask anyone for a seed phrase.
-- Do not run signup or posting bots. Automation that violates a platform's terms
-  puts the official handle at risk.
+### X
+
+- **Handle:** `@RevoCoinRVC`
+- **Display name:** `RevoCoin (RVC)`
+- **Location:** `Independent`
+- **Website:** `https://coolblox.github.io/RevoCoin/`
+- **Bio (153 characters):**
+
+  ```text
+  Independent proof-of-work currency. Fair launch: no premine, no founder allocation, no token sale. Experimental, unaudited, no listing or reliable price.
+  ```
+
+- **Artwork:** `site/social/avatar-400.png` uploaded as avatar;
+  `site/social/banner-1500x500.png` uploaded as header. Both were checked live
+  on the public profile.
+- **2FA:** authenticator app enabled and verified. The backup code is kept only
+  in the private credential file.
+
+### Reddit
+
+- **Username:** `u/RevoCoinRVC`
+- **Display name:** `RevoCoin (RVC)`
+- **About (200 characters, the profile maximum):**
+
+  ```text
+  Maintainer account for RevoCoin (RVC), independent SHA-256d PoW currency. No premine, no founder allocation, no token sale. Experimental, unaudited, no listing or reliable price. Relay may be offline.
+  ```
+
+- **Artwork:** the RevoCoin avatar and banner were rendered into Reddit's upload
+  inputs. Reddit serves the profile avatar at 256x256 and crops the banner to
+  1280x384; both were checked visually after saving.
+- **2FA:** authenticator app enabled and verified. Ten backup codes are kept
+  only in the private credential file.
+
+## Pending steps
+
+### Reddit community
+
+`r/RevoCoin` does not exist: a Reddit community search returned no matching
+subreddit, and opening the subreddit redirected to search results. Two creation
+attempts from the brand-new `u/RevoCoinRVC` account were rejected with Reddit's
+generic "please wait a few seconds and try again" and "That was a tricky one"
+messages. Do not retry in a loop or try to work around the limit. Wait for the
+account to age, then try `r/RevoCoin` again with the copy below; use
+`r/RevoCoinRVC` only if the first choice is taken.
+
+**Proposed title:** `RevoCoin (RVC) — independent proof-of-work currency`
+
+**Proposed description:**
+
+```text
+Official updates for RevoCoin (RVC): an independent SHA-256d proof-of-work currency with its own genesis, addresses, ports, and files. Fair launch: no premine, no founder allocation, no token sale. Experimental, unaudited, no exchange listing, no reliable price. Maintainer-run: u/RevoCoinRVC. Relay and explorer may be offline.
+```
+
+Use the community only for release notes, network updates, and technical
+questions from `docs/ANNOUNCE.md`, never for price talk.
+
+### Bitcoin Talk
+
+The registration page at `https://bitcointalk.org/index.php?action=register` is
+filled with:
+
+- **Username:** `RevoCoinRVC`
+- **Email:** `revocoin.rvc@gmail.com`
+- **Hide email address from public:** checked
+- **Password / Verify password:** filled from the private credential file
+
+A person must type the letters from the visual verification image, complete the
+reCAPTCHA, and click **Register**. If the forum asks for email confirmation after
+signup, open the message sent to `revocoin.rvc@gmail.com`. Once registered:
+
+- **Avatar:** `site/social/avatar-400.png`
+- **Personal text:** `Maintainer of RevoCoin (RVC)`
+- **Website:** `https://coolblox.github.io/RevoCoin/`
+- **Signature (if unlocked):**
+  `RevoCoin (RVC): independent SHA-256d PoW, no premine. Experimental, unaudited, no listing, no reliable price.`
+- **First post:** the Bitcoin Talk draft in `docs/ANNOUNCE.md`, as a new topic
+  in **Announcements (Altcoins)**. Refresh height and supply from
+  `https://desktop-b5l3vi2.tail1fad98.ts.net/status` immediately before posting.
+
+New Bitcoin Talk accounts are often restricted at first. Follow the forum's
+prompts and rules; do not pad posts to raise activity.
 
 ## Profile assets
 
-Rendered from the existing RevoCoin logo; no new artwork or stock assets.
+Rendered from the existing RevoCoin logo; no stock artwork.
 
 | File | Size | Use |
 | --- | --- | --- |
 | `site/social/avatar-400.png` | 400x400 | X avatar, Reddit avatar, Bitcoin Talk avatar |
 | `site/social/banner-1500x500.png` | 1500x500 | X header, Reddit profile banner |
 
-## Profile copy
+## Launch posts
 
-### X
+Use `docs/ANNOUNCE.md` for the canonical facts block and drafts. Before every
+post, refresh the live values:
 
-- **Display name:** `RevoCoin (RVC)`
-- **Avatar:** `site/social/avatar-400.png`
-- **Header:** `site/social/banner-1500x500.png`
-- **Bio (fits the 160-character limit):**
+```powershell
+Invoke-RestMethod https://desktop-b5l3vi2.tail1fad98.ts.net/status
+```
 
-  ```text
-  Independent proof-of-work currency. Fair launch: no premine, no founder allocation, no token sale. Experimental, unaudited, no listing or reliable price.
-  ```
+Use `height` for the block height and divide `unspent` by `100000000` for the
+supply in RVC. A snapshot from launch day is height 311, supply 15,550 RVC.
 
-- **Website:** `https://coolblox.github.io/RevoCoin/`
-- **Location:** leave blank or `Independent`
+Posting order once Bitcoin Talk registration is complete:
 
-### Reddit
+1. **Bitcoin Talk thread** in Announcements (Altcoins).
+2. **X thread** from `@RevoCoinRVC` using the six-post draft in
+   `docs/ANNOUNCE.md`.
+3. **Reddit post** only where rules allow it, starting with the project
+   community once subreddit creation succeeds. Do not cross-post the same text
+   to many communities on the same day.
 
-- **Username:** `u/RevoCoinRVC`
-- **Display name:** `RevoCoin (RVC)`
-- **Avatar:** `site/social/avatar-400.png`
-- **Banner:** `site/social/banner-1500x500.png`
-- **About:**
+Every post must disclose that the poster is the maintainer and include the
+status line: no exchange listing, no reliable price, unaudited software,
+intentionally easy proof-of-work, experimental currency and not an investment.
 
-  ```text
-  Maintainer-run account for RevoCoin (RVC), an independent SHA-256d proof-of-work currency with its own genesis, addresses, ports, and files. No premine, no founder allocation, no token sale. Experimental, unaudited software with no exchange listing and no reliable price. The relay and explorer run on maintainer hardware and can be offline.
-  ```
+## Credentials and security
 
-- **Subreddit (only if free):** `r/RevoCoin`, else `r/RevoCoinRVC`. Use the same
-  title and description as above. Use it for release notes and weekly updates
-  from `docs/ANNOUNCE.md`, not for price talk. If Reddit blocks creation from a
-  new account, wait for the account to age instead of working around the limit.
-
-### Bitcoin Talk
-
-- **Username:** `RevoCoinRVC`
-- **Avatar:** `site/social/avatar-400.png`
-- **Personal text:** `Maintainer of RevoCoin (RVC)`
-- **Website:** `https://coolblox.github.io/RevoCoin/`
-- **Signature:** `RevoCoin (RVC): independent SHA-256d PoW, no premine. Experimental, unaudited, no listing, no reliable price.` (if the forum has unlocked signatures for the account)
-- **First post:** the Bitcoin Talk draft in `docs/ANNOUNCE.md`, as a new topic
-  in **Announcements (Altcoins)**. Refresh the height and supply from
-  `https://desktop-b5l3vi2.tail1fad98.ts.net/status` before posting.
-
-New Bitcoin Talk accounts are often rate-limited or restricted at first. Follow
-the forum's prompts and rules; do not pad posts to raise activity.
-
-## First posts
-
-Post in this order so the project account has a home to link to:
-
-1. **Bitcoin Talk thread** — post the `docs/ANNOUNCE.md` draft in Announcements
-   (Altcoins) once the account can post.
-2. **X thread** — post the six-post `docs/ANNOUNCE.md` X thread, or this single
-   launch post with the site link:
-
-   ```text
-   RevoCoin (RVC) is live: an independent proof-of-work currency with no premine, its own genesis, and a public relay. It does not connect to Bitcoin.
-
-   Experimental, unaudited, no exchange listing, no reliable price.
-
-   https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
-   ```
-
-3. **Reddit** — use the Reddit draft in `docs/ANNOUNCE.md`. Post it in the
-   project subreddit first. Do not cross-post the same text to many communities
-   on the same day, and only post in communities whose rules allow project
-   announcements.
-
-Every post must include the honest status line: no listing, no reliable price,
-unaudited software, easy proof-of-work, experimental currency and not an
-investment. Disclose that you are the maintainer.
-
-## Security setup
-
-Do these before posting anything:
-
-- Use a **user-owned email** that will stay under the user's control. Do not use
-  a disposable mailbox; losing the email loses the accounts.
-- Use a unique password for each account, stored in a password manager. Do not
-  put passwords, codes, or backup codes in this repository.
-- Enable two-factor authentication where offered, preferably with an
-  authenticator app. Save backup codes offline.
-- Add every account as a recovery method for the project email, and keep a
-  written recovery plan. The project email is the single point of failure.
-- Never post wallet seed phrases, private keys, or wallet files anywhere. Social
-  accounts do not need them.
-- Use the same operating account (the signed-in Windows user) so the browser
-  session and password manager stay consistent.
-
-## What the maintainer must do (handoff)
-
-The parts that cannot be automated are small:
-
-1. Provide a **real email address** the user controls. X may also require a
-   phone number; Reddit may offer phone, Apple, or email. Use the user's own.
-2. At signup, enter the **verification code** sent to that email or phone.
-3. Solve the **CAPTCHA** prompts, especially the two on Bitcoin Talk.
-4. Save the account password and backup codes in the password manager.
-
-After that, the assistant can fill in profiles, upload the avatar and banner,
-and prepare or post the drafts from `docs/ANNOUNCE.md`.
+- Account passwords, X and Reddit authenticator secrets, and backup codes live
+  in a private temporary credential store outside the repository.
+- Before handoff, the private store must be moved into a password manager or a
+  DPAPI-encrypted local bundle owned by the Windows user, and plaintext copies
+  deleted.
+- The project email is the single point of failure. Add a recovery email or
+  phone and save the account passwords offline. Never commit credentials.
+- Never post wallet seed phrases, private keys, or wallet files anywhere.
 
 ## Status checklist
 
-- [ ] User email chosen (and phone available if X or Reddit asks)
-- [ ] X `@RevoCoinRVC` created, verified, 2FA on, profile complete
-- [ ] Reddit `u/RevoCoinRVC` created, verified, 2FA on, profile complete
-- [ ] Bitcoin Talk `RevoCoinRVC` created, profile complete, thread posted
-- [ ] Subreddit created if available
-- [ ] X launch thread posted with live relay and explorer links
-- [ ] Reddit launch post made in a venue that allows it
-- [ ] Height and supply refreshed immediately before each post
-- [ ] Backup codes saved offline and not committed
+- [x] Project email `revocoin.rvc@gmail.com` created
+- [x] X `@RevoCoinRVC` created, email verified, 2FA on, profile complete
+- [x] Reddit `u/RevoCoinRVC` created, email verified, 2FA on, profile complete
+- [ ] Bitcoin Talk `RevoCoinRVC`: human CAPTCHA step, then profile and first thread
+- [ ] Reddit community `r/RevoCoin` created after the account is old enough
+- [ ] X launch thread posted with refreshed height and supply
+- [ ] Reddit launch post in a venue that allows it
+- [ ] Credentials moved into encrypted offline storage; plaintext temp copies removed
