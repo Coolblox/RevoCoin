@@ -64,6 +64,10 @@ messages. Do not retry in a loop or try to work around the limit. Wait for the
 account to age, then try `r/RevoCoin` again with the copy below; use
 `r/RevoCoinRVC` only if the first choice is taken.
 
+**Status 2026-12-17:** the account is less than one day old, so community
+creation and the Reddit launch post remain deferred. Check account age before
+any retry; do not attempt creation repeatedly.
+
 **Proposed title:** `RevoCoin (RVC) — independent proof-of-work currency`
 
 **Proposed description:**
@@ -127,7 +131,10 @@ Published launch posts:
    - https://x.com/RevoCoinRVC/status/2133580569963352233
 3. **Reddit post** only where rules allow it, starting with the project
    community once subreddit creation succeeds. Do not cross-post the same text
-   to many communities on the same day.
+   to many communities on the same day. Deferred until the account has some age.
+4. **Weekly status log:** first log posted 2026-12-17 in Announcements:
+   https://github.com/Coolblox/RevoCoin/discussions/4 (indexed in
+   [`STATUS.md`](STATUS.md)).
 
 Every post must disclose that the poster is the maintainer and include the
 status line: no exchange listing, no reliable price, unaudited software,

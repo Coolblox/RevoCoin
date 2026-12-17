@@ -47,6 +47,7 @@ node, not a VPS](docs/NODES.md)** and add it to the relay registry.
 - [Announcement drafts](docs/ANNOUNCE.md)
 - [Social accounts and profile kit](docs/ACCOUNTS.md)
 - [Announcements and questions](https://github.com/Coolblox/RevoCoin/discussions)
+- [Weekly status logs](docs/STATUS.md)
 - [Whitepaper](docs/WHITEPAPER.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Launch kit](docs/LAUNCH.md)

@@ -94,14 +94,23 @@ curl.exe https://<machine>.<tailnet>.ts.net/health
 ### 3. Keep it running
 
 The relay must be running whenever you want the URL to serve the chain. On
-Windows, double-click `scripts/free-relay-autostart.cmd`. It registers a
-per-user **RevoCoin Relay Watchdog** task with no Administrator prompt. The task
-starts at every sign-in and checks every minute; the watchdog checks the relay
-every 30 seconds and restarts it if the node exits. It logs to
-`data/free-relay/relay-watchdog.log`, and the relay's own output is kept in
-`data/free-relay/relay.log`. `scripts/free-relay-stop.cmd` disables the task and
-stops the watchdog, relay, and explorer, and `scripts/free-relay.cmd` runs the
-relay in the foreground for debugging.
+Windows, double-click `scripts/free-relay-autostart.cmd`. It registers two
+per-user Scheduled Tasks with no Administrator prompt:
+
+- **RevoCoin Relay Watchdog** starts at every sign-in and checks every minute;
+  the watchdog checks the relay and explorer every 30 seconds and restarts
+  whichever has exited. It logs to `data/free-relay/relay-watchdog.log`, and the
+  relay's own output is kept in `data/free-relay/relay.log`.
+- **RevoCoin Relay Health** runs at sign-in and hourly. It checks the relay's
+  `/status` and the explorer's index on loopback, records free disk space, and
+  keeps one local copy per day of `data/free-relay/relay-chain.dat` in
+  `data/free-relay/backups/` (14 days retained). The log is
+  `data/free-relay/relay-health.log`. It needs no wallet and makes no external
+  requests.
+
+`scripts/free-relay-stop.cmd` disables both tasks and stops the watchdog, relay,
+and explorer, and `scripts/free-relay.cmd` runs the relay in the foreground for
+debugging.
 
 To do it by hand, run:
 
@@ -109,13 +118,18 @@ To do it by hand, run:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-relay-task.ps1
 ```
 
-It creates a logon trigger plus a one-minute repetition, with
+It creates a logon trigger plus a one-minute repetition for the watchdog, with
 `MultipleInstances=IgnoreNew` so the repeat only replaces a watchdog that is no
-longer running. Remove it with:
+longer running, and adds the health task with a logon trigger and an hourly
+repetition. Pass `-HealthOnly` to register just the health task without touching
+a running watchdog. Remove both with:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-relay-task.ps1 -Uninstall
 ```
+
+The health backup stays on the same PC; copy `data\free-relay\backups\`
+somewhere else too if the chain matters to you.
 
 Use `free-relay.ps1` instead of the watchdog if you want a single process with
 no automatic restarts.
@@ -269,4 +283,6 @@ more honest. See [`MARKET.md`](MARKET.md) and [`OUTREACH.md`](OUTREACH.md).
 - [ ] `site/config.js` still has an empty `relay`.
 - [ ] Launch post uses the Funnel URL and states the no-listing/no-price limits.
 - [ ] No paid listing, volume, or market-making contract has been signed.
-- [ ] Uptime and disk use are checked weekly.
+- [ ] Uptime and disk use are checked at least weekly (on Windows the hourly
+      `RevoCoin Relay Health` task logs both to `data/free-relay/relay-health.log`
+      and keeps daily local chain backups).

@@ -76,8 +76,10 @@ tailscale funnel --bg 28446
 ```
 
 For a systemd unit and a watchdog, see [`FREE.md`](FREE.md). On Windows,
-`scripts/install-relay-task.ps1` registers a per-user Scheduled Task that starts
-the watchdog at sign-in, checks every minute, and needs no Administrator prompt.
+`scripts/install-relay-task.ps1` registers per-user Scheduled Tasks that start
+the watchdog at sign-in (checking every minute) and log an hourly relay,
+explorer, and disk health sample with a daily local chain backup. Neither needs
+an Administrator prompt.
 
 ## Prove your node is on the right chain
 

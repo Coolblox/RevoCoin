@@ -17,7 +17,7 @@ revocoin
 GitHub allows 350 characters. Use:
 
 ```text
-An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.
+An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, live public block relay, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.
 ```
 
 Shorter alternative (fits in one line):
@@ -63,7 +63,7 @@ cryptography
 desktop-wallet
 fair-launch
 open-source
-bitcoin-inspired
+sha256d
 revocoin
 ```
 
@@ -235,21 +235,27 @@ Repo: https://github.com/Coolblox/RevoCoin
 
 Items marked automated are handled by `npm run publish:github`.
 
-- [ ] Description pasted from the short description above. (automated)
-- [ ] Topics added (all 20 above). (automated)
-- [ ] Website set to `https://coolblox.github.io/RevoCoin/`. (automated by the
+- [x] Description set from the short description above. (automated)
+- [x] Topics added (all 20 above). (automated)
+- [x] Website set to `https://coolblox.github.io/RevoCoin/`. (automated by the
       publisher default; use `--no-homepage` to skip)
-- [ ] GitHub Pages enabled with GitHub Actions as the source. (manual/one-time;
-      the Pages workflow deploys `site/`)
-- [ ] Social preview image uploaded: `site/social-card.png` (1200×630). (manual)
-- [ ] Releases → Draft a new release → tag `v0.7.1`. (automated)
-- [ ] Attach Windows Release binaries: `revocoin.exe`,
+- [x] GitHub Pages enabled with GitHub Actions as the source; the site is live
+      at `https://coolblox.github.io/RevoCoin/`. (manual/one-time; the Pages
+      workflow deploys `site/`)
+- [ ] Social preview image uploaded: `site/social-card.png` (1200×630). Still
+      GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
+      the REST or GraphQL API; upload it manually while signed in to GitHub under
+      **Settings → Social preview**.
+- [x] Releases → tag `v0.7.1` published. (automated)
+- [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
-- [ ] Add SHA-256 checksums for each asset. (automated)
-- [ ] Confirm the release notes state the no-listing, no-reliable-price, and
+- [x] Add SHA-256 checksums for each asset. (automated)
+- [x] Confirm the release notes state the no-listing, no-reliable-price, and
       no-audit limits. (automated)
-- [ ] Confirm `npm run check:site` passes before pushing site changes. (automated
+- [x] Confirm `npm run check:site` passes before pushing site changes. (automated
       in CI and the Pages workflow)
-- [ ] Pin the repository blurb or a "Start here" issue. (manual)
-- [ ] Enable Issues and Discussions if you want feedback channels. (manual)
-- [ ] Do not enable Sponsors or present RVC as an investment. (manual)
+- [x] Pin the repository blurb or a "Start here" issue: pinned issue #2,
+      https://github.com/Coolblox/RevoCoin/issues/2. (manual)
+- [x] Enable Issues and Discussions: both enabled; the first weekly status log is
+      Discussion #4. (manual)
+- [x] Do not enable Sponsors or present RVC as an investment. (manual)

@@ -23,28 +23,38 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [ ] v0.7.1 is tagged, published, and the portable Qt ZIP runs on a clean
-      Windows machine.
-- [ ] GitHub description, topics, homepage, and social preview are set.
-- [ ] `https://coolblox.github.io/RevoCoin/` is live and `npm run check:site`
+- [x] v0.7.1 is tagged and published with Windows binaries, the portable Qt ZIP,
+      and SHA-256 checksums.
+- [ ] The portable Qt ZIP has been smoke-tested on a clean Windows machine. It
+      has been verified on the maintainer PC only.
+- [x] GitHub description, topics, and homepage are set
+      (`https://coolblox.github.io/RevoCoin/`).
+- [ ] Social preview image is uploaded (`site/social-card.png`). GitHub has no
+      REST or GraphQL endpoint for this; it needs a signed-in web upload under
+      Settings → Social preview. As of 2026-12-17 the repository still uses
+      GitHub's generated OpenGraph card.
+- [x] `https://coolblox.github.io/RevoCoin/` is live and `npm run check:site`
       passes.
-- [ ] A **stable public block relay** is reachable over HTTPS. This is the
+- [x] A **stable public block relay** is reachable over HTTPS. This is the
       first real infrastructure gap: the site's live panel needs one URL, and
       miners need a seed. The $0 route is
       [`FREE.md`](FREE.md): Tailscale Funnel on a machine you already own.
-- [ ] The relay is deployed per [`MINING.md`](MINING.md) and [`DEPLOY.md`](DEPLOY.md):
+      Live: `https://desktop-b5l3vi2.tail1fad98.ts.net`.
+- [x] The relay is deployed per [`MINING.md`](MINING.md) and [`DEPLOY.md`](DEPLOY.md):
       public mode, bound to `127.0.0.1`, behind a TLS reverse proxy or named
       outbound tunnel, no wallet files, `POST /mine` and `POST /transactions`
       return `403`.
-- [ ] The Funnel URL is shared as a `?relay=` link or in the launch post. The
+- [x] The Funnel URL is shared as a `?relay=` link or in the launch post. The
       committed `site/config.js` keeps an empty `relay`; never bake a personal
       tunnel hostname into the public site.
-- [ ] Uptime and disk monitoring are configured; the relay data file is backed
-      up if the chain matters.
-- [ ] Issues are enabled on GitHub, and a `START-HERE` issue or pinned blurb
+- [x] Uptime and disk monitoring are configured: the hourly `RevoCoin Relay
+      Health` task logs relay, explorer, and disk status to
+      `data/free-relay/relay-health.log` and keeps 14 days of daily local copies
+      of `relay-chain.dat` in `data/free-relay/backups/`. The backup is on the
+      same PC; copy it elsewhere too if the chain matters.
+- [x] Issues are enabled on GitHub, and the pinned `START HERE` issue (#2)
       explains how to mine and report bugs.
-- [ ] You have a public contact (GitHub issues or a dedicated email) and a
-      habit of answering in plain language.
+- [x] Public contact exists: GitHub issues and `revocoin.rvc@gmail.com`.
 
 Rough cash cost: **$0** with [`FREE.md`](FREE.md) on a machine you already own.
 Tailscale Funnel provides the stable HTTPS URL and TLS; GitHub Pages and Releases
@@ -66,7 +76,9 @@ ticker.
    followers.
 3. **Publish a weekly public log** in a GitHub Discussion or issue:
    confirmed transactions, independent payout addresses, relays observed, bugs
-   fixed, PRs merged. No price, no speculation.
+   fixed, PRs merged. No price, no speculation. First log (2026-12-17):
+   https://github.com/Coolblox/RevoCoin/discussions/4 — indexed in
+   [`STATUS.md`](STATUS.md).
 4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
    small patch releases (v0.7.1, v0.7.2, …) rather than sitting on fixes.
 5. **Reach small merchant experiments.** Ask someone who already sells a small
@@ -75,6 +87,15 @@ ticker.
 6. **Keep a public OTC thread format** (below) for voluntary person-to-person
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
+
+**Status on 2026-12-17:** the launch post is live on Bitcoin Talk
+(https://bitcointalk.org/index.php?topic=5603230.0) and as a six-post X thread
+from `@RevoCoinRVC`; GitHub has launch Discussion #3. The Reddit community and
+launch post are deferred until `u/RevoCoinRVC` is old enough — do not retry in
+a loop. An inbound directory pitch (Chainquiry, issue #1) was answered the same
+day: no paid listing or sponsored package; the issue was closed. Current usage
+is 1 relay, 2 payout addresses (both maintainer-controlled), and 0 non-coinbase
+transactions; see [`STATUS.md`](STATUS.md).
 
 Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
 least one independent node or relay besides yours, 50+ confirmed transactions
