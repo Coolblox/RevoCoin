@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-16. This file records public account information only. Passwords,
+Status on 2026-12-17. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -10,7 +10,7 @@ authenticator secrets, and backup codes are **not** stored in this repository.
 | Email | `revocoin.rvc@gmail.com` | Created and signed in. Display name `RevoCoin RVC`; birth date 1990-01-01; gender rather not say. Recovery email and phone not added yet. | Google account protections left at defaults; recovery setup incomplete. |
 | X | [`@RevoCoinRVC`](https://x.com/RevoCoinRVC) | Created, email verified, profile and artwork live. | Authenticator app enabled; backup code saved privately. |
 | Reddit | [`u/RevoCoinRVC`](https://www.reddit.com/user/RevoCoinRVC/) | Created, email verified, profile and artwork live. | Authenticator app enabled; 10 backup codes saved privately. |
-| Bitcoin Talk | `RevoCoinRVC` (planned) | Registration form filled, including username, email, and password. **Waiting for a person to solve the visual CAPTCHA and reCAPTCHA and submit it.** No account exists yet. | Not available until registration completes. |
+| Bitcoin Talk | [`RevoCoinRVC`](https://bitcointalk.org/index.php?action=profile;u=3778060) (user ID 3778060) | Created and signed in. Profile fields saved; launch thread posted in Announcements (Altcoins). | Authenticator app enabled and verified on the account settings page. Secret saved privately. |
 
 Handles were chosen to match across platforms. Never buy followers, engagement,
 volume, or promotion; never mass-DM; never ask for a seed phrase or private key.
@@ -77,26 +77,17 @@ questions from `docs/ANNOUNCE.md`, never for price talk.
 
 ### Bitcoin Talk
 
-The registration page at `https://bitcointalk.org/index.php?action=register` is
-filled with:
-
-- **Username:** `RevoCoinRVC`
-- **Email:** `revocoin.rvc@gmail.com`
-- **Hide email address from public:** checked
-- **Password / Verify password:** filled from the private credential file
-
-A person must type the letters from the visual verification image, complete the
-reCAPTCHA, and click **Register**. If the forum asks for email confirmation after
-signup, open the message sent to `revocoin.rvc@gmail.com`. Once registered:
-
-- **Avatar:** `site/social/avatar-400.png`
-- **Personal text:** `Maintainer of RevoCoin (RVC)`
-- **Website:** `https://coolblox.github.io/RevoCoin/`
-- **Signature (if unlocked):**
-  `RevoCoin (RVC): independent SHA-256d PoW, no premine. Experimental, unaudited, no listing, no reliable price.`
-- **First post:** the Bitcoin Talk draft in `docs/ANNOUNCE.md`, as a new topic
-  in **Announcements (Altcoins)**. Refresh height and supply from
-  `https://desktop-b5l3vi2.tail1fad98.ts.net/status` immediately before posting.
+- **Account:** `RevoCoinRVC`, user ID `3778060`
+- **Profile:** https://bitcointalk.org/index.php?action=profile;u=3778060
+- **Location:** `Independent`
+- **Website title:** `RevoCoin (RVC)`
+- **Website URL:** `https://coolblox.github.io/RevoCoin/`
+- **Hide email:** checked
+- **2FA:** authenticator app enabled and verified on 2026-12-17. The TOTP
+  secret is kept only in the private credential file.
+- **Launch thread:** https://bitcointalk.org/index.php?topic=5603230.0
+  (`[ANN][RVC] RevoCoin - independent SHA-256d PoW, no premine, live relay`),
+  posted in **Announcements (Altcoins)** at height 311, supply 15,550 RVC.
 
 New Bitcoin Talk accounts are often restricted at first. Follow the forum's
 prompts and rules; do not pad posts to raise activity.
@@ -122,11 +113,18 @@ Invoke-RestMethod https://desktop-b5l3vi2.tail1fad98.ts.net/status
 Use `height` for the block height and divide `unspent` by `100000000` for the
 supply in RVC. A snapshot from launch day is height 311, supply 15,550 RVC.
 
-Posting order once Bitcoin Talk registration is complete:
+Published launch posts:
 
-1. **Bitcoin Talk thread** in Announcements (Altcoins).
-2. **X thread** from `@RevoCoinRVC` using the six-post draft in
-   `docs/ANNOUNCE.md`.
+1. **Bitcoin Talk thread** in Announcements (Altcoins):
+   https://bitcointalk.org/index.php?topic=5603230.0
+   (height 311, supply 15,550 RVC at posting time).
+2. **X thread** from `@RevoCoinRVC`, six posts:
+   - https://x.com/RevoCoinRVC/status/2133580035068162087
+   - https://x.com/RevoCoinRVC/status/2133580131117445214
+   - https://x.com/RevoCoinRVC/status/2133580329285751239
+   - https://x.com/RevoCoinRVC/status/2133580405379154199
+   - https://x.com/RevoCoinRVC/status/2133580475818184841
+   - https://x.com/RevoCoinRVC/status/2133580569963352233
 3. **Reddit post** only where rules allow it, starting with the project
    community once subreddit creation succeeds. Do not cross-post the same text
    to many communities on the same day.
@@ -137,10 +135,11 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Credentials and security
 
-- Account passwords, X and Reddit authenticator secrets, and backup codes were
-  moved into a Windows DPAPI-encrypted bundle under the user's `Documents`
-  folder, outside the repository. A helper script there opens it in Notepad for
-  the signed-in Windows user. Plaintext temporary copies were deleted.
+- Account passwords, X, Reddit, and Bitcoin Talk authenticator secrets, and
+  backup codes were moved into a Windows DPAPI-encrypted bundle under the
+  user's `Documents` folder, outside the repository. A helper script there opens
+  it in Notepad for the signed-in Windows user. Plaintext temporary copies were
+  deleted.
 - The bundle can only be decrypted by the same Windows user on this PC. Move
   the secrets into a password manager and keep offline recovery codes so a
   Windows profile loss does not lock the accounts out.
@@ -153,9 +152,9 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 - [x] Project email `revocoin.rvc@gmail.com` created
 - [x] X `@RevoCoinRVC` created, email verified, 2FA on, profile complete
 - [x] Reddit `u/RevoCoinRVC` created, email verified, 2FA on, profile complete
-- [ ] Bitcoin Talk `RevoCoinRVC`: human CAPTCHA step, then profile and first thread
+- [x] Bitcoin Talk `RevoCoinRVC` created, profile set, 2FA on, launch thread posted
 - [ ] Reddit community `r/RevoCoin` created after the account is old enough
-- [ ] X launch thread posted with refreshed height and supply
+- [x] X launch thread posted with refreshed height and supply
 - [ ] Reddit launch post in a venue that allows it
 - [ ] Move secrets into the user's password manager and store recovery codes offline
 - [x] Credentials encrypted with Windows DPAPI outside the repo; plaintext temp copies removed
