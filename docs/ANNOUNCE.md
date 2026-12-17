@@ -58,7 +58,7 @@ Post as a new topic. Replace nothing except your own contact preference.
 **Subject**
 
 ```text
-[ANN][RVC] RevoCoin - independent SHA-256d proof-of-work, no premine, live relay
+[ANN][RVC] RevoCoin - independent SHA-256d PoW, no premine, live relay
 ```
 
 **Body (BBCode)**
