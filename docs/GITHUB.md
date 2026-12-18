@@ -102,42 +102,50 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.1
+## Latest release: v0.7.2
 
 Release title:
 
 ```text
-v0.7.1 — One-click relay and honest payment status
+v0.7.2 - Node-view wallet fix, explorer charts, and site upgrade
 ```
 
-Release notes: use [`docs/releases/v0.7.1.md`](releases/v0.7.1.md). The publisher
+Release notes: use [`docs/releases/v0.7.2.md`](releases/v0.7.2.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.1 is a wallet usability patch. The chain, genesis, addresses,
-consensus rules, wire protocol, and wallet file formats are unchanged.
+RevoCoin v0.7.2 fixes a wallet display bug that could show coins from a forked
+or stale local chain, adds an explicit node-view and chain-switch flow, upgrades
+the built-in explorer with server-rendered charts, stats, mempool fees, QR codes,
+and CSV/JSON exports, and expands the static site with an issuance calculator,
+address lookup, and more robust relay fetching. The chain, genesis, addresses,
+consensus rules, wire protocol, and wallet/chain file formats are unchanged.
 
-## Added
+## Highlights
 
-- A **Use public relay** button on the Qt wallet's Network page. It adds the
-  maintainer relay in one click, remains removable, and keeps the wallet
-  outbound-only.
-- A "New here?" block on the release page with the relay, explorer, live panel,
-  and checksum warning.
-
-## Changed
-
-- The Send page now reports what happened: how many peers accepted the
-  transaction, or that every peer rejected it and the payment is in the local
-  mempool until one block is mined. It no longer claims a rejected transaction
-  was broadcast.
+- When the local chain is behind or forked from the connected node, the Qt
+  wallet shows only the node's coins and marks the status **Node view**. The
+  local chain file is kept until the user confirms **Use node chain**, which
+  backs it up to `revocoin-chain.dat.backup-<timestamp>` first.
+- Sending and mining are disabled in Node view; mining queues and broadcasts
+  every block the node is missing, in order, then re-syncs.
+- Demo mode no longer syncs with peers or starts sync timers.
+- Explorer: SVG issuance and activity charts, `/stats`, `/api/mempool`,
+  mempool fee visibility, coinbase maturity pills, address QR codes, and CSV
+  exports at `/export/blocks.csv`, `/export/block/<height>.csv`, and
+  `/export/address/<address>.csv`, plus GET-only CORS on read-only and public
+  nodes.
+- Static site: protocol facts, explainer, live era/supply progress, issuance
+  calculator and 33-era table, address lookup, copy buttons, and a 15-second
+  status timeout with automatic retries and refresh on focus or reconnect.
 
 ## Compatibility
 
 - No chain, wallet, address, wire-protocol, or configuration migration is
   required.
 - Existing Qt profiles keep their wallet, chain, address book, and preferences.
-- The public relay is never added automatically; only the button adds it.
+- Profile chains that differ from the relay open in Node view; nothing is
+  deleted without the confirmed **Use node chain** action and its backup.
 
 ## Limitations
 
@@ -162,7 +170,7 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/<tag>.md` (default: `docs/releases/v0.7.1.md`),
+the release from `docs/releases/<tag>.md` (default: `docs/releases/v0.7.2.md`),
 uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
 token needs Contents read/write and Administration read/write. Create a classic
@@ -246,7 +254,7 @@ Items marked automated are handled by `npm run publish:github`.
       GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
       the REST or GraphQL API; upload it manually while signed in to GitHub under
       **Settings → Social preview**.
-- [x] Releases → tag `v0.7.1` published. (automated)
+- [x] Releases → tag `v0.7.2` published. (automated)
 - [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
 - [x] Add SHA-256 checksums for each asset. (automated)

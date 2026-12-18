@@ -4,6 +4,8 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+## [0.7.2] — 2026-12-18
+
 ### Added
 
 - A relay registry at `docs/relays.json`, a Node-only checker at
@@ -23,6 +25,21 @@ All notable changes to RevoCoin are documented here.
   per day of `relay-chain.dat` in `data/free-relay/backups/` for 14 days.
 - `docs/STATUS.md`: an index of the weekly public status logs published in
   GitHub Discussions (first log: Discussion #4, 2026-12-17).
+- Built-in explorer upgrade (`src/explorer.js`, `src/qr.js`): `/stats` and
+  `/api/mempool` JSON, server-rendered SVG issuance and activity charts,
+  mempool fee visibility, coinbase maturity pills, dependency-free address QR
+  codes, richer block and transaction JSON, and CSV exports at
+  `/export/blocks.csv`, `/export/block/<height>.csv`, and
+  `/export/address/<address>.csv`.
+- GET-only CORS headers on read-only and public nodes so the static site and
+  other read-only clients can fetch explorer data.
+- Static site additions: protocol facts strip, four-step explainer with a labeled
+  illustrative diagram, live era and supply progress, schedule chart, issuance
+  calculator with presets and a 33-era table, address checksum validator and
+  UTXO lookup, and copy buttons.
+- Qt wallet **Node view** with a clear fork notice and an explicit **Use node
+  chain** action, plus a hidden `--screenshot` mode used to verify pages on
+  copied profiles.
 
 ### Changed
 
@@ -30,6 +47,33 @@ All notable changes to RevoCoin are documented here.
   logs the exit code, so a hidden relay that stops leaves evidence.
 - `free-relay-stop.cmd` now disables both Scheduled Tasks before stopping the
   processes, so the watchdog does not start them again a minute later.
+- Qt wallet: when the local chain is behind or forked from the connected node,
+  balances, spendable amount, receive rows, activity, height, and network status
+  show the node's chain and are marked **Node view**. The local chain file is
+  never discarded silently; sending and mining are disabled until the user
+  confirms **Use node chain**, which writes a timestamped
+  `revocoin-chain.dat.backup-*` copy first and rolls back on save failure.
+- Qt wallet mining now queues every block the node is missing, broadcasts them
+  in order, waits for peers per block, stops if no peer accepts, and re-syncs.
+- Demo mode no longer syncs with peers or starts sync timers; it labels network
+  sync as disabled and shows peers as Off.
+- Static site status fetch now times out after 15 seconds, shows a
+  **Connecting...** state, retries after 2 seconds and then 5 seconds, and
+  refreshes when the tab becomes visible or the browser reconnects.
+- The site's issuance calculator now counts block 0 as paying zero, matching the
+  node: era 0 pays 209,999 blocks and total spendable issuance is
+  20,999,949.9769 RVC.
+
+### Fixed
+
+- The Qt wallet no longer shows coins from a forked or stale local chain as if
+  they existed on the node.
+
+### Tests
+
+- New `test/explorer.test.js` and `test/qr.test.js`, and expanded
+  `test/server.test.js` coverage for stats, mempool, charts, QR codes, CSV
+  exports, and GET-only CORS on public and read-only nodes.
 
 ## [0.7.1] — 2026-12-15
 

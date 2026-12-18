@@ -127,6 +127,38 @@ does not claim a market price, adoption, or an audit.
 - Core additions: `parse_payment_request`, `make_payment_request`,
   `parse_market_quote`, and `p2p::import_chain`, with shared tests.
 
+### v0.7.1 — One-click relay and honest payment status
+
+- **Use public relay** button on the Qt wallet's Network page, adding the
+  maintainer relay as a removable, outbound-only seed.
+- Send page reports how many peers accepted a transaction, or that every peer
+  rejected it and the payment stays in the local mempool until mined.
+- A "New here?" block on the release page with the relay, explorer, live panel,
+  and checksum warning.
+
+### v0.7.2 — Node-view wallet fix, explorer charts, and site upgrade
+
+- Qt wallet **Node view**: if the local chain is behind or forked from the
+  connected node, balances, receive rows, activity, height, and network status
+  show the node's chain, and the local chain file stays untouched.
+- Explicit **Use node chain** action with an old-versus-new confirmation, a
+  timestamped backup (`revocoin-chain.dat.backup-*`), and rollback on save
+  failure.
+- Sending and mining are disabled while Node view is active. Mining broadcasts
+  every block the node is missing in order, waits for peers per block, stops if
+  no peer accepts, and re-syncs.
+- Demo mode no longer syncs with peers or starts sync timers.
+- Explorer: server-rendered SVG charts, `/stats`, `/api/mempool`, mempool fee
+  visibility, coinbase maturity pills, dependency-free QR codes, and CSV exports
+  for blocks and addresses, with GET-only CORS on public and read-only nodes.
+- Static site: protocol facts, explainer, live era/supply progress, issuance
+  calculator and 33-era table (with the correct zero-paying genesis block),
+  address lookup, copy buttons, and a 15-second status timeout with automatic
+  retries and refresh on tab focus or reconnect.
+- Relay operations: relay registry and checker, run-a-node guide, per-user
+  scheduled watchdog and hourly health/backup tasks, and a weekly status log
+  index.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.
@@ -134,7 +166,6 @@ Next up:
 - SPV wallet using the existing Merkle proof helpers.
 - Header-first synchronization and checkpoint support.
 - Chain pruning and compact storage.
-- Explorer charts, mempool fee visibility, and CSV/JSON export.
 - Reproducible release builds and signed binaries.
 
 ### Future research

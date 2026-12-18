@@ -66,6 +66,12 @@ private:
         bool used{};
     };
 
+    // How the wallet's local chain relates to the best chain reported by its
+    // configured peers.  The wallet displays the node's chain whenever the
+    // local chain is behind it or has diverged onto another branch, so it only
+    // ever shows coins that exist on the node.
+    enum class NodeRelation { Checking, Same, LocalAhead, LocalBehind, Fork };
+
     // UI construction
     void build_ui();
     QWidget* build_overview_page();
@@ -77,7 +83,7 @@ private:
     QWidget* build_settings_page();
     QHBoxLayout* add_page_header(QVBoxLayout* layout, const QString& title, const QString& subtitle);
     QWidget* make_page(const QString& title, const QString& subtitle, QVBoxLayout** body,
-                       QHBoxLayout** header = nullptr);
+                       QHBoxLayout** header = nullptr, bool scrollable = false);
 
     // State
     void load_state();
@@ -111,11 +117,17 @@ private:
     void check_peers();
     void add_peer();
     void remove_peer();
-    void broadcast_block(const revocoin::Block& block);
+    void adopt_node_chain();
+    void queue_broadcast_blocks(const std::vector<revocoin::Block>& blocks);
+    void broadcast_next_queued_block();
     void broadcast_transaction(const revocoin::SignedTransaction& transaction,
                                std::function<void(int accepted, int total)> done = {});
     void finish_sync();
     void set_sync_busy(bool busy);
+    [[nodiscard]] NodeRelation node_relation() const;
+    [[nodiscard]] bool node_view_active() const;
+    [[nodiscard]] const revocoin::Blockchain& view_chain() const;
+    [[nodiscard]] bool chain_matches_node() const;
 
     // Market
     void refresh_price();
@@ -131,6 +143,8 @@ private:
     void update_receive_uri();
     void apply_balance_and_price();
     [[nodiscard]] std::string receive_address() const;
+    [[nodiscard]] std::int64_t balance_on(const revocoin::Blockchain& chain) const;
+    [[nodiscard]] std::int64_t spendable_on(const revocoin::Blockchain& chain) const;
     [[nodiscard]] QStringList owned_addresses() const;
     [[nodiscard]] QVector<ActivityEntry> collect_activity() const;
     [[nodiscard]] QVector<ReceiveRow> receive_rows() const;
@@ -139,6 +153,10 @@ private:
 
     // Data
     revocoin::Blockchain chain_;
+    // Validated snapshot of the best `/chain` returned by a configured peer.
+    // It backs the node view when the local chain is behind or forked.
+    std::optional<revocoin::Blockchain> node_chain_;
+    QString node_source_;
     std::optional<revocoin::Wallet> wallet_;
     std::optional<revocoin::HdWallet> hd_wallet_;
     QString data_dir_;
@@ -168,6 +186,10 @@ private:
     QStringList sync_notes_;
     QString last_sync_text_{"Never"};
     int status_pending_{};
+    std::vector<revocoin::Block> outbound_blocks_;
+    bool outbound_in_flight_{};
+    int outbound_accepted_{};
+    int outbound_sent_{};
 
     // Shell
     QStackedWidget* pages_{};
@@ -178,6 +200,10 @@ private:
 
     // Overview
     QLabel* balance_{};
+    QLabel* balance_source_{};
+    QLabel* fork_notice_text_{};
+    QFrame* fork_notice_{};
+    QPushButton* fork_notice_button_{};
     QLabel* fiat_{};
     QLabel* spendable_{};
     QLabel* pending_{};
@@ -233,6 +259,8 @@ private:
     QPushButton* check_button_{};
     QPlainTextEdit* node_info_{};
     QLabel* node_summary_{};
+    QLabel* node_relation_label_{};
+    QPushButton* follow_node_button_{};
     QPushButton* mine_one_{};
     QPushButton* mine_hundred_{};
 

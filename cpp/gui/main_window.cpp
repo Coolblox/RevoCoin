@@ -62,6 +62,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -72,7 +73,7 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.1"
+#define REVOCOIN_VERSION "0.7.2"
 #endif
 
 namespace {
@@ -264,6 +265,28 @@ QString csv_field(QString value) {
     return '"' + value + '"';
 }
 
+// Same fixed-width cumulative-work comparison the node uses for fork choice.
+int compare_chain_work(const std::array<std::uint64_t, 4>& left,
+                       const std::array<std::uint64_t, 4>& right) {
+    for (int i = 3; i >= 0; --i) {
+        const auto index = static_cast<std::size_t>(i);
+        if (left[index] < right[index]) return -1;
+        if (left[index] > right[index]) return 1;
+    }
+    return 0;
+}
+
+// First height where two active chains disagree, or nullopt when one chain is a
+// prefix of the other.
+std::optional<std::uint32_t> first_divergence(const revocoin::Blockchain& local,
+                                              const revocoin::Blockchain& node) {
+    const auto limit = std::min(local.height(), node.height());
+    for (std::uint32_t height = 0; height <= limit; ++height) {
+        if (local.chain()[height].hash() != node.chain()[height].hash()) return height;
+    }
+    return std::nullopt;
+}
+
 void show_secret(QWidget* parent, const QString& title, const QString& secret, const QString& warning) {
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
@@ -435,9 +458,11 @@ MainWindow::MainWindow(bool demo, const QString& data_dir) : demo_(demo), data_o
     sync_timer_ = new QTimer(this);
     sync_timer_->setInterval(120'000);
     connect(sync_timer_, &QTimer::timeout, this, [this] {
-        if (auto_sync_ && !sync_in_flight_) sync_peers(false);
+        if (!demo_ && auto_sync_ && !sync_in_flight_) sync_peers(false);
     });
-    sync_timer_->start();
+    // The demo wallet is a local test chain.  It never pulls a peer chain, so
+    // the public relay cannot reorganize or replace the demo state.
+    if (!demo_) sync_timer_->start();
 
     market_timer_ = new QTimer(this);
     market_timer_->setInterval(300'000);
@@ -446,7 +471,7 @@ MainWindow::MainWindow(bool demo, const QString& data_dir) : demo_(demo), data_o
 
     QTimer::singleShot(400, this, [this] { refresh_price(); });
     QTimer::singleShot(700, this, [this] {
-        if (!peers_.isEmpty() && auto_sync_) sync_peers(false);
+        if (!demo_ && !peers_.isEmpty() && auto_sync_) sync_peers(false);
     });
 }
 
@@ -487,7 +512,7 @@ QHBoxLayout* MainWindow::add_page_header(QVBoxLayout* layout, const QString& tit
 }
 
 QWidget* MainWindow::make_page(const QString& title, const QString& subtitle, QVBoxLayout** body,
-                               QHBoxLayout** header) {
+                               QHBoxLayout** header, bool scrollable) {
     auto* page = new QWidget;
     auto* outer = new QVBoxLayout(page);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -495,9 +520,18 @@ QWidget* MainWindow::make_page(const QString& title, const QString& subtitle, QV
     auto* header_layout = add_page_header(outer, title, subtitle);
     auto* content = new QWidget;
     auto* content_layout = new QVBoxLayout(content);
-    content_layout->setContentsMargins(0, 0, 0, 0);
+    content_layout->setContentsMargins(0, 0, scrollable ? 6 : 0, 0);
     content_layout->setSpacing(14);
-    outer->addWidget(content, 1);
+    if (scrollable) {
+        auto* scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: none; }"));
+        scroll->setWidget(content);
+        outer->addWidget(scroll, 1);
+    } else {
+        outer->addWidget(content, 1);
+    }
     if (body != nullptr) *body = content_layout;
     if (header != nullptr) *header = header_layout;
     return page;
@@ -603,7 +637,9 @@ QWidget* MainWindow::build_overview_page() {
     QVBoxLayout* body{};
     QHBoxLayout* header{};
     auto* page = make_page(QStringLiteral("Overview"),
-                           QStringLiteral("Balance, market price, and recent wallet activity."), &body, &header);
+                           QStringLiteral("Balance, market price, and recent wallet activity."), &body, &header,
+                           true);
+    body->setSpacing(11);
     if (demo_) header->addWidget(label(QStringLiteral("DEMO MODE"), QStringLiteral("badgeAccent")));
     auto* sync_now = button(QStringLiteral("Sync now"), QStringLiteral("ghost"));
     header->addWidget(sync_now);
@@ -626,6 +662,27 @@ QWidget* MainWindow::build_overview_page() {
     onboarding_layout->addWidget(create_now);
     body->addWidget(onboarding_);
 
+    // Shown when the wallet's local chain differs from the node's best chain.
+    // The wallet then displays the node's coins instead of its own fork.
+    fork_notice_ = new QFrame;
+    fork_notice_->setObjectName(QStringLiteral("notice"));
+    auto* fork_layout = new QHBoxLayout(fork_notice_);
+    fork_layout->setContentsMargins(18, 14, 18, 14);
+    fork_layout->setSpacing(14);
+    auto* fork_text_layout = new QVBoxLayout;
+    fork_text_layout->setSpacing(3);
+    fork_text_layout->addWidget(label(QStringLiteral("Local chain differs from the node"), QStringLiteral("cardTitle")));
+    fork_notice_text_ = wrapping_label(QString(), QStringLiteral("fine"));
+    fork_notice_text_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    fork_text_layout->addWidget(fork_notice_text_);
+    fork_layout->addLayout(fork_text_layout, 1);
+    fork_notice_button_ = button(QStringLiteral("Use node chain"), QStringLiteral("primary"));
+    fork_notice_button_->setToolTip(
+        QStringLiteral("Back up the local chain file, then switch this wallet to the node's chain"));
+    fork_layout->addWidget(fork_notice_button_);
+    fork_notice_->setVisible(false);
+    body->addWidget(fork_notice_);
+
     auto* hero = new QFrame;
     hero->setObjectName(QStringLiteral("hero"));
     auto* hero_layout = new QHBoxLayout(hero);
@@ -639,6 +696,9 @@ QWidget* MainWindow::build_overview_page() {
     left->addWidget(balance_);
     fiat_ = label(QStringLiteral("No market price yet"), QStringLiteral("fiat"));
     left->addWidget(fiat_);
+    balance_source_ = wrapping_label(QString(), QStringLiteral("fine"));
+    balance_source_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    left->addWidget(balance_source_);
     left->addSpacing(6);
     auto* address_row = new QHBoxLayout;
     address_row->setSpacing(8);
@@ -664,7 +724,7 @@ QWidget* MainWindow::build_overview_page() {
     right->addWidget(market_price_);
     market_change_ = label(QStringLiteral("No venue configured"), QStringLiteral("fine"));
     right->addWidget(market_change_);
-    market_detail_ = wrapping_label(QStringLiteral("RVC has no established market price yet."),
+    market_detail_ = wrapping_label(QStringLiteral("RVC has no exchange listing yet. The wallet never invents a price."),
                                     QStringLiteral("fine"));
     market_detail_->setMaximumWidth(310);
     right->addWidget(market_detail_);
@@ -702,7 +762,7 @@ QWidget* MainWindow::build_overview_page() {
     recent_body->addWidget(label(QStringLiteral("RECENT ACTIVITY"), QStringLiteral("cardTitle")));
     recent_table_ = table({QStringLiteral("Time"), QStringLiteral("Type"), QStringLiteral("Amount"),
                            QStringLiteral("Address"), QStringLiteral("Status")});
-    recent_table_->setMinimumHeight(205);
+    recent_table_->setMinimumHeight(190);
     set_column_widths(recent_table_, {120, 80, 150, 160, 100});
     recent_body->addWidget(recent_table_, 1);
     auto* view_all = button(QStringLiteral("View all activity"), QStringLiteral("link"));
@@ -722,6 +782,7 @@ QWidget* MainWindow::build_overview_page() {
     body->addLayout(bottom, 1);
 
     connect(sync_now, &QPushButton::clicked, this, [this] { sync_peers(true); });
+    connect(fork_notice_button_, &QPushButton::clicked, this, [this] { adopt_node_chain(); });
     connect(create_now, &QPushButton::clicked, this, [this] { create_wallet(); });
     connect(import_now, &QPushButton::clicked, this, [this] { import_wallet(); });
     connect(refresh_feed, &QPushButton::clicked, this, [this] { refresh_price(); });
@@ -820,12 +881,15 @@ QWidget* MainWindow::build_send_page() {
     connect(send_button_, &QPushButton::clicked, this, [this] { send_payment(); });
     connect(max_button, &QPushButton::clicked, this, [this] {
         if (!wallet_ready()) return;
+        if (node_view_active()) {
+            statusBar()->showMessage(QStringLiteral("Use the node chain before spending"), 4000);
+            return;
+        }
         try {
             const auto fee = send_fee_->text().trimmed().isEmpty()
                                  ? 0
                                  : revocoin::parse_amount(send_fee_->text().toStdString());
-            const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
-                                              : chain_.spendable_balance(wallet_->address());
+            const auto available = spendable_on(view_chain());
             const auto amount = std::max<std::int64_t>(0, available - fee);
             send_amount_->setText(QString::fromStdString(revocoin::format_amount(amount)));
         } catch (const std::exception&) {
@@ -918,7 +982,7 @@ QWidget* MainWindow::build_activity_page() {
     QVBoxLayout* body{};
     QHBoxLayout* header{};
     auto* page = make_page(QStringLiteral("Activity"),
-                           QStringLiteral("Every wallet transaction from your local chain."), &body, &header);
+                           QStringLiteral("Wallet transactions from the chain this wallet is showing."), &body, &header);
     auto* export_button = button(QStringLiteral("Export CSV"), QStringLiteral("ghost"));
     header->addWidget(export_button);
 
@@ -1100,10 +1164,21 @@ QWidget* MainWindow::build_network_page() {
     node_body->addWidget(label(QStringLiteral("LOCAL NODE"), QStringLiteral("cardTitle")));
     node_summary_ = wrapping_label(QString(), QStringLiteral("muted"));
     node_body->addWidget(node_summary_);
+    node_relation_label_ = wrapping_label(QString(), QStringLiteral("fine"));
+    node_relation_label_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    node_body->addWidget(node_relation_label_);
+    auto* follow_row = new QHBoxLayout;
+    follow_node_button_ = button(QStringLiteral("Use node chain"), QStringLiteral("primary"));
+    follow_node_button_->setToolTip(
+        QStringLiteral("Back up the local chain file, then switch this wallet to the node's chain"));
+    follow_node_button_->setVisible(false);
+    follow_row->addWidget(follow_node_button_);
+    follow_row->addStretch();
+    node_body->addLayout(follow_row);
     node_info_ = new QPlainTextEdit;
     node_info_->setReadOnly(true);
     node_info_->setObjectName(QStringLiteral("terminal"));
-    node_info_->setMinimumHeight(245);
+    node_info_->setMinimumHeight(190);
     node_body->addWidget(node_info_, 1);
     columns->addWidget(node_card, 2);
     body->addLayout(columns, 1);
@@ -1133,6 +1208,7 @@ QWidget* MainWindow::build_network_page() {
     });
     connect(peer_input_, &QLineEdit::returnPressed, this, [this] { add_peer(); });
     connect(remove_peer_button, &QPushButton::clicked, this, [this] { remove_peer(); });
+    connect(follow_node_button_, &QPushButton::clicked, this, [this] { adopt_node_chain(); });
     connect(mine_one_, &QPushButton::clicked, this, [this] { mine_blocks(1); });
     connect(mine_hundred_, &QPushButton::clicked, this, [this] { mine_blocks(100); });
     return page;
@@ -1436,6 +1512,18 @@ std::string MainWindow::receive_address() const {
     return {};
 }
 
+std::int64_t MainWindow::balance_on(const revocoin::Blockchain& chain) const {
+    if (hd_wallet_) return hd_wallet_->balance(chain);
+    if (wallet_) return chain.balance(wallet_->address());
+    return 0;
+}
+
+std::int64_t MainWindow::spendable_on(const revocoin::Blockchain& chain) const {
+    if (hd_wallet_) return hd_wallet_->spendable_balance(chain);
+    if (wallet_) return chain.spendable_balance(wallet_->address());
+    return 0;
+}
+
 QStringList MainWindow::owned_addresses() const {
     QStringList result;
     if (hd_wallet_) {
@@ -1449,6 +1537,7 @@ QStringList MainWindow::owned_addresses() const {
 }
 
 QVector<MainWindow::ReceiveRow> MainWindow::receive_rows() const {
+    const auto& view = view_chain();
     QVector<ReceiveRow> rows;
     if (hd_wallet_) {
         const auto current = hd_wallet_->next_index();
@@ -1457,11 +1546,11 @@ QVector<MainWindow::ReceiveRow> MainWindow::receive_rows() const {
         const auto last = std::min<std::uint32_t>(current + 6, 5'000);
         for (std::uint32_t index = first; index <= last; ++index) {
             const auto address = hd_wallet_->address(index);
-            rows.push_back({index, QString::fromStdString(address), chain_.balance(address), index < current});
+            rows.push_back({index, QString::fromStdString(address), view.balance(address), index < current});
         }
     } else if (wallet_) {
         const auto address = wallet_->address();
-        rows.push_back({0, QString::fromStdString(address), chain_.balance(address), true});
+        rows.push_back({0, QString::fromStdString(address), view.balance(address), true});
     }
     return rows;
 }
@@ -1477,6 +1566,7 @@ QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
         QString address;
     };
     std::map<revocoin::OutPoint, Previous> previous;
+    const auto& view = view_chain();
 
     const auto remember = [&previous](const revocoin::SignedTransaction& transaction, const revocoin::Block& block) {
         for (std::size_t index = 0; index < transaction.outputs.size(); ++index) {
@@ -1485,7 +1575,7 @@ QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
                 output.amount, QString::fromStdString(revocoin::encode_address(output.pubkey_hash))};
         }
     };
-    for (const auto& block : chain_.chain())
+    for (const auto& block : view.chain())
         for (const auto& transaction : block.transactions) remember(transaction, block);
 
     const auto classify = [&](const revocoin::SignedTransaction& transaction, const revocoin::Block* block,
@@ -1511,7 +1601,7 @@ QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
             entry.txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
             entry.amount = received;
             entry.height = block != nullptr ? block->height : 0;
-            entry.confirmations = block != nullptr ? chain_.height() - block->height + 1 : 0;
+            entry.confirmations = block != nullptr ? view.height() - block->height + 1 : 0;
             entry.timestamp = block != nullptr ? block->header.timestamp
                                                : static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch());
             entry.time = time_text(entry.timestamp);
@@ -1541,7 +1631,7 @@ QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
         ActivityEntry entry;
         entry.txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
         entry.height = block != nullptr ? block->height : 0;
-        entry.confirmations = block != nullptr ? chain_.height() - block->height + 1 : 0;
+        entry.confirmations = block != nullptr ? view.height() - block->height + 1 : 0;
         entry.timestamp = block != nullptr ? block->header.timestamp
                                            : static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch());
         entry.time = time_text(entry.timestamp);
@@ -1574,11 +1664,11 @@ QVector<MainWindow::ActivityEntry> MainWindow::collect_activity() const {
         return std::nullopt;
     };
 
-    for (const auto& block : chain_.chain())
+    for (const auto& block : view.chain())
         for (const auto& transaction : block.transactions) {
             if (auto entry = classify(transaction, &block, false)) entries.push_back(std::move(*entry));
         }
-    for (const auto& [txid, transaction] : chain_.mempool()) {
+    for (const auto& [txid, transaction] : view.mempool()) {
         (void)txid;
         if (auto entry = classify(transaction, nullptr, true)) entries.push_back(std::move(*entry));
     }
@@ -1850,24 +1940,131 @@ void MainWindow::refresh_contacts() {
 
 void MainWindow::refresh_network() {
     if (node_info_ == nullptr) return;
-    node_summary_->setText(QStringLiteral("%1 · %2 peer(s) configured")
-                               .arg(demo_ ? QStringLiteral("Demo local chain") : QStringLiteral("Local writable chain"))
-                               .arg(peers_.size()));
+    const auto relation = node_relation();
+    const auto viewing_node = node_view_active();
+    const auto source = node_source_.isEmpty() ? QStringLiteral("the peer") : node_source_;
+
+    QString summary;
+    if (demo_) {
+        summary = QStringLiteral("Demo local test chain · network sync disabled");
+    } else if (viewing_node) {
+        summary = QStringLiteral("Showing the node chain at height %1 · source %2")
+                      .arg(node_chain_->height())
+                      .arg(source);
+    } else {
+        summary = QStringLiteral("Local writable chain · %1 peer(s) configured").arg(peers_.size());
+    }
+    node_summary_->setText(summary);
+
+    QString relation_text;
+    if (demo_) {
+        relation_text = QStringLiteral(
+            "Demo mode runs on its own local test chain and never syncs with peers, so demo coins are not "
+            "network coins.");
+    } else if (!node_chain_.has_value()) {
+        relation_text = peers_.isEmpty()
+                            ? QStringLiteral("No peers configured. This page shows the local chain only.")
+                            : QStringLiteral("Not synced with a peer yet. Click Sync now to compare with the node.");
+    } else {
+        switch (relation) {
+            case NodeRelation::Same:
+                relation_text = QStringLiteral("Local chain matches the node at height %1.")
+                                    .arg(node_chain_->height());
+                break;
+            case NodeRelation::LocalAhead:
+                relation_text = QStringLiteral(
+                    "Local chain is ahead of the node (local height %1, node height %2). Mined blocks are "
+                    "broadcast to the node.")
+                                    .arg(chain_.height())
+                                    .arg(node_chain_->height());
+                break;
+            case NodeRelation::LocalBehind:
+                relation_text = QStringLiteral(
+                    "Local chain (height %1, %2) is behind the node (height %3, %4). This wallet is showing the "
+                    "node chain instead of the older local chain.")
+                                    .arg(chain_.height())
+                                    .arg(rvc(balance_on(chain_)))
+                                    .arg(node_chain_->height())
+                                    .arg(rvc(balance_on(*node_chain_)));
+                break;
+            case NodeRelation::Fork: {
+                const auto divergence = first_divergence(chain_, *node_chain_);
+                relation_text = QStringLiteral(
+                    "Local chain (height %1, %2) diverged from the node at block %3, so its coins are not on the "
+                    "node. This wallet is showing the node chain (height %4, %5). Use the node chain to switch; "
+                    "the local chain file is backed up first.")
+                                    .arg(chain_.height())
+                                    .arg(rvc(balance_on(chain_)))
+                                    .arg(divergence.has_value() ? QString::number(*divergence) : QStringLiteral("?"))
+                                    .arg(node_chain_->height())
+                                    .arg(rvc(balance_on(*node_chain_)));
+                break;
+            }
+            case NodeRelation::Checking:
+                relation_text = QStringLiteral("Waiting for the first sync result.");
+                break;
+        }
+    }
+    node_relation_label_->setText(relation_text);
+    node_relation_label_->setStyleSheet(viewing_node ? QStringLiteral("color: #ffb347;") : QString());
+
+    follow_node_button_->setVisible(viewing_node && !demo_);
+    follow_node_button_->setEnabled(viewing_node && !demo_);
+
     QString info;
     info += QStringLiteral("Chain file:    %1\n").arg(chain_path_);
     info += QStringLiteral("Wallet file:   %1\n").arg(wallet_path_);
     info += QStringLiteral("Wallet type:   %1\n\n")
                 .arg(hd_wallet_ ? QStringLiteral("HD (rotating receive chain)")
                                 : wallet_ ? QStringLiteral("single-key") : QStringLiteral("none"));
+    if (demo_) {
+        info += QStringLiteral("NODE CHAIN     network sync disabled in demo mode\n\n");
+    } else if (node_chain_.has_value()) {
+        info += QStringLiteral("NODE CHAIN     %1\n").arg(node_source_);
+        info += QStringLiteral("Height:        %1\n").arg(node_chain_->height());
+        info += QStringLiteral("Best block:    %1\n")
+                    .arg(QString::fromStdString(revocoin::hash_to_string(node_chain_->tip().hash())));
+        info += QStringLiteral("UTXOs:         %1\n").arg(static_cast<qulonglong>(node_chain_->utxos().size()));
+        info += QStringLiteral("Unspent total: %1\n").arg(rvc(node_chain_->total_unspent()));
+        info += QStringLiteral("Mempool:       %1 transaction(s)\n\n")
+                    .arg(static_cast<qulonglong>(node_chain_->mempool().size()));
+    } else {
+        info += QStringLiteral("NODE CHAIN     not synced yet\n\n");
+    }
+
+    QString relation_short;
+    switch (relation) {
+        case NodeRelation::Same:
+            relation_short = QStringLiteral("matches node");
+            break;
+        case NodeRelation::LocalAhead:
+            relation_short = QStringLiteral("ahead of node");
+            break;
+        case NodeRelation::LocalBehind:
+            relation_short = QStringLiteral("behind node");
+            break;
+        case NodeRelation::Fork: {
+            const auto divergence = first_divergence(chain_, *node_chain_);
+            relation_short = divergence.has_value()
+                                 ? QStringLiteral("differs from node at block %1").arg(*divergence)
+                                 : QStringLiteral("differs from node");
+            break;
+        }
+        case NodeRelation::Checking:
+            relation_short = demo_ ? QStringLiteral("demo chain") : QStringLiteral("not compared yet");
+            break;
+    }
+    info += QStringLiteral("LOCAL CHAIN    %1\n").arg(relation_short);
     info += QStringLiteral("Height:        %1\n").arg(chain_.height());
     info += QStringLiteral("Best block:    %1\n")
                 .arg(QString::fromStdString(revocoin::hash_to_string(chain_.tip().hash())));
-    info += QStringLiteral("Genesis:       %1\n")
-                .arg(QString::fromStdString(revocoin::hash_to_string(revocoin::Blockchain::genesis_hash())));
-    info += QStringLiteral("Next bits:     0x%1\n").arg(chain_.next_bits(), 8, 16, QChar('0'));
-    info += QStringLiteral("Mempool:       %1 transaction(s)\n").arg(static_cast<qulonglong>(chain_.mempool().size()));
     info += QStringLiteral("UTXOs:         %1\n").arg(static_cast<qulonglong>(chain_.utxos().size()));
     info += QStringLiteral("Unspent total: %1\n").arg(rvc(chain_.total_unspent()));
+    info += QStringLiteral("Mempool:       %1 transaction(s)\n")
+                .arg(static_cast<qulonglong>(chain_.mempool().size()));
+    info += QStringLiteral("Next bits:     0x%1\n").arg(chain_.next_bits(), 8, 16, QChar('0'));
+    info += QStringLiteral("Genesis:       %1\n")
+                .arg(QString::fromStdString(revocoin::hash_to_string(revocoin::Blockchain::genesis_hash())));
     info += QStringLiteral("Peers:         %1 configured, outbound only\n").arg(peers_.size());
     node_info_->setPlainText(info);
 
@@ -1890,9 +2087,14 @@ void MainWindow::refresh_network() {
         peers_table_->setItem(row, 3, state);
     }
 
-    const auto ready = wallet_ready();
+    const auto ready = wallet_ready() && !viewing_node;
     mine_one_->setEnabled(ready);
     mine_hundred_->setEnabled(ready);
+    const auto mine_tip = viewing_node
+                              ? QStringLiteral("Use the node chain first: local blocks would build on a different branch")
+                              : QStringLiteral("Mine on the local chain and broadcast each finished block to peers");
+    mine_one_->setToolTip(mine_tip);
+    mine_hundred_->setToolTip(mine_tip);
 }
 
 void MainWindow::refresh_settings() {
@@ -1924,22 +2126,95 @@ void MainWindow::refresh_settings() {
     if (feed_input_ != nullptr && !feed_input_->hasFocus()) feed_input_->setText(market_url_);
 }
 
+MainWindow::NodeRelation MainWindow::node_relation() const {
+    if (demo_ || !node_chain_.has_value()) return NodeRelation::Checking;
+    if (chain_.tip().hash() == node_chain_->tip().hash()) return NodeRelation::Same;
+    if (compare_chain_work(chain_.chain_work(), node_chain_->chain_work()) < 0) return NodeRelation::LocalBehind;
+    // The local chain claims at least as much work as the node's best chain.
+    // It only extends the node's chain when the local block at the node's
+    // height is the node's tip; otherwise the two chains have diverged.
+    if (node_chain_->height() <= chain_.height() &&
+        chain_.chain()[node_chain_->height()].hash() == node_chain_->tip().hash())
+        return NodeRelation::LocalAhead;
+    return NodeRelation::Fork;
+}
+
+bool MainWindow::node_view_active() const {
+    if (demo_ || !node_chain_.has_value()) return false;
+    const auto relation = node_relation();
+    return relation == NodeRelation::Fork || relation == NodeRelation::LocalBehind;
+}
+
+const revocoin::Blockchain& MainWindow::view_chain() const {
+    return node_view_active() ? *node_chain_ : chain_;
+}
+
+bool MainWindow::chain_matches_node() const {
+    return node_chain_.has_value() && chain_.tip().hash() == node_chain_->tip().hash();
+}
+
 void MainWindow::refresh() {
     refresh_activity();
     if (onboarding_ != nullptr) onboarding_->setVisible(!wallet_ready());
     apply_balance_and_price();
-    height_->setText(QString::number(chain_.height()));
-    peers_stat_->setText(QString::number(peers_.size()));
+
+    const auto relation = node_relation();
+    const auto viewing_node = node_view_active();
+    const auto& view = view_chain();
+    height_->setText(QString::number(view.height()));
+    peers_stat_->setText(demo_ ? QStringLiteral("Off") : QString::number(peers_.size()));
     sync_label_->setText(QStringLiteral("Last sync — ") + last_sync_text_);
-    sidebar_detail_->setText(peers_.isEmpty()
-                                 ? QStringLiteral("No peers configured")
-                                 : QStringLiteral("%1 peer(s) · last sync %2").arg(peers_.size()).arg(last_sync_text_));
-    if (peers_.isEmpty()) {
+    sidebar_detail_->setText(demo_ ? QStringLiteral("Demo · network sync disabled")
+                                   : peers_.isEmpty()
+                                         ? QStringLiteral("No peers configured")
+                                         : QStringLiteral("%1 peer(s) · last sync %2")
+                                               .arg(peers_.size())
+                                               .arg(last_sync_text_));
+    if (demo_) {
+        sidebar_connection_->setText(QStringLiteral("● Local demo chain"));
+        sidebar_connection_->setStyleSheet(QString());
+    } else if (peers_.isEmpty()) {
         sidebar_connection_->setText(QStringLiteral("● Local chain"));
         sidebar_connection_->setStyleSheet(QString());
-    } else {
-        sidebar_connection_->setText(QStringLiteral("● %1 peer(s) configured").arg(peers_.size()));
+    } else if (viewing_node) {
+        sidebar_connection_->setText(QStringLiteral("● Node view · height %1").arg(view.height()));
+        sidebar_connection_->setStyleSheet(QStringLiteral("color: #ffb347;"));
+    } else if (relation == NodeRelation::Same || relation == NodeRelation::LocalAhead) {
+        sidebar_connection_->setText(QStringLiteral("● Synced · height %1").arg(chain_.height()));
         sidebar_connection_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+    } else {
+        sidebar_connection_->setText(QStringLiteral("● Syncing…"));
+        sidebar_connection_->setStyleSheet(QStringLiteral("color: #ffb347;"));
+    }
+
+    // Overview notice when the wallet displays the node chain instead of a
+    // forked or stale local chain.
+    if (fork_notice_ != nullptr) {
+        const auto show_notice = viewing_node && !demo_ && node_chain_.has_value();
+        fork_notice_->setVisible(show_notice);
+        if (show_notice && fork_notice_text_ != nullptr) {
+            if (relation == NodeRelation::Fork) {
+                const auto divergence = first_divergence(chain_, *node_chain_);
+                fork_notice_text_->setText(QStringLiteral(
+                    "Showing the node chain (height %4, balance %5). Your local chain (height %1, balance %2) "
+                    "diverged at block %3, so its coins are not on the node. Sync keeps the local fork; nothing "
+                    "is deleted. The button backs up the local chain file and switches to the node.")
+                                               .arg(chain_.height())
+                                               .arg(rvc(balance_on(chain_)))
+                                               .arg(divergence.has_value() ? QStringLiteral("%1").arg(*divergence)
+                                                                           : QStringLiteral("?"))
+                                               .arg(node_chain_->height())
+                                               .arg(rvc(balance_on(*node_chain_))));
+            } else {
+                fork_notice_text_->setText(QStringLiteral(
+                    "Showing the node chain (height %3, balance %4). Your local chain (height %1, balance %2) "
+                    "is behind. The button backs up the local chain file and switches to the node.")
+                                               .arg(chain_.height())
+                                               .arg(rvc(balance_on(chain_)))
+                                               .arg(node_chain_->height())
+                                               .arg(rvc(balance_on(*node_chain_))));
+            }
+        }
     }
 
     QString feed;
@@ -1949,10 +2224,38 @@ void MainWindow::refresh() {
         quote_->source.empty() ? QUrl(market_url_).host() : QString::fromStdString(quote_->source));
     else if (!market_error_.isEmpty()) feed = QStringLiteral("Unavailable");
     else feed = QStringLiteral("Connecting…");
-    overview_status_->setText(QStringLiteral("Chain height      %1\nPeers configured  %2\nLast sync         %3\n"
-                                             "Price feed        %4")
-                                  .arg(chain_.height())
-                                  .arg(peers_.size())
+
+    QString sync_line;
+    if (demo_) {
+        sync_line = QStringLiteral("Demo local test chain (network sync disabled)");
+    } else if (!node_chain_.has_value()) {
+        sync_line = peers_.isEmpty() ? QStringLiteral("Local chain only (no peers configured)")
+                                     : QStringLiteral("Not synced with a peer yet");
+    } else if (relation == NodeRelation::Fork) {
+        const auto divergence = first_divergence(chain_, *node_chain_);
+        sync_line = QStringLiteral("Showing node chain at height %1 (local chain at %2 differs at block %3)")
+                        .arg(node_chain_->height())
+                        .arg(chain_.height())
+                        .arg(divergence.has_value() ? QString::number(*divergence) : QStringLiteral("?"));
+    } else if (relation == NodeRelation::LocalBehind) {
+        sync_line = QStringLiteral("Showing node chain at height %1 (local chain at %2 is behind)")
+                        .arg(node_chain_->height())
+                        .arg(chain_.height());
+    } else if (relation == NodeRelation::LocalAhead) {
+        sync_line = QStringLiteral("Local chain ahead of node (local %1, node %2)")
+                        .arg(chain_.height())
+                        .arg(node_chain_->height());
+    } else if (relation == NodeRelation::Same) {
+        sync_line = QStringLiteral("Local chain matches node at height %1").arg(node_chain_->height());
+    } else {
+        sync_line = QStringLiteral("Waiting for the first sync result");
+    }
+    overview_status_->setText(QStringLiteral("Chain height      %1%2\n%3\nPeers configured  %4\nLast sync         %5\n"
+                                             "Price feed        %6")
+                                  .arg(view.height())
+                                  .arg(viewing_node ? QStringLiteral(" (node)") : QString())
+                                  .arg(sync_line)
+                                  .arg(demo_ ? QStringLiteral("Off (demo)") : QString::number(peers_.size()))
                                   .arg(last_sync_text_, feed));
 
     refresh_receive_page();
@@ -1964,6 +2267,8 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::apply_balance_and_price() {
+    const auto relation = node_relation();
+    const auto viewing_node = node_view_active();
     if (!wallet_ready()) {
         balance_->setText(QStringLiteral("0.00000000 RVC"));
         spendable_->setText(QStringLiteral("0.00000000 RVC"));
@@ -1973,11 +2278,18 @@ void MainWindow::apply_balance_and_price() {
         address_->setPlaceholderText(QStringLiteral("Create a wallet to generate an address"));
         copy_address_->setEnabled(false);
         send_available_->setText(QStringLiteral("Available: create a wallet first"));
+        if (balance_source_ != nullptr) {
+            balance_source_->setText(demo_ ? QStringLiteral("Demo local test chain · not connected to the RVC network")
+                                           : QStringLiteral("Local chain · no wallet yet"));
+            balance_source_->setStyleSheet(QString());
+        }
         return;
     }
-    const auto balance = hd_wallet_ ? hd_wallet_->balance(chain_) : chain_.balance(wallet_->address());
-    const auto spendable = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
-                                      : chain_.spendable_balance(wallet_->address());
+    // Display only the coins of the chain this wallet is showing: the node's
+    // best chain when the local chain is forked or behind, otherwise local.
+    const auto& view = view_chain();
+    const auto balance = balance_on(view);
+    const auto spendable = spendable_on(view);
     balance_->setText(rvc(balance));
     spendable_->setText(rvc(spendable));
     const auto pending = std::count_if(activity_.begin(), activity_.end(),
@@ -1985,7 +2297,39 @@ void MainWindow::apply_balance_and_price() {
     pending_->setText(QStringLiteral("%1 tx").arg(pending));
     address_->setText(QString::fromStdString(receive_address()));
     copy_address_->setEnabled(true);
-    send_available_->setText(QStringLiteral("Available: %1").arg(rvc(spendable)));
+    if (viewing_node)
+        send_available_->setText(QStringLiteral("Available on node chain: %1").arg(rvc(spendable)));
+    else
+        send_available_->setText(QStringLiteral("Available: %1").arg(rvc(spendable)));
+
+    if (balance_source_ != nullptr) {
+        QString source_text;
+        if (demo_) {
+            source_text = QStringLiteral("Demo local test chain · not connected to the RVC network");
+        } else if (viewing_node) {
+            if (relation == NodeRelation::Fork)
+                source_text = QStringLiteral("Node view · showing coins from the node at height %1. Local chain "
+                                             "(%2) differs and is not shown.")
+                                  .arg(node_chain_->height())
+                                  .arg(chain_.height());
+            else
+                source_text = QStringLiteral("Node view · showing coins from the node at height %1. Local chain "
+                                             "(%2) is behind and is not shown.")
+                                  .arg(node_chain_->height())
+                                  .arg(chain_.height());
+        } else if (node_chain_.has_value() && relation == NodeRelation::Same) {
+            source_text = QStringLiteral("Local chain · synced with node at height %1").arg(node_chain_->height());
+        } else if (node_chain_.has_value() && relation == NodeRelation::LocalAhead) {
+            source_text = QStringLiteral("Local chain · ahead of node (node at height %1)").arg(node_chain_->height());
+        } else if (peers_.isEmpty()) {
+            source_text = QStringLiteral("Local chain · no peers configured");
+        } else {
+            source_text = QStringLiteral("Local chain · not synced with a peer yet");
+        }
+        balance_source_->setText(source_text);
+        balance_source_->setStyleSheet(viewing_node ? QStringLiteral("color: #ffb347;") : QString());
+    }
+
     if (quote_.has_value()) {
         const auto value = quote_->price * static_cast<double>(balance) / static_cast<double>(revocoin::COIN);
         fiat_->setText(QStringLiteral("≈ %1 at feed price")
@@ -2027,8 +2371,7 @@ void MainWindow::refresh_market_labels() {
         market_change_->setText(QStringLiteral("No venue configured"));
         market_change_->setStyleSheet(QString());
         market_detail_->setText(
-            QStringLiteral("RVC has no exchange listing yet. The wallet never invents a price; add a real "
-                           "feed in Settings when a venue exists."));
+            QStringLiteral("RVC has no exchange listing yet. The wallet never invents a price."));
     } else {
         market_price_->setText(QStringLiteral("Unavailable"));
         market_change_->setText(QStringLiteral("Feed error"));
@@ -2047,8 +2390,19 @@ void MainWindow::update_send_summary() {
         send_button_->setEnabled(false);
         return;
     }
-    const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
-                                      : chain_.spendable_balance(wallet_->address());
+    if (node_view_active()) {
+        const auto node_height = node_chain_.has_value() ? node_chain_->height() : 0u;
+        send_summary_->setText(QStringLiteral(
+            "This wallet is showing the node chain at height %1 because your local chain does not match it. "
+            "Open Overview and click <b>Use node chain</b> before sending, so the payment is built on the same "
+            "chain the node sees.")
+                                   .arg(node_height));
+        send_summary_->setStyleSheet(QStringLiteral("color:#ffb347;"));
+        send_button_->setEnabled(false);
+        return;
+    }
+    send_summary_->setStyleSheet(QString());
+    const auto available = spendable_on(view_chain());
     const auto destination_text = send_to_->text().trimmed();
     std::string error;
     const auto request = revocoin::parse_payment_request(destination_text.toStdString(), &error);
@@ -2298,17 +2652,33 @@ void MainWindow::mine_blocks(int count) {
                   QStringLiteral("Mining credits the block reward to a wallet address."));
         return;
     }
+    if (node_view_active()) {
+        show_info(QStringLiteral("Use the node chain first"),
+                  QStringLiteral("Your local chain does not match the node, so blocks mined here would build on "
+                                 "a different branch. Open Overview and click \"Use node chain\" before mining."));
+        return;
+    }
     if (count <= 0) return;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     try {
         const auto miner = receive_address();
-        revocoin::Block last;
-        for (int index = 0; index < count; ++index) last = chain_.mine(miner);
+        for (int index = 0; index < count; ++index) chain_.mine(miner);
         save_state();
         refresh();
         statusBar()->showMessage(
             QStringLiteral("Mined %1 block(s) · height %2").arg(count).arg(chain_.height()), 5000);
-        if (sync_label_ != nullptr && !peers_.isEmpty()) broadcast_block(last);
+        if (!peers_.isEmpty()) {
+            // Broadcast every block the node is missing, in order, so mining a
+            // batch never leaves an unbroadcast parent block behind.
+            auto first_missing = chain_.height() - static_cast<std::uint32_t>(count) + 1;
+            if (node_chain_.has_value() && node_chain_->height() <= chain_.height() &&
+                chain_.chain()[node_chain_->height()].hash() == node_chain_->tip().hash())
+                first_missing = node_chain_->height() + 1;
+            std::vector<revocoin::Block> blocks;
+            for (auto height = first_missing; height <= chain_.height(); ++height)
+                blocks.push_back(chain_.chain()[height]);
+            queue_broadcast_blocks(blocks);
+        }
         if (count == 1)
             show_info(QStringLiteral("Block mined"),
                       QStringLiteral("The block reward needs %1 confirmations before it is spendable. "
@@ -2322,6 +2692,12 @@ void MainWindow::mine_blocks(int count) {
 
 void MainWindow::send_payment() {
     if (!wallet_ready()) return;
+    if (node_view_active()) {
+        report_error(QStringLiteral("Use the node chain first"),
+                     QStringLiteral("Your local chain does not match the node. Open Overview and click "
+                                    "\"Use node chain\" so payments are built on the chain the node sees."));
+        return;
+    }
 
     try {
         std::string parse_error;
@@ -2346,8 +2722,7 @@ void MainWindow::send_payment() {
                              ? 0
                              : revocoin::parse_amount(send_fee_->text().trimmed().toStdString());
         const auto total = amount + fee;
-        const auto available = hd_wallet_ ? hd_wallet_->spendable_balance(chain_)
-                                          : chain_.spendable_balance(wallet_->address());
+        const auto available = spendable_on(chain_);
         if (total > available) {
             report_error(QStringLiteral("Not enough spendable RVC"),
                          QStringLiteral("The payment plus fee is %1, but only %2 is spendable. Coinbase "
@@ -2394,16 +2769,16 @@ void MainWindow::send_payment() {
         broadcast_transaction(transaction, [this](int accepted, int total) {
             if (total == 0) {
                 send_status_->setText(QStringLiteral(
-                    "Payment is in your local mempool. Add a relay on the Network page, or open Mining and "
-                    "mine 1 block to confirm it."));
+                    "Payment is in your local mempool. Add a relay on the Network page, or open Network and "
+                    "click Mine 1 block to confirm it."));
                 send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
                 statusBar()->showMessage(QStringLiteral("No relay configured; the payment stays local until mined"), 8000);
                 return;
             }
             if (accepted == 0) {
                 send_status_->setText(QStringLiteral(
-                    "Payment is in your local mempool. Public relays reject raw transactions: open Mining and "
-                    "mine 1 block to confirm it."));
+                    "Payment is in your local mempool. Public relays reject raw transactions: open Network and "
+                    "click Mine 1 block to confirm it."));
                 send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
                 statusBar()->showMessage(QStringLiteral("Relay rejected the transaction; mine 1 block to confirm it"), 8000);
                 return;
@@ -2428,6 +2803,13 @@ void MainWindow::set_sync_busy(bool busy) {
 }
 
 void MainWindow::sync_peers(bool manual) {
+    if (demo_) {
+        if (manual)
+            show_info(QStringLiteral("Demo mode"),
+                      QStringLiteral("The demo wallet runs on its own local test chain and never syncs with the "
+                                     "network. Open the regular wallet to sync with peers."));
+        return;
+    }
     if (peers_.isEmpty()) {
         if (manual)
             show_info(QStringLiteral("No peers configured"),
@@ -2446,7 +2828,9 @@ void MainWindow::sync_peers(bool manual) {
 
     for (const auto& peer : peers_) {
         QNetworkRequest request{QUrl(peer + QStringLiteral("/chain"))};
-        request.setTransferTimeout(10'000);
+        // A remote relay behind a tunnel can take several seconds to answer the
+        // first request; give it enough time before calling it offline.
+        request.setTransferTimeout(20'000);
         request.setRawHeader("Accept", "application/json");
         auto* reply = network_->get(request);
         reply->setProperty("peer", peer);
@@ -2464,9 +2848,9 @@ void MainWindow::sync_peers(bool manual) {
                     if (chain_array.isArray() && !chain_array.toArray().isEmpty())
                         peer_heights_[peer] = static_cast<quint32>(chain_array.toArray().size() - 1);
                 }
+                const auto text = std::string(body.constData(), static_cast<std::size_t>(body.size()));
                 std::string error;
-                const auto result = revocoin::p2p::import_chain(
-                    chain_, std::string(body.constData(), static_cast<std::size_t>(body.size())), &error);
+                const auto result = revocoin::p2p::import_chain(chain_, text, &error);
                 if (!error.empty()) {
                     peer_states_[peer] = QStringLiteral("Error");
                     sync_notes_.push_back(QStringLiteral("%1: %2").arg(
@@ -2478,6 +2862,19 @@ void MainWindow::sync_peers(bool manual) {
                                                   .arg(peer)
                                                   .arg(result.imported));
                     if (result.updated) sync_updated_ = true;
+
+                    // Keep a clean snapshot of the peer's chain.  The wallet
+                    // shows this node view whenever the local chain is forked
+                    // or behind, so it only displays coins that exist on the node.
+                    revocoin::Blockchain candidate;
+                    std::string snapshot_error;
+                    (void)revocoin::p2p::import_chain(candidate, text, &snapshot_error);
+                    if (snapshot_error.empty() &&
+                        (!node_chain_.has_value() ||
+                         compare_chain_work(candidate.chain_work(), node_chain_->chain_work()) > 0)) {
+                        node_chain_ = std::move(candidate);
+                        node_source_ = peer;
+                    }
                 }
             }
             peer_modes_[peer] = loopback_host(QUrl(peer).host())
@@ -2501,15 +2898,119 @@ void MainWindow::finish_sync() {
     refresh();
     const auto online = std::count_if(peer_states_.begin(), peer_states_.end(),
                                       [](const QString& state) { return state == QStringLiteral("Online"); });
+    const auto relation = node_relation();
     QString message;
-    if (online == 0)
+    if (online == 0) {
         message = QStringLiteral("No peer responded");
-    else if (sync_updated_)
-        message = QStringLiteral("Chain updated to height %1").arg(chain_.height());
-    else
-        message = QStringLiteral("Already up to date at height %1").arg(chain_.height());
-    statusBar()->showMessage(message, 6000);
+    } else if (node_view_active() && node_chain_.has_value()) {
+        if (relation == NodeRelation::Fork) {
+            message = QStringLiteral("Showing node chain at height %1; local chain at height %2 differs")
+                          .arg(node_chain_->height())
+                          .arg(chain_.height());
+        } else {
+            message = QStringLiteral("Showing node chain at height %1; local chain at height %2 is behind")
+                          .arg(node_chain_->height())
+                          .arg(chain_.height());
+        }
+    } else if (sync_updated_) {
+        message = QStringLiteral("Chain updated to height %1").arg(view_chain().height());
+    } else {
+        message = QStringLiteral("Up to date at height %1").arg(view_chain().height());
+    }
+    statusBar()->showMessage(message, 7000);
     if (!sync_notes_.isEmpty()) node_summary_->setToolTip(sync_notes_.join('\n'));
+}
+
+void MainWindow::adopt_node_chain() {
+    if (demo_) {
+        show_info(QStringLiteral("Demo mode"),
+                  QStringLiteral("The demo wallet is a local test chain and has no node chain to adopt."));
+        return;
+    }
+    if (!node_chain_.has_value()) {
+        show_info(QStringLiteral("No node chain yet"),
+                  QStringLiteral("Sync with a peer first so the wallet knows which chain the node has."));
+        return;
+    }
+    if (chain_matches_node()) {
+        show_info(QStringLiteral("Already on the node chain"),
+                  QStringLiteral("Your local chain already matches the node at height %1.")
+                      .arg(node_chain_->height()));
+        return;
+    }
+    const auto relation = node_relation();
+    const auto source = node_source_.isEmpty() ? QStringLiteral("the node") : node_source_;
+    QString detail;
+    if (relation == NodeRelation::Fork) {
+        const auto divergence = first_divergence(chain_, *node_chain_);
+        detail = QStringLiteral(
+            "Your local chain (height %1, wallet balance %2) diverged from %3 at block %4, so its coins do not "
+            "exist on the node.\n\n")
+                     .arg(chain_.height())
+                     .arg(rvc(balance_on(chain_)))
+                     .arg(source)
+                     .arg(divergence.has_value() ? QString::number(*divergence) : QStringLiteral("?"));
+    } else {
+        detail = QStringLiteral("Your local chain (height %1, wallet balance %2) is behind %3 (height %4).\n\n")
+                     .arg(chain_.height())
+                     .arg(rvc(balance_on(chain_)))
+                     .arg(source)
+                     .arg(node_chain_->height());
+    }
+    const auto target_balance = balance_on(*node_chain_);
+    const auto question = detail + QStringLiteral(
+        "Switch this wallet to the node chain?\n\n"
+        "New chain height: %1\n"
+        "Wallet balance on the node chain: %2\n"
+        "The local chain file is backed up first as revocoin-chain.dat.backup-<timestamp>.\n"
+        "Wallet keys are not changed; coins that exist only on the local fork will no longer be shown or "
+        "spendable in this wallet.")
+                             .arg(node_chain_->height())
+                             .arg(rvc(target_balance));
+    if (QMessageBox::question(this, QStringLiteral("Use node chain"), question,
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    try {
+        // Persist whatever the local chain currently holds, then back up that
+        // exact file before replacing it with the node's chain.
+        chain_.save(chain_path_.toStdString());
+        const auto stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        auto backup_path = chain_path_ + QStringLiteral(".backup-") + stamp;
+        for (int suffix = 2; QFile::exists(backup_path); ++suffix)
+            backup_path = chain_path_ + QStringLiteral(".backup-") + stamp + QStringLiteral("-%1").arg(suffix);
+        if (!QFile::copy(chain_path_, backup_path)) {
+            report_error(QStringLiteral("Could not back up the local chain"),
+                         QStringLiteral("Nothing was changed. Could not copy %1 to %2.")
+                             .arg(chain_path_, backup_path));
+            return;
+        }
+        auto adopted = *node_chain_;
+        const auto previous = chain_;
+        chain_ = std::move(adopted);
+        try {
+            chain_.save(chain_path_.toStdString());
+        } catch (...) {
+            chain_ = previous;
+            QFile::remove(chain_path_);
+            QFile::copy(backup_path, chain_path_);
+            throw;
+        }
+        outbound_blocks_.clear();
+        outbound_accepted_ = 0;
+        outbound_sent_ = 0;
+        refresh();
+        statusBar()->showMessage(
+            QStringLiteral("Using node chain at height %1 · local chain backed up").arg(chain_.height()), 7000);
+        show_info(QStringLiteral("Node chain adopted"),
+                  QStringLiteral("This wallet now uses the node chain at height %1.\n\nWallet balance: %2\n"
+                                 "Local chain backup: %3")
+                      .arg(chain_.height())
+                      .arg(rvc(balance_on(chain_)))
+                      .arg(backup_path));
+    } catch (const std::exception& error) {
+        report_error(QStringLiteral("Could not switch to the node chain"), QString::fromUtf8(error.what()));
+    }
 }
 
 void MainWindow::check_peers() {
@@ -2522,7 +3023,7 @@ void MainWindow::check_peers() {
     statusBar()->showMessage(QStringLiteral("Checking peers…"));
     for (const auto& peer : peers_) {
         QNetworkRequest request{QUrl(peer)};
-        request.setTransferTimeout(8'000);
+        request.setTransferTimeout(20'000);
         request.setRawHeader("Accept", "text/html,application/json");
         auto* reply = network_->get(request);
         reply->setProperty("peer", peer);
@@ -2561,7 +3062,7 @@ void MainWindow::add_peer() {
     peers_.push_back(normalized);
     save_preferences();
     peer_input_->clear();
-    refresh_network();
+    refresh();
     statusBar()->showMessage(QStringLiteral("Peer added"), 3000);
 }
 
@@ -2576,22 +3077,78 @@ void MainWindow::remove_peer() {
     peer_states_.remove(peer);
     peer_modes_.remove(peer);
     peer_heights_.remove(peer);
+    if (peers_.isEmpty()) {
+        // Without any peer there is no node chain to compare against.
+        node_chain_.reset();
+        node_source_.clear();
+    }
     save_preferences();
-    refresh_network();
+    refresh();
     statusBar()->showMessage(QStringLiteral("Peer removed"), 3000);
 }
 
-void MainWindow::broadcast_block(const revocoin::Block& block) {
-    if (peers_.isEmpty()) return;
+void MainWindow::queue_broadcast_blocks(const std::vector<revocoin::Block>& blocks) {
+    if (blocks.empty() || peers_.isEmpty()) return;
+    if (outbound_blocks_.empty() && !outbound_in_flight_) {
+        outbound_accepted_ = 0;
+        outbound_sent_ = 0;
+    }
+    outbound_blocks_.insert(outbound_blocks_.end(), blocks.begin(), blocks.end());
+    if (!outbound_in_flight_) broadcast_next_queued_block();
+}
+
+void MainWindow::broadcast_next_queued_block() {
+    if (peers_.isEmpty()) {
+        outbound_blocks_.clear();
+        outbound_in_flight_ = false;
+        return;
+    }
+    if (outbound_blocks_.empty()) {
+        outbound_in_flight_ = false;
+        if (outbound_sent_ > 0) {
+            statusBar()->showMessage(
+                QStringLiteral("Broadcast %1 mined block(s) · accepted by %2 of %3 peer(s)")
+                    .arg(outbound_sent_)
+                    .arg(outbound_accepted_)
+                    .arg(peers_.size()),
+                7000);
+            outbound_sent_ = 0;
+            outbound_accepted_ = 0;
+            // Ask the peers for their chain again so the wallet reflects whether
+            // they accepted the blocks and picks up any competing branch.
+            if (!demo_ && !sync_in_flight_) sync_peers(false);
+        }
+        return;
+    }
+    outbound_in_flight_ = true;
+    const auto block = outbound_blocks_.front();
+    outbound_blocks_.erase(outbound_blocks_.begin());
     const auto body = QByteArray::fromStdString(revocoin::p2p::encode_block(block));
+    const int total = static_cast<int>(peers_.size());
+    auto remaining = std::make_shared<int>(total);
+    auto accepted = std::make_shared<int>(0);
     for (const auto& peer : peers_) {
         QNetworkRequest request{QUrl(peer + QStringLiteral("/blocks"))};
-        request.setTransferTimeout(10'000);
+        request.setTransferTimeout(20'000);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         auto* reply = network_->post(request, body);
-        connect(reply, &QNetworkReply::finished, this, [this, reply] {
-            if (reply->error() != QNetworkReply::NoError) ++sync_broadcasts_;
+        connect(reply, &QNetworkReply::finished, this, [this, reply, remaining, accepted] {
+            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) {
+                ++*accepted;
+                ++outbound_accepted_;
+            } else {
+                ++sync_broadcasts_;
+            }
             reply->deleteLater();
+            if (--*remaining == 0) {
+                ++outbound_sent_;
+                // If no peer accepted this block, blocks on top of it cannot be
+                // accepted either; stop the batch and let the sync below show
+                // the node's view of the chain.
+                if (*accepted == 0) outbound_blocks_.clear();
+                broadcast_next_queued_block();
+            }
         });
     }
 }

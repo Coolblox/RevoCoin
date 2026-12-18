@@ -19,8 +19,8 @@ block relay.
 | Live panel | `https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net` |
 | Public explorer | `https://desktop-b5l3vi2.tail1fad98.ts.net:8443/` — read-only HTML and JSON; every POST is rejected |
 | Mode | Public block relay: reads plus `POST /blocks`. No wallet, no `/mine`, no `/transactions`. |
-| Height at writing | 311 blocks |
-| Supply at writing | 15,550 RVC (311 × 50 RVC subsidy) |
+| Height at writing | 372 blocks |
+| Supply at writing | 18,600 RVC (372 paying blocks × 50 RVC subsidy; block 0 pays nothing) |
 | Genesis | `00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0` |
 
 Check the current values yourself:
@@ -89,6 +89,14 @@ outbound network connections.
 The wallet pulls `/chain`, validates the proof-of-work and signatures locally,
 and imports the best-work branch. It never accepts inbound connections.
 
+If your local chain is behind or has forked away from the relay, the wallet
+switches to **Node view**: Overview, Receive, Activity, and balances show the
+node's coins, marked as the node chain, while the local chain file stays on
+disk untouched. Sending and mining are disabled in Node view. To switch the
+wallet to the node's chain, click **Use node chain**, read the confirmation
+comparing the old and new balances, and confirm. The wallet first saves a
+backup named `revocoin-chain.dat.backup-<timestamp>` next to your chain file.
+
 ## 4. Get RVC
 
 There is no exchange to buy from. Coins are mined, received from another person,
@@ -98,11 +106,12 @@ or earned for work.
 
 1. Sync to the current relay height first (step 3). Mining on a stale chain
    creates a fork that the network will reject.
-2. Open the **Mining** page.
-3. Click **Mine 1 block**. The block reward is **50 RVC** and is credited to your
-   current receive address.
-4. The wallet broadcasts the finished block to the configured peer. Confirm the
-   height increased, both locally and on the relay.
+2. Open the **Network** page and find the **LOCAL MINER** card.
+3. Click **Mine 1 block** (or **Mine 100 blocks**). Each block reward is
+   **50 RVC** and is credited to your current receive address.
+4. The wallet queues and broadcasts every block the node is missing, waits for
+   peers after each block, and stops if no peer accepts. Confirm the height
+   increased, both locally and on the relay.
 
 Mined coins are **coinbase outputs** and mature after **100 blocks**. They show
 as mining rewards immediately but are not spendable until then. On an easy chain
@@ -168,7 +177,7 @@ and can spend the output immediately; only coinbase rewards have the 100-block
 maturity. The fee goes to you because you mined the block.
 
 In the desktop wallet the same rule applies: **Send**, then **Mine 1 block** on
-the Mining page. This is a workaround for a small network, not a substitute for
+the **Network** page. This is a workaround for a small network, not a substitute for
 transaction relay between nodes. For ordinary propagation, connect two writable
 nodes with `--peer`; see [`MINING.md`](MINING.md).
 

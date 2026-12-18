@@ -11,7 +11,7 @@
 #include <cstdlib>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.1"
+#define REVOCOIN_VERSION "0.7.2"
 #endif
 
 namespace {
@@ -38,6 +38,12 @@ int main(int argc, char* argv[]) {
     const auto data_dir = argument_value(arguments, QStringLiteral("--data-dir"));
 
     MainWindow window(demo, data_dir);
+
+    // Screenshot runs are non-interactive: render the window without placing a
+    // clickable native window on the user's desktop.
+    bool screenshot_requested = false;
+    const auto screenshot = argument_value(arguments, QStringLiteral("--screenshot"), &screenshot_requested);
+    if (screenshot_requested && !screenshot.isEmpty()) window.setAttribute(Qt::WA_DontShowOnScreen, true);
     window.show();
 
     const auto page_text = argument_value(arguments, QStringLiteral("--page"));
@@ -47,8 +53,6 @@ int main(int argc, char* argv[]) {
         if (ok) window.show_page(page);
     }
 
-    bool screenshot_requested = false;
-    const auto screenshot = argument_value(arguments, QStringLiteral("--screenshot"), &screenshot_requested);
     if (screenshot_requested && !screenshot.isEmpty()) {
         int delay = 1800;
         const auto delay_text = argument_value(arguments, QStringLiteral("--screenshot-delay"));

@@ -51,8 +51,10 @@
     <nav aria-label="Main">
       <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md">Start here</a>
       <a href="#overview">Overview</a>
-      <a href="#run">Run it</a>
-      <a href="#network">Network</a>
+      <a href="#how">How it works</a>
+      <a href="#network">Live</a>
+      <a href="#issuance">Issuance</a>
+      <a href="#lookup">Lookup</a>
       <a href="#parameters">Parameters</a>
       <a href="#docs">Docs</a>
       <a class="nav-github" href="https://github.com/Coolblox/RevoCoin">GitHub</a>
@@ -98,6 +100,15 @@
         <div class="terminal-foot">Node 22+ · no npm dependencies · runs in memory</div>
       </div>
     </div>
+    <div class="wrap">
+      <div class="protocol-strip" aria-label="Protocol facts">
+        <div class="protocol-fact"><span class="protocol-value">21,000,000</span><span class="protocol-label">RVC maximum supply</span></div>
+        <div class="protocol-fact"><span class="protocol-value">50 RVC</span><span class="protocol-label">Initial block subsidy</span></div>
+        <div class="protocol-fact"><span class="protocol-value">210,000</span><span class="protocol-label">Blocks per halving era</span></div>
+        <div class="protocol-fact"><span class="protocol-value">600 s</span><span class="protocol-label">Target block spacing</span></div>
+        <div class="protocol-fact"><span class="protocol-value">100</span><span class="protocol-label">Coinbase maturity (blocks)</span></div>
+      </div>
+    </div>
   </section>
 
   <section class="section" id="overview">
@@ -127,7 +138,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
           </div>
           <h3>An explorer built in</h3>
-          <p>Blocks, transactions, addresses, UTXOs, mempool, and search are server-rendered with no JavaScript and no third-party assets. Read-only and public-relay modes are one flag apart.</p>
+          <p>Blocks, transactions, addresses, UTXO maturity, mempool fee rates, server-rendered charts, address QR codes, and CSV/JSON exports. No JavaScript and no third-party assets; read-only and public-relay modes are one flag apart.</p>
         </article>
         <article class="feature">
           <div class="feature-icon" aria-hidden="true">
@@ -151,6 +162,83 @@
           <p>A relay serves reads and accepts validated finished blocks. Miners validate the chain locally and submit only the block; the relay never receives a private key.</p>
         </article>
       </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2>Four steps from a key to a confirmed coin.</h2>
+        <p class="section-lede">A transaction is a signed transfer of unspent outputs. Miners order transactions into a block, commit to them with a Merkle root, and search for a block hash below the target. The chain with the most cumulative work wins.</p>
+      </div>
+      <div class="pipeline" aria-label="Transaction lifecycle">
+        <article class="pipe-step">
+          <span class="pipe-index">01</span>
+          <h3>Sign</h3>
+          <p>The wallet selects mature UTXOs and signs each input with its secp256k1 private key. Keys never leave the machine.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-index">02</span>
+          <h3>Broadcast</h3>
+          <p>Peers check the signature, amounts, and fees against the full UTXO set. Valid transactions wait in the mempool.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-index">03</span>
+          <h3>Mine</h3>
+          <p>A miner builds a block, commits to its transactions with a Merkle root, and searches for proof-of-work below the target.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-index">04</span>
+          <h3>Confirm</h3>
+          <p>Other nodes validate the block and extend the heaviest chain. Coinbase rewards mature after 100 blocks.</p>
+        </article>
+      </div>
+      <div class="anatomy-grid">
+        <div class="anatomy-copy">
+          <p class="eyebrow">Block anatomy</p>
+          <h3>Every block is a header and a list of transactions.</h3>
+          <p>The header commits to the previous block, the Merkle root of the transaction list, the timestamp, the target, and the nonce. Change any transaction and the Merkle root changes; change the header and the proof-of-work no longer verifies.</p>
+          <ul class="anatomy-list">
+            <li><strong>Previous hash</strong> links this block to its parent.</li>
+            <li><strong>Merkle root</strong> commits to every transaction in order.</li>
+            <li><strong>Target and nonce</strong> encode the proof-of-work search.</li>
+            <li><strong>Coinbase</strong> pays the subsidy plus collected fees.</li>
+          </ul>
+        </div>
+        <div class="block-visual" aria-label="Illustrative diagram of a RevoCoin block">
+          <div class="block-visual-head">
+            <div class="block-visual-title"><span class="block-tag">Header</span><span class="block-tag ghost">Illustrative</span></div>
+            <dl class="block-fields">
+              <div><dt>Height · example</dt><dd class="mono">block #312</dd></div>
+              <div><dt>Previous</dt><dd class="mono">0000…9f21</dd></div>
+              <div><dt>Merkle root</dt><dd class="mono">6a1c…42e8</dd></div>
+              <div><dt>Timestamp</dt><dd>2026-12-17 12:00 UTC</dd></div>
+              <div><dt>Target</dt><dd class="mono">0x1f00ffff</dd></div>
+              <div><dt>Nonce</dt><dd class="mono">10422</dd></div>
+            </dl>
+          </div>
+          <div class="block-visual-body">
+            <div class="block-tx coinbase">
+              <span class="block-tx-badge">Coinbase</span>
+              <span class="block-tx-main">50.00000000 RVC + fees</span>
+              <span class="block-tx-meta">matures at #412</span>
+            </div>
+            <div class="block-tx">
+              <span class="block-tx-badge transfer">Transfer</span>
+              <span class="block-tx-main">10.00000000 RVC</span>
+              <span class="block-tx-meta">1 input · 2 outputs</span>
+            </div>
+            <div class="block-tx">
+              <span class="block-tx-badge transfer">Transfer</span>
+              <span class="block-tx-main">2.50000000 RVC</span>
+              <span class="block-tx-meta">2 inputs · 2 outputs</span>
+            </div>
+          </div>
+          <div class="block-visual-foot"><span class="chain-dot" aria-hidden="true"></span>Next block commits to this header hash</div>
+        </div>
+      </div>
+      <p class="section-note">The diagram uses illustrative values. The <a href="https://desktop-b5l3vi2.tail1fad98.ts.net:8443/">live explorer</a> shows real blocks, sizes, fees, and maturity.</p>
     </div>
   </section>
 
@@ -210,13 +298,44 @@ cmake --build build --config Release</code></pre>
           </div>
           <dl class="status-grid">
             <div><dt>Height</dt><dd id="stat-height">—</dd></div>
-            <div><dt>Unspent</dt><dd id="stat-unspent">—</dd></div>
+            <div><dt>Supply issued</dt><dd id="stat-unspent">—</dd></div>
             <div><dt>Mempool</dt><dd id="stat-mempool">—</dd></div>
             <div><dt>UTXOs</dt><dd id="stat-utxos">—</dd></div>
             <div><dt>Mode</dt><dd id="stat-mode">—</dd></div>
             <div><dt>Genesis</dt><dd class="mono" id="stat-genesis" title="00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0">00000137…48b0</dd></div>
           </dl>
-          <p class="status-note" id="status-note">This page is static by design. Append <code>?relay=</code> with a public relay URL, or configure a deployment, to display live height and supply.</p>
+          <div class="status-chips" aria-label="Issuance state">
+            <span class="status-chip">Era <strong id="stat-era">—</strong></span>
+            <span class="status-chip">Subsidy <strong id="stat-subsidy">—</strong></span>
+            <span class="status-chip">Next halving <strong id="stat-halving">—</strong></span>
+            <span class="status-chip">Blocks left <strong id="stat-blocks-left">—</strong></span>
+          </div>
+          <div class="meter-block">
+            <div class="meter-row"><span>Halving era progress</span><strong id="era-progress-label">—</strong></div>
+            <progress class="site-progress" id="era-progress" max="100" value="0">0%</progress>
+            <div class="meter-row"><span>Supply issued vs 21,000,000 RVC cap</span><strong id="supply-progress-label">—</strong></div>
+            <progress class="site-progress supply" id="supply-progress" max="100" value="0">0%</progress>
+          </div>
+          <div class="supply-chart-wrap">
+            <svg id="supply-chart" class="supply-chart" viewBox="0 0 340 150" role="img" aria-label="Theoretical RVC issuance schedule from block 0 to the 21,000,000 RVC cap. A live marker appears when a relay answers.">
+              <g class="chart-axis" aria-hidden="true">
+                <line x1="40" y1="126" x2="328" y2="126"></line>
+                <line x1="40" y1="126" x2="40" y2="12"></line>
+                <text x="34" y="129" text-anchor="end">0</text>
+                <text x="34" y="73" text-anchor="end">10.5M</text>
+                <text x="34" y="16" text-anchor="end">21M</text>
+                <text x="40" y="144">0</text>
+                <text x="184" y="144" text-anchor="middle">3.45M blocks</text>
+                <text x="328" y="144" text-anchor="end">6.9M</text>
+              </g>
+              <path id="chart-area" class="chart-area" d=""></path>
+              <path id="chart-line" class="chart-line" d=""></path>
+              <circle id="chart-dot" class="chart-dot is-hidden" cx="0" cy="0" r="4"></circle>
+              <text id="chart-label" class="chart-label" x="0" y="0"></text>
+            </svg>
+            <p class="chart-caption">The curve is the fixed issuance schedule. The green marker is the live chain height and supply; it appears after a relay answers.</p>
+          </div>
+          <p class="status-note" id="status-note">This page is static by design. Append <code>?relay=</code> with a public relay URL, or configure a deployment, to display live height, supply, and issuance.</p>
           <div class="status-actions">
             <a class="button small ghost" id="open-relay" href="#" hidden>Raw /status</a>
             <button class="button small ghost" id="refresh-status" type="button" hidden>Refresh</button>
@@ -226,9 +345,9 @@ cmake --build build --config Release</code></pre>
           <h3>How the live panel works</h3>
           <ul class="check-list">
             <li><strong>Opt in.</strong> Append <code>?relay=https://relay.example.com</code> to this page, or configure a deployment. The committed config ships with an empty relay.</li>
-            <li><strong>Read only.</strong> The page fetches <code>GET /status</code> and nothing else. It never sends a wallet, key, or transaction.</li>
+            <li><strong>Read only.</strong> The panel fetches <code>GET /status</code>. The address lookup also calls <code>GET /balance/&lt;address&gt;</code> and <code>GET /utxos/&lt;address&gt;</code> only when you ask it to. The page never sends a wallet, key, or transaction.</li>
             <li><strong>Cross-origin by design.</strong> Public and read-only nodes return <code>Access-Control-Allow-Origin: *</code> on GET requests. Mutation responses do not carry the wildcard.</li>
-            <li><strong>Separate read-only explorer.</strong> The public explorer at <code>desktop-b5l3vi2.tail1fad98.ts.net:8443</code> is a second node with every POST route disabled. It syncs from the relay and never holds a wallet.</li>
+            <li><strong>Separate read-only explorer.</strong> The public explorer at <code>desktop-b5l3vi2.tail1fad98.ts.net:8443</code> is a second node with every POST route disabled. It syncs from the relay, adds charts and CSV exports, and never holds a wallet.</li>
           </ul>
           <div class="network-actions">
             <a class="button small" href="https://desktop-b5l3vi2.tail1fad98.ts.net:8443/">Browse the explorer</a>
@@ -238,10 +357,106 @@ cmake --build build --config Release</code></pre>
             <a class="button small ghost" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/DEPLOY.md">Deployment guide</a>
           </div>
           <p class="relay-endpoint">
-            Relay: <code>https://desktop-b5l3vi2.tail1fad98.ts.net</code><br>
-            Explorer: <code>https://desktop-b5l3vi2.tail1fad98.ts.net:8443/</code>
+            Relay: <code id="relay-url">https://desktop-b5l3vi2.tail1fad98.ts.net</code>
+            <button class="copy-button" type="button" data-copy-target="relay-url" aria-label="Copy relay URL">Copy</button><br>
+            Explorer: <code id="explorer-url">https://desktop-b5l3vi2.tail1fad98.ts.net:8443/</code>
+            <button class="copy-button" type="button" data-copy-target="explorer-url" aria-label="Copy explorer URL">Copy</button>
           </p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="issuance">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Issuance</p>
+        <h2>21 million coins, released by proof-of-work.</h2>
+        <p class="section-lede">The subsidy starts at 50 RVC per block and halves every 210,000 blocks. This calculator uses the same floor division as the node, so every number is exact for the height you choose. Genesis pays nothing; block 1 is the first subsidy.</p>
+      </div>
+      <div class="issuance-grid">
+        <div class="calc-card">
+          <div class="calc-head">
+            <h3>Pick a block height</h3>
+            <span class="calc-max">0 – 6,929,999</span>
+          </div>
+          <label class="field-label" for="height-input">Block height</label>
+          <div class="height-row">
+            <input class="height-input" id="height-input" type="number" inputmode="numeric" min="0" max="6929999" step="1" value="0">
+            <button class="button small ghost" id="use-current" type="button" hidden>Use live height</button>
+          </div>
+          <input class="height-range" id="height-range" type="range" min="0" max="6929999" step="1" value="0" aria-label="Block height for the issuance calculator">
+          <div class="preset-row" aria-label="Era presets">
+            <button class="preset" type="button" data-height="0">Era 0</button>
+            <button class="preset" type="button" data-height="210000">Era 1</button>
+            <button class="preset" type="button" data-height="420000">Era 2</button>
+            <button class="preset" type="button" data-height="1050000">Era 5</button>
+            <button class="preset" type="button" data-height="2100000">Era 10</button>
+            <button class="preset" type="button" data-height="6720000">Last era</button>
+            <button class="preset" type="button" data-height="6929999">Final block</button>
+          </div>
+          <dl class="calc-grid">
+            <div class="calc-item"><dt>Halving era</dt><dd id="calc-era">—</dd></div>
+            <div class="calc-item"><dt>Subsidy at this height</dt><dd id="calc-subsidy">—</dd></div>
+            <div class="calc-item"><dt>Era range</dt><dd id="calc-range">—</dd></div>
+            <div class="calc-item"><dt>Issued by this height</dt><dd id="calc-at-height">—</dd></div>
+            <div class="calc-item"><dt>Issued before this era</dt><dd id="calc-before">—</dd></div>
+            <div class="calc-item"><dt>Issuance in this era</dt><dd id="calc-era-coins">—</dd></div>
+            <div class="calc-item"><dt>Share of the 21M cap</dt><dd id="calc-share">—</dd></div>
+            <div class="calc-item"><dt>Next halving in</dt><dd id="calc-to-halving">—</dd></div>
+          </dl>
+          <p class="calc-note">“Issued by this height” counts blocks 1 through the chosen height. Genesis block 0 has a zero, unspendable output and is never counted as supply, so era 0 pays 209,999 blocks instead of 210,000.</p>
+        </div>
+        <div class="chart-panel">
+          <div class="chart-panel-head">
+            <h3>Share of the cap mined per era</h3>
+            <span class="chart-badge">Eras 0–11</span>
+          </div>
+          <svg id="era-chart" class="era-chart" viewBox="0 0 560 240" role="img" aria-label="Bar chart of the share of the 21,000,000 RVC cap mined in halving eras 0 through 11. Era 0 is 50 percent and each later era halves."></svg>
+          <p class="chart-caption">Era 0 releases half of all coins. Later eras halve again, so the schedule approaches the cap without exceeding it. Hover a bar for its block range and subsidy.</p>
+        </div>
+      </div>
+      <div class="table-wrap era-table-wrap">
+        <table class="era-table">
+          <thead><tr><th scope="col">Era</th><th scope="col">Blocks</th><th scope="col">Subsidy</th><th scope="col">Era issuance</th><th scope="col">Cumulative after era</th><th scope="col">Share of cap</th></tr></thead>
+          <tbody id="era-table-body"></tbody>
+        </table>
+      </div>
+      <p class="section-note">Era 32 is the last era with a nonzero subsidy: 1 atom per block. Era 33 and later pay 0, and the final spendable supply is 20,999,999.9269 RVC because of floor division and the zero genesis output.</p>
+    </div>
+  </section>
+
+  <section class="section" id="lookup">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Address lookup</p>
+        <h2>Check a balance without a wallet.</h2>
+        <p class="section-lede">Paste a RevoCoin address to validate its Base58Check checksum locally and, when a relay is configured, read its confirmed balance and UTXOs. The page never asks for a private key and never submits a transaction.</p>
+      </div>
+      <div class="lookup-card">
+        <label class="field-label" for="lookup-address">RevoCoin address</label>
+        <div class="lookup-row">
+          <input class="lookup-input mono" id="lookup-address" type="text" autocomplete="off" spellcheck="false" placeholder="aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm">
+          <button class="button primary" id="lookup-button" type="button">Check address</button>
+          <button class="button ghost" id="lookup-copy" type="button" data-copy-target="lookup-address">Copy</button>
+        </div>
+        <p class="lookup-status" id="lookup-status" data-state="idle" role="status" aria-live="polite">Validation runs in your browser with WebCrypto. No address is sent unless you run the lookup.</p>
+        <div class="lookup-results" id="lookup-results" hidden>
+          <div class="lookup-cards">
+            <div class="lookup-stat"><span class="lookup-stat-label">Confirmed balance</span><strong id="lookup-balance">—</strong></div>
+            <div class="lookup-stat"><span class="lookup-stat-label">Spendable now</span><strong id="lookup-spendable">—</strong></div>
+            <div class="lookup-stat"><span class="lookup-stat-label">Immature</span><strong id="lookup-immature">—</strong></div>
+            <div class="lookup-stat"><span class="lookup-stat-label">UTXOs</span><strong id="lookup-utxos">—</strong></div>
+          </div>
+          <div class="table-wrap lookup-table-wrap">
+            <table>
+              <thead><tr><th scope="col">Transaction</th><th scope="col">Amount</th><th scope="col">Height</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead>
+              <tbody id="lookup-utxo-body"></tbody>
+            </table>
+          </div>
+          <p class="lookup-note">Spendable uses the node's coinbase maturity rule: a coinbase output can be spent when <code>height + 1 − output height ≥ 100</code>. Confirmed balances exclude mempool spends until a block confirms them.</p>
+        </div>
+        <p class="lookup-note">No relay yet? Append <code>?relay=https://relay.example.com</code> to this page or use the live link above. Address validation still works offline.</p>
       </div>
     </div>
   </section>
@@ -254,7 +469,7 @@ cmake --build build --config Release</code></pre>
         <p class="section-lede">No hidden pre-mine and no special cases. These are the values both implementations enforce.</p>
       </div>
       <dl class="param-grid">
-        <div class="param"><dt>Genesis hash</dt><dd class="mono">00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0</dd></div>
+        <div class="param"><dt>Genesis hash</dt><dd class="mono"><span id="genesis-hash">00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0</span> <button class="copy-button" type="button" data-copy-target="genesis-hash" aria-label="Copy genesis hash">Copy</button></dd></div>
         <div class="param"><dt>Genesis timestamp</dt><dd><code>1735689600</code> · 2025-01-01 UTC</dd></div>
         <div class="param"><dt>Genesis message</dt><dd><code>RevoCoin genesis: peer-to-peer electronic cash</code></dd></div>
         <div class="param"><dt>Address version</dt><dd><code>0x52</code> · Base58Check</dd></div>
