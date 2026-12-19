@@ -1,6 +1,6 @@
 # Launch, listing, and liquidity execution plan
 
-This is the operator-facing checklist for turning the v0.7.1 release into real
+This is the operator-facing checklist for turning the v0.7.2 release into real
 usage and, eventually, a real market price. It contains no promises and no
 growth hacks. Every step below can be done honestly, and every template is
 written to be safe to send as-is.
@@ -23,8 +23,9 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [x] v0.7.1 is tagged and published with Windows binaries, the portable Qt ZIP,
-      and SHA-256 checksums.
+- [x] v0.7.2 is tagged and published with Windows binaries, the portable Qt ZIP,
+      and SHA-256 checksums (node-view wallet fix, explorer charts/stats/QR/CSV,
+      and a site issuance calculator and address lookup).
 - [ ] The portable Qt ZIP has been smoke-tested on a clean Windows machine. It
       has been verified on the maintainer PC only.
 - [x] GitHub description, topics, and homepage are set
@@ -80,7 +81,7 @@ ticker.
    https://github.com/Coolblox/RevoCoin/discussions/4 — indexed in
    [`STATUS.md`](STATUS.md).
 4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
-   small patch releases (v0.7.1, v0.7.2, …) rather than sitting on fixes.
+   small patch releases (v0.7.2, v0.7.3, …) rather than sitting on fixes.
 5. **Reach small merchant experiments.** Ask someone who already sells a small
    service or digital product to quote it in fiat and accept RVC at the day's
    reference rate. A real invoice is worth more than a logo wall.
@@ -88,14 +89,17 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-17:** the launch post is live on Bitcoin Talk
-(https://bitcointalk.org/index.php?topic=5603230.0) and as a six-post X thread
-from `@RevoCoinRVC`; GitHub has launch Discussion #3. The Reddit community and
-launch post are deferred until `u/RevoCoinRVC` is old enough — do not retry in
-a loop. An inbound directory pitch (Chainquiry, issue #1) was answered the same
-day: no paid listing or sponsored package; the issue was closed. Current usage
-is 1 relay, 2 payout addresses (both maintainer-controlled), and 0 non-coinbase
-transactions; see [`STATUS.md`](STATUS.md).
+**Status on 2026-12-19:** v0.7.2 is live with its update posts on X and a reply
+on the Bitcoin Talk launch thread
+(https://bitcointalk.org/index.php?topic=5603230.0; links in
+[`ACCOUNTS.md`](ACCOUNTS.md)). The Reddit community and launch post remain
+deferred until `u/RevoCoinRVC` is old enough — do not retry in a loop. An
+inbound directory pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid
+listing or sponsored package; the issue was closed. For usage numbers read
+[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the last
+weekly log (2026-12-17, height 311) showed 1 relay, 2 payout addresses (both
+maintainer-controlled), and 0 non-coinbase transactions, and the chain keeps
+growing.
 
 Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
 least one independent node or relay besides yours, 50+ confirmed transactions
@@ -263,11 +267,12 @@ also run your own node and submit blocks. Feedback and bug reports welcome.
 ### 3. X / short announcement thread
 
 ```text
-RevoCoin v0.7.1 is out: an independent, fair-launch proof-of-work currency with
-a rebuilt Qt desktop wallet, its own C++20 and JavaScript nodes, and a block
-explorer. No premine. No token sale. Every coin is mined.
+Maintainer post: RevoCoin v0.7.2 is out — node-view wallet fix, explorer
+charts/stats/QR/CSV, and a site issuance calculator and address lookup. No
+premine, no token sale; every coin is mined.
 
-It is experimental software: no exchange listing, no reliable price, no audit.
+No exchange listing, no reliable price, unaudited software, intentionally easy
+proof-of-work, experimental currency, not an investment.
 
 Code: github.com/Coolblox/RevoCoin
 ```

@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-17. This file records public account information only. Passwords,
+Status on 2026-12-19. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -96,6 +96,12 @@ questions from `docs/ANNOUNCE.md`, never for price talk.
 New Bitcoin Talk accounts are often restricted at first. Follow the forum's
 prompts and rules; do not pad posts to raise activity.
 
+**Status 2026-12-19:** the v0.7.2 reply was posted as post #3 on the launch
+thread (URL and snapshot under "Release updates" below). The login form needs
+the password, the 2FA code, and a human hCaptcha check; the account owner must
+complete the hCaptcha check — never bypass it. New accounts may still have
+posting limits.
+
 ## Profile assets
 
 Rendered from the existing RevoCoin logo; no stock artwork.
@@ -139,6 +145,23 @@ Published launch posts:
 Every post must disclose that the poster is the maintainer and include the
 status line: no exchange listing, no reliable price, unaudited software,
 intentionally easy proof-of-work, experimental currency and not an investment.
+
+## Release updates
+
+- **v0.7.2 (2026-12-19):** two standalone X posts and a Bitcoin Talk reply.
+  - X posts from `@RevoCoinRVC` — each carries the maintainer disclosure and
+    the full limits line, so the second does not depend on the first being read
+    as a thread:
+    - https://x.com/RevoCoinRVC/status/2134207891716370835 — release notes and
+      link to v0.7.2 (posted 08:43:07 UTC; 274 weighted characters).
+    - https://x.com/RevoCoinRVC/status/2134208251634094475 — live snapshot at
+      posting: block 657, supply 32,850 RVC; explorer, live panel, and site
+      links (posted 08:44:33 UTC; 278 weighted characters).
+  - Bitcoin Talk reply #3 on the launch thread:
+    https://bitcointalk.org/index.php?topic=5603230.msg67459484#msg67459484
+    (posted 2026-12-19 09:49:12 UTC from `RevoCoinRVC`; snapshot at posting:
+    block 1871, supply 93,550 RVC, mempool 0; notes that RVC is also used by
+    ReservistenCoin and that RevoCoin claims no exclusive ticker).
 
 ## Credentials and security
 
