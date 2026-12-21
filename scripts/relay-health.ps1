@@ -3,18 +3,20 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\relay-health.ps1
 #
 # One line is appended to data\free-relay\relay-health.log per run with the
-# relay height/supply, explorer status, free disk space, and backup state.
+# relay height/supply, explorer status, static site mirror status, free disk
+# space, and backup state.
 # The first run each day copies data\free-relay\relay-chain.dat to
 # data\free-relay\backups\relay-chain-YYYYMMDD.dat and keeps the last 14 days.
 #
 # Everything is loopback-only and needs no Administrator rights. The script
 # writes the sample and exits 0 even when a check fails; read the log for the
-# result. The watchdog task is what restarts a stopped relay or explorer.
+# result. The watchdog task is what restarts a stopped relay, explorer, or site.
 
 [CmdletBinding()]
 param(
     [int]$Port = 28446,
     [int]$ExplorerPort = 28445,
+    [int]$SitePort = 8081,
     [int]$KeepDays = 14,
     [double]$MinFreeGb = 2.0
 )
@@ -61,6 +63,12 @@ try {
     if ($page.StatusCode -eq 200) { $explorerOk = $true }
 } catch { }
 
+$siteOk = $false
+try {
+    $sitePage = Invoke-WebRequest -Uri "http://127.0.0.1:$SitePort/" -UseBasicParsing -TimeoutSec 10
+    if ($sitePage.StatusCode -eq 200 -and $sitePage.Content -match 'RevoCoin') { $siteOk = $true }
+} catch { }
+
 $diskFreeGb = $null
 $diskOk = $false
 try {
@@ -96,13 +104,14 @@ if (Test-Path $chain) {
 
 $relayText = if ($relayOk) { "up height=$height supply=$supply" } else { 'down' }
 $explorerText = if ($explorerOk) { 'up' } else { 'down' }
+$siteText = if ($siteOk) { 'up' } else { 'down' }
 $diskFreeText = if ($null -ne $diskFreeGb) { "$diskFreeGb" } else { 'unknown' }
 $diskState = 'unknown'
 if ($null -ne $diskFreeGb) {
     if ($diskOk) { $diskState = 'ok' } else { $diskState = 'low' }
 }
 $state = 'ok'
-if (-not ($relayOk -and $explorerOk -and $diskOk)) { $state = 'degraded' }
+if (-not ($relayOk -and $explorerOk -and $siteOk -and $diskOk)) { $state = 'degraded' }
 
-Write-Health "health=$state relay=$relayText explorer=$explorerText disk_free_gb=$diskFreeText disk=$diskState backup=$backupState"
+Write-Health "health=$state relay=$relayText explorer=$explorerText site=$siteText disk_free_gb=$diskFreeText disk=$diskState backup=$backupState"
 exit 0

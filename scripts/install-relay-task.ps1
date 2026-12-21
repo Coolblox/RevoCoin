@@ -7,11 +7,13 @@
 #
 # No Administrator rights are required. The watchdog task starts at sign-in and
 # repeats every minute; MultipleInstances=IgnoreNew means the repeat only
-# replaces a watchdog that is no longer running. The health task samples the
-# relay, explorer, and disk space hourly and keeps one local chain backup per
-# day under data\free-relay\backups. -HealthOnly registers just the health task
-# without touching a running watchdog. Stop everything with
-# scripts\free-relay-stop.cmd, which also disables both tasks.
+# replaces a watchdog that is no longer running. The watchdog keeps the relay
+# (443), read-only explorer (8443), and static site mirror (10000 -> 8081)
+# alive. The health task samples the relay, explorer, static site mirror, and
+# disk space hourly and keeps one local chain backup per day under
+# data\free-relay\backups. -HealthOnly registers just the health task without
+# touching a running watchdog. Stop everything with scripts\free-relay-stop.cmd,
+# which also disables both tasks.
 
 [CmdletBinding()]
 param(
@@ -60,7 +62,7 @@ if (-not $HealthOnly) {
 
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($atLogon, $repeat) `
         -Settings $settings -Force `
-        -Description 'Keeps the RevoCoin public relay and read-only explorer running at sign-in. The repetition replaces a watchdog that was killed.' | Out-Null
+        -Description 'Keeps the RevoCoin public relay, read-only explorer, and static site mirror (ports 28446, 28445, 8081) running at sign-in. The repetition replaces a watchdog that was killed.' | Out-Null
     Enable-ScheduledTask -TaskName $taskName | Out-Null
     if (-not $wasRunning -and (Get-ScheduledTask -TaskName $taskName).State -ne 'Running') {
         Start-ScheduledTask -TaskName $taskName
@@ -80,7 +82,7 @@ $healthSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontSto
 
 Register-ScheduledTask -TaskName $healthTaskName -Action $healthAction -Trigger @($healthLogon, $healthRepeat) `
     -Settings $healthSettings -Force `
-    -Description 'Logs RevoCoin relay and explorer health, disk free space, and keeps a daily local copy of the relay chain file.' | Out-Null
+    -Description 'Logs RevoCoin relay, explorer, and static site mirror health, disk free space, and keeps a daily local copy of the relay chain file.' | Out-Null
 Enable-ScheduledTask -TaskName $healthTaskName | Out-Null
 if ((Get-ScheduledTask -TaskName $healthTaskName).State -ne 'Running') {
     Start-ScheduledTask -TaskName $healthTaskName

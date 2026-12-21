@@ -14,6 +14,7 @@ sellers at a venue; this guide removes the hosting bill, not the need for demand
 | --- | --- | --- |
 | Software | MIT-licensed release and source | Experimental, unaudited |
 | Website | GitHub Pages | Static only; cannot run a node |
+| Static site mirror | `src/static-site.js` on loopback + Funnel `:10000` | Static files, GET/HEAD only, no node API |
 | Releases | GitHub Releases | Public repository |
 | Relay host | A computer you already own, or Oracle Always Free | Must stay online |
 | Public URL + TLS | Tailscale Funnel (`*.ts.net`) | Free plan, beta, bandwidth limits |
@@ -98,19 +99,21 @@ Windows, double-click `scripts/free-relay-autostart.cmd`. It registers two
 per-user Scheduled Tasks with no Administrator prompt:
 
 - **RevoCoin Relay Watchdog** starts at every sign-in and checks every minute;
-  the watchdog checks the relay and explorer every 30 seconds and restarts
-  whichever has exited. It logs to `data/free-relay/relay-watchdog.log`, and the
-  relay's own output is kept in `data/free-relay/relay.log`.
+  the watchdog checks the relay (28446), explorer (28445), and static site
+  mirror (8081) every 30 seconds and restarts whichever has exited. It logs to
+  `data/free-relay/relay-watchdog.log`, the relay's own output is kept in
+  `data/free-relay/relay.log`, and the static site output in
+  `data/free-relay/site.log` and `site-error.log`.
 - **RevoCoin Relay Health** runs at sign-in and hourly. It checks the relay's
-  `/status` and the explorer's index on loopback, records free disk space, and
-  keeps one local copy per day of `data/free-relay/relay-chain.dat` in
-  `data/free-relay/backups/` (14 days retained). The log is
-  `data/free-relay/relay-health.log`. It needs no wallet and makes no external
-  requests.
+  `/status`, the explorer's index, and the static site's index on loopback,
+  records free disk space, and keeps one local copy per day of
+  `data/free-relay/relay-chain.dat` in `data/free-relay/backups/` (14 days
+  retained). The log is `data/free-relay/relay-health.log`. It needs no wallet
+  and makes no external requests.
 
 `scripts/free-relay-stop.cmd` disables both tasks and stops the watchdog, relay,
-and explorer, and `scripts/free-relay.cmd` runs the relay in the foreground for
-debugging.
+explorer, and static site mirror, and `scripts/free-relay.cmd` runs the relay in
+the foreground for debugging.
 
 To do it by hand, run:
 
@@ -153,7 +156,8 @@ shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden
 ```
 
 It starts the watchdog hidden at every sign-in. The watchdog keeps Tailscale
-Funnel pointed at the relay port and restarts the relay if it exits.
+Funnel pointed at the relay, explorer, and static site ports and restarts any of
+the three if it exits.
 
 ### 4. Publish a read-only explorer (optional, same $0)
 
@@ -176,9 +180,9 @@ https://<machine>.<tailnet>.ts.net:8443/
 ```
 
 Funnel supports 443, 8443, and 10000 only; the first is already the relay. The
-bundled `scripts\relay-watchdog.ps1` starts and supervises both processes, so a
-single Startup entry keeps the relay on 443 and the explorer on 8443. Verify that
-writes are closed before sharing:
+bundled `scripts\relay-watchdog.ps1` starts and supervises all three processes,
+so a single Startup entry keeps the relay on 443, the explorer on 8443, and the
+static site mirror on 10000. Verify that writes are closed before sharing:
 
 ```powershell
 curl.exe -i -X POST https://<machine>.<tailnet>.ts.net:8443/blocks -d "{}"
@@ -186,6 +190,40 @@ curl.exe -i -X POST https://<machine>.<tailnet>.ts.net:8443/blocks -d "{}"
 
 That must return `403`. Never publish the writable node.
 
+### 5. Mirror the static site over Funnel (optional, same $0)
+
+The repository's `site/` folder is plain HTML, CSS, and JavaScript with an
+empty `relay` in `site/config.js`. The zero-dependency server in
+`src/static-site.js` mirrors it on loopback. It serves `GET` and `HEAD` only,
+sends the site's strict CSP as an HTTP header, refuses path traversal, encoded
+separators, and symlinks outside `site/`, and never lists directories:
+
+```powershell
+node src/static-site.js --host 127.0.0.1 --port 8081 --root site
+tailscale funnel --bg --https=10000 8081
+tailscale funnel status
+```
+
+The mirror then appears at:
+
+```text
+https://<machine>.<tailnet>.ts.net:10000/
+```
+
+Funnel's third allowed HTTPS port is 10000, so the relay, explorer, and static
+mirror fit on one machine with no paid host. The mirror has no API and no
+wallet. Leave `site/config.js`'s `relay` empty so the mirror stays fully static;
+a one-off `?relay=https://<machine>.<tailnet>.ts.net` link against the GitHub
+Pages site remains the way to show live numbers. The watchdog starts and
+supervises the mirror automatically. Check that it is read-only:
+
+```powershell
+curl.exe -I https://<machine>.<tailnet>.ts.net:10000/
+curl.exe -i -X POST https://<machine>.<tailnet>.ts.net:10000/ -d "x"
+```
+
+That must answer `200` for `HEAD` with a `content-security-policy` header, and
+`405` for `POST`.
 
 On Linux, use a user service and enable lingering so it starts without a login:
 
@@ -213,7 +251,7 @@ loginctl enable-linger "$USER"
 
 Do not run the relay as root. Keep the data file on disk; it only grows.
 
-### 5. Share the URL honestly
+### 6. Share the URL honestly
 
 Use a one-off live panel link:
 
@@ -279,6 +317,7 @@ more honest. See [`MARKET.md`](MARKET.md) and [`OUTREACH.md`](OUTREACH.md).
 
 - [ ] Relay runs in public mode on loopback with no wallet.
 - [ ] Tailscale Funnel shows a `https://*.ts.net` URL and `/status` responds.
+- [ ] The static site mirror answers on Funnel port 10000 (`HEAD` is 200, `POST` is 405).
 - [ ] The relay restarts automatically after a reboot.
 - [ ] `site/config.js` still has an empty `relay`.
 - [ ] Launch post uses the Funnel URL and states the no-listing/no-price limits.
