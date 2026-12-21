@@ -206,6 +206,16 @@ timeouts, sends security headers, and treats a repeated known block as success
 instead of an error. `POST /mine` and `POST /transactions` return `403`; unknown POST routes on
 the JavaScript relay also return `403`.
 
+`POST /blocks` only accepts the next block on the active tip. Every chain
+decision carries a `RevoCoin-Active-Chain` response header: `true` on `201
+Created` (accepted as the new tip) and on `200 OK` (an already-known active
+block, including an earlier block that has since been extended), and `false` on
+`409 Conflict` (a stale block, a side-branch block, or a known non-active
+block). Conflicting blocks are not stored as side branches. The header is a
+snapshot taken while the relay holds its chain lock; a later reorganization or
+peer chain import can still change the active chain, so on `409` fetch
+`GET /blocks?from=N&limit=M` (or `GET /chain`) and rebuild on the new tip.
+
 ## Operating checklist
 
 - [ ] Run the relay as an unprivileged user on a host with no wallet files.

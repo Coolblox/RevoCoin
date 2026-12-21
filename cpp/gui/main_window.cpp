@@ -6,6 +6,7 @@
 #include "revocoin/market.hpp"
 #include "revocoin/p2p.hpp"
 #include "revocoin/payment_uri.hpp"
+#include "revocoin/remote_mine.hpp"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -276,6 +277,147 @@ int compare_chain_work(const std::array<std::uint64_t, 4>& left,
     return 0;
 }
 
+// Synchronous HTTP helpers used while the wallet mines against a peer.  The
+// asynchronous QNetworkAccessManager used for sync/broadcast can have replies
+// in flight at the same time; those callbacks are ignored while mining.
+struct HttpResult {
+    int status = 0;
+    QByteArray body;
+    int retry_after = 0;
+    QString error;
+};
+
+HttpResult wait_for_http(QNetworkReply* reply, int timeout_ms) {
+    HttpResult result;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, reply, &QNetworkReply::abort);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    if (!reply->isFinished()) {
+        timer.start(timeout_ms + 2000);
+        loop.exec();
+    }
+    timer.stop();
+    result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    result.body = reply->readAll();
+    if (result.status <= 0) {
+        result.error = reply->error() == QNetworkReply::OperationCanceledError
+                           ? QStringLiteral("request timed out")
+                           : reply->errorString();
+    }
+    const auto retry_header = reply->rawHeader("Retry-After").trimmed();
+    bool retry_ok = false;
+    const auto retry_seconds = retry_header.toInt(&retry_ok);
+    if (retry_ok && retry_seconds > 0) result.retry_after = retry_seconds;
+    reply->deleteLater();
+    return result;
+}
+
+HttpResult http_get(QNetworkAccessManager& manager, const QUrl& url, int timeout_ms) {
+    QNetworkRequest request(url);
+    request.setTransferTimeout(timeout_ms);
+    request.setRawHeader("Accept", "application/json");
+    return wait_for_http(manager.get(request), timeout_ms);
+}
+
+HttpResult http_post_json(QNetworkAccessManager& manager, const QUrl& url, const QByteArray& body,
+                          int timeout_ms) {
+    QNetworkRequest request(url);
+    request.setTransferTimeout(timeout_ms);
+    request.setRawHeader("Accept", "application/json");
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    return wait_for_http(manager.post(request, body), timeout_ms);
+}
+
+QString http_error_text(const HttpResult& response) {
+    if (response.status <= 0)
+        return response.error.isEmpty() ? QStringLiteral("no response") : response.error;
+    const auto document = QJsonDocument::fromJson(response.body);
+    if (document.isObject()) {
+        const auto message = document.object().value(QStringLiteral("error")).toString();
+        if (!message.isEmpty()) return message;
+    }
+    return QStringLiteral("HTTP %1").arg(response.status);
+}
+
+// Fetches the peer's freshest chain into `candidate`.  It first tries to extend
+// the local copy through GET /blocks pages, and falls back to the strict full
+// GET /chain decoder for older relays, forks, and reorgs.
+bool fetch_peer_chain(QNetworkAccessManager& manager, const QString& peer,
+                      revocoin::Blockchain& candidate, const revocoin::Blockchain& local,
+                      std::string* error) {
+    const auto fail = [error](const QString& message) {
+        if (error != nullptr) *error = message.toStdString();
+        return false;
+    };
+    candidate = local;
+    bool complete = false;
+    auto from = static_cast<std::uint64_t>(candidate.height()) + 1;
+    for (int page = 0; page < 2000; ++page) {
+        const auto url = QUrl(peer + QStringLiteral("/blocks?from=%1&limit=500").arg(from));
+        const auto response = http_get(manager, url, 20'000);
+        if (response.status == 404) break; // relay predates GET /blocks
+        if (response.status != 200)
+            return fail(QStringLiteral("GET /blocks failed: %1").arg(http_error_text(response)));
+        std::string page_error;
+        const auto text = std::string(response.body.constData(), static_cast<std::size_t>(response.body.size()));
+        const auto info = revocoin::p2p::import_blocks_page(candidate, text, &page_error);
+        if (!page_error.empty() || info.from != from) break;
+        if (info.height < candidate.height()) break; // local chain is ahead or forked
+        if (candidate.height() == info.height) {
+            if (candidate.tip().hash() != info.tip) break; // tip moved while paging
+            complete = true;
+            break;
+        }
+        if (info.blocks == 0) break; // peer claims more height but not on this branch
+        from = static_cast<std::uint64_t>(candidate.height()) + 1;
+    }
+    if (complete) return true;
+
+    const auto response = http_get(manager, QUrl(peer + QStringLiteral("/chain")), 60'000);
+    if (response.status != 200)
+        return fail(QStringLiteral("GET /chain failed: %1").arg(http_error_text(response)));
+    revocoin::Blockchain full;
+    std::string decode_error;
+    const auto text = std::string(response.body.constData(), static_cast<std::size_t>(response.body.size()));
+    if (!revocoin::p2p::decode_chain_document(full, text, &decode_error))
+        return fail(QStringLiteral("GET /chain was rejected: %1")
+                        .arg(QString::fromStdString(decode_error.empty() ? "invalid chain" : decode_error)));
+    candidate = std::move(full);
+    return true;
+}
+
+revocoin::MineSubmission submit_peer_block(QNetworkAccessManager& manager, const QString& peer,
+                                           const revocoin::Block& block) {
+    revocoin::MineSubmission result;
+    const auto body = QByteArray::fromStdString(revocoin::p2p::encode_block(block));
+    const auto response = http_post_json(manager, QUrl(peer + QStringLiteral("/blocks")), body, 20'000);
+    result.status = response.status;
+    result.accepted = response.status >= 200 && response.status < 300;
+    result.retry_after = response.retry_after;
+    if (!response.body.isEmpty()) {
+        const auto document = QJsonDocument::fromJson(response.body);
+        if (document.isObject()) {
+            const auto object = document.object();
+            const auto message = object.value(QStringLiteral("error")).toString();
+            if (!message.isEmpty()) result.error = message.toStdString();
+            if (result.retry_after <= 0)
+                result.retry_after = object.value(QStringLiteral("retryAfter")).toInt(0);
+        }
+    }
+    if (!result.accepted && result.error.empty())
+        result.error = http_error_text(response).toStdString();
+    return result;
+}
+
+void wait_for_milliseconds(int milliseconds) {
+    if (milliseconds <= 0) return;
+    QEventLoop loop;
+    QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
 // First height where two active chains disagree, or nullopt when one chain is a
 // prefix of the other.
 std::optional<std::uint32_t> first_divergence(const revocoin::Blockchain& local,
@@ -458,7 +600,7 @@ MainWindow::MainWindow(bool demo, const QString& data_dir) : demo_(demo), data_o
     sync_timer_ = new QTimer(this);
     sync_timer_->setInterval(120'000);
     connect(sync_timer_, &QTimer::timeout, this, [this] {
-        if (!demo_ && auto_sync_ && !sync_in_flight_) sync_peers(false);
+        if (!demo_ && auto_sync_ && !sync_in_flight_ && !mining_in_flight_) sync_peers(false);
     });
     // The demo wallet is a local test chain.  It never pulls a peer chain, so
     // the public relay cannot reorganize or replace the demo state.
@@ -471,7 +613,7 @@ MainWindow::MainWindow(bool demo, const QString& data_dir) : demo_(demo), data_o
 
     QTimer::singleShot(400, this, [this] { refresh_price(); });
     QTimer::singleShot(700, this, [this] {
-        if (!demo_ && !peers_.isEmpty() && auto_sync_) sync_peers(false);
+        if (!demo_ && !peers_.isEmpty() && auto_sync_ && !mining_in_flight_) sync_peers(false);
     });
 }
 
@@ -2009,7 +2151,9 @@ void MainWindow::refresh_network() {
     node_relation_label_->setStyleSheet(viewing_node ? QStringLiteral("color: #ffb347;") : QString());
 
     follow_node_button_->setVisible(viewing_node && !demo_);
-    follow_node_button_->setEnabled(viewing_node && !demo_);
+    follow_node_button_->setEnabled(viewing_node && !demo_ && !mining_in_flight_);
+    if (sync_button_ != nullptr) sync_button_->setEnabled(!sync_in_flight_ && !mining_in_flight_);
+    if (check_button_ != nullptr) check_button_->setEnabled(!sync_in_flight_ && !mining_in_flight_);
 
     QString info;
     info += QStringLiteral("Chain file:    %1\n").arg(chain_path_);
@@ -2087,12 +2231,18 @@ void MainWindow::refresh_network() {
         peers_table_->setItem(row, 3, state);
     }
 
-    const auto ready = wallet_ready() && !viewing_node;
+    const auto ready = wallet_ready() && !viewing_node && !mining_in_flight_;
     mine_one_->setEnabled(ready);
     mine_hundred_->setEnabled(ready);
-    const auto mine_tip = viewing_node
-                              ? QStringLiteral("Use the node chain first: local blocks would build on a different branch")
-                              : QStringLiteral("Mine on the local chain and broadcast each finished block to peers");
+    QString mine_tip;
+    if (viewing_node) {
+        mine_tip = QStringLiteral("Use the node chain first: local blocks would build on a different branch");
+    } else if (demo_ || peers_.isEmpty()) {
+        mine_tip = QStringLiteral("Mine on the local chain");
+    } else {
+        mine_tip = QStringLiteral(
+            "Mine on the peer's latest block, include pending payments, and submit the finished block");
+    }
     mine_one_->setToolTip(mine_tip);
     mine_hundred_->setToolTip(mine_tip);
 }
@@ -2433,7 +2583,7 @@ void MainWindow::update_send_summary() {
     const auto valid_destination = request.has_value();
     const auto enough = total <= available;
     const auto ready = valid_destination && amount_ok && fee_ok && enough && total > 0;
-    send_button_->setEnabled(ready);
+    send_button_->setEnabled(ready && !mining_in_flight_);
 
     const auto muted = QStringLiteral("color:#8fa0bd;");
     QString destination = valid_destination
@@ -2652,6 +2802,10 @@ void MainWindow::mine_blocks(int count) {
                   QStringLiteral("Mining credits the block reward to a wallet address."));
         return;
     }
+    if (mining_in_flight_) {
+        statusBar()->showMessage(QStringLiteral("Mining is already in progress"), 3000);
+        return;
+    }
     if (node_view_active()) {
         show_info(QStringLiteral("Use the node chain first"),
                   QStringLiteral("Your local chain does not match the node, so blocks mined here would build on "
@@ -2659,39 +2813,179 @@ void MainWindow::mine_blocks(int count) {
         return;
     }
     if (count <= 0) return;
+
+    const auto miner = receive_address();
+    // Demo wallets and wallets without a peer mine locally.  With a peer
+    // configured, mining builds on the peer's freshest tip and submits the
+    // finished block, so pending local payments are confirmed instead of being
+    // dropped by the next sync.
+    const bool local_mode = demo_ || peers_.isEmpty();
+    mining_in_flight_ = true;
+    if (auto* shell = centralWidget()) shell->setEnabled(false);
+    refresh_network();
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    try {
-        const auto miner = receive_address();
-        for (int index = 0; index < count; ++index) chain_.mine(miner);
-        save_state();
-        refresh();
-        statusBar()->showMessage(
-            QStringLiteral("Mined %1 block(s) · height %2").arg(count).arg(chain_.height()), 5000);
-        if (!peers_.isEmpty()) {
-            // Broadcast every block the node is missing, in order, so mining a
-            // batch never leaves an unbroadcast parent block behind.
-            auto first_missing = chain_.height() - static_cast<std::uint32_t>(count) + 1;
-            if (node_chain_.has_value() && node_chain_->height() <= chain_.height() &&
-                chain_.chain()[node_chain_->height()].hash() == node_chain_->tip().hash())
-                first_missing = node_chain_->height() + 1;
-            std::vector<revocoin::Block> blocks;
-            for (auto height = first_missing; height <= chain_.height(); ++height)
-                blocks.push_back(chain_.chain()[height]);
-            queue_broadcast_blocks(blocks);
+
+    MineOutcome outcome;
+    if (local_mode) {
+        try {
+            for (int index = 0; index < count; ++index) chain_.mine(miner);
+            outcome.accepted_count = count;
+            outcome.height = chain_.height();
+        } catch (const std::exception& error) {
+            outcome.error = QString::fromUtf8(error.what());
         }
-        if (count == 1)
-            show_info(QStringLiteral("Block mined"),
-                      QStringLiteral("The block reward needs %1 confirmations before it is spendable. "
-                                     "Mine more blocks or wait for the network to extend the chain.")
-                          .arg(revocoin::COINBASE_MATURITY));
-    } catch (const std::exception& error) {
-        report_error(QStringLiteral("Mining failed"), QString::fromUtf8(error.what()));
+    } else {
+        outcome = mine_with_peers(count, miner);
     }
+
+    if (outcome.accepted_count > 0) {
+        try {
+            save_state();
+        } catch (const std::exception& error) {
+            const auto save_error = QString::fromUtf8(error.what());
+            if (outcome.error.isEmpty())
+                outcome.error = QStringLiteral("The block was accepted by the peer, but saving the wallet failed: ") +
+                                save_error;
+            else
+                outcome.error += QStringLiteral(" (saving the wallet also failed: ") + save_error + QStringLiteral(")");
+        }
+    }
+
     QApplication::restoreOverrideCursor();
+    mining_in_flight_ = false;
+    if (auto* shell = centralWidget()) shell->setEnabled(true);
+    refresh();
+
+    if (outcome.accepted_count > 0) {
+        const bool all = outcome.accepted_count == count;
+        if (local_mode) {
+            statusBar()->showMessage(
+                QStringLiteral("Mined %1 block(s) · height %2").arg(outcome.accepted_count).arg(chain_.height()), 5000);
+        } else {
+            statusBar()->showMessage(
+                QStringLiteral("Mined and submitted %1 block(s) to %2 · height %3")
+                    .arg(outcome.accepted_count)
+                    .arg(outcome.peer)
+                    .arg(chain_.height()),
+                7000);
+            if (outcome.pending_in_block > 0) {
+                send_status_->setText(
+                    QStringLiteral("%1 pending payment(s) confirmed in block #%2 accepted by %3.")
+                        .arg(outcome.pending_in_block)
+                        .arg(outcome.height)
+                        .arg(outcome.peer));
+                send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+            } else if (outcome.pending_already_confirmed > 0) {
+                send_status_->setText(
+                    QStringLiteral("The pending payment was already confirmed on %1. The wallet now shows it "
+                                   "confirmed at block #%2.")
+                        .arg(outcome.peer)
+                        .arg(chain_.height()));
+                send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+            }
+        }
+
+        if (!all) {
+            report_error(QStringLiteral("Mining stopped"),
+                         QStringLiteral("Mined %1 of %2 block(s) before stopping: %3\n\nPending payments that "
+                                        "were not confirmed remain in your local mempool.")
+                             .arg(outcome.accepted_count)
+                             .arg(count)
+                             .arg(outcome.error));
+        } else if (!outcome.error.isEmpty()) {
+            report_error(QStringLiteral("Could not save the wallet"), outcome.error);
+        } else if (count == 1) {
+            QString detail = QStringLiteral(
+                "The block reward needs %1 confirmations before it is spendable. Mine more blocks or wait for the "
+                "network to extend the chain.")
+                                 .arg(revocoin::COINBASE_MATURITY);
+            if (!local_mode) {
+                QString accepted_text = QStringLiteral("Block #%1 was accepted by %2.").arg(outcome.height).arg(outcome.peer);
+                if (outcome.pending_in_block > 0)
+                    accepted_text += QStringLiteral("\n%1 pending payment(s) were confirmed in this block.")
+                                         .arg(outcome.pending_in_block);
+                else if (outcome.pending_already_confirmed > 0)
+                    accepted_text += QStringLiteral("\nThe pending payment was already confirmed on %1.")
+                                         .arg(outcome.peer);
+                detail = accepted_text + QStringLiteral("\n\n") + detail;
+            }
+            show_info(QStringLiteral("Block mined"), detail);
+        }
+
+        if (!local_mode) {
+            // Refresh peer status after the synchronous mining pass; any
+            // overlapping sync replies were ignored while mining.
+            QTimer::singleShot(0, this, [this] {
+                if (!mining_in_flight_ && !sync_in_flight_) sync_peers(false);
+            });
+        }
+    } else {
+        const auto message = outcome.error.isEmpty() ? QStringLiteral("Could not mine a block.") : outcome.error;
+        if (!local_mode && !chain_.mempool().empty()) {
+            send_status_->setText(
+                QStringLiteral("Nothing was confirmed: the block was not accepted. Pending payments stay in your "
+                               "local mempool. ") + message);
+            send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+        }
+        report_error(QStringLiteral("Mining failed"),
+                     message + (local_mode ? QString()
+                                           : QStringLiteral("\n\nYour local chain and pending payments were not "
+                                                            "changed. Check the relay and try again.")));
+    }
+}
+
+MainWindow::MineOutcome MainWindow::mine_with_peers(int count, const std::string& miner) {
+    MineOutcome outcome;
+    QNetworkAccessManager manager;
+    for (int index = 0; index < count; ++index) {
+        bool mined = false;
+        QString last_error;
+        for (const auto& peer : peers_) {
+            const auto fetch = [&manager, &peer](revocoin::Blockchain& candidate,
+                                                 const revocoin::Blockchain& local, std::string* error) {
+                return fetch_peer_chain(manager, peer, candidate, local, error);
+            };
+            const auto submit = [&manager, &peer](const revocoin::Block& block) {
+                return submit_peer_block(manager, peer, block);
+            };
+            auto result = revocoin::mine_remote_block(chain_, miner, fetch, submit, 4, wait_for_milliseconds);
+            if (!result.accepted) {
+                last_error = QString::fromStdString(
+                    result.error.empty() ? "the peer rejected the block" : result.error);
+                continue;
+            }
+            // The accepted candidate already contains the peer's freshest
+            // chain, the carried pending transactions, and the new block.
+            chain_ = std::move(result.candidate);
+            node_chain_ = chain_;
+            node_source_ = peer;
+            peer_heights_[peer] = chain_.height();
+            peer_states_[peer] = QStringLiteral("Online");
+            peer_modes_[peer] = loopback_host(QUrl(peer).host()) ? QStringLiteral("Local node")
+                                                                 : QStringLiteral("Relay");
+            last_sync_text_ = QDateTime::currentDateTime().toString(QStringLiteral("MMM d, h:mm AP"));
+            outbound_blocks_.clear();
+            outcome.accepted_count += 1;
+            outcome.pending_in_block += result.pending_in_block;
+            outcome.pending_already_confirmed += result.pending_already_confirmed;
+            outcome.pending_total = result.pending_total;
+            outcome.height = chain_.height();
+            outcome.peer = peer;
+            mined = true;
+            break;
+        }
+        if (!mined) {
+            outcome.error = last_error.isEmpty()
+                                ? QStringLiteral("No peer is configured or reachable.")
+                                : last_error;
+            break;
+        }
+    }
+    return outcome;
 }
 
 void MainWindow::send_payment() {
-    if (!wallet_ready()) return;
+    if (!wallet_ready() || mining_in_flight_) return;
     if (node_view_active()) {
         report_error(QStringLiteral("Use the node chain first"),
                      QStringLiteral("Your local chain does not match the node. Open Overview and click "
@@ -2778,9 +3072,10 @@ void MainWindow::send_payment() {
             if (accepted == 0) {
                 send_status_->setText(QStringLiteral(
                     "Payment is in your local mempool. Public relays reject raw transactions: open Network and "
-                    "click Mine 1 block to confirm it."));
+                    "click Mine 1 block. The wallet syncs the latest relay block and includes this payment in "
+                    "the block it mines."));
                 send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
-                statusBar()->showMessage(QStringLiteral("Relay rejected the transaction; mine 1 block to confirm it"), 8000);
+                statusBar()->showMessage(QStringLiteral("Relay rejected the transaction; mine 1 block to include it"), 8000);
                 return;
             }
             send_status_->setText(QStringLiteral(
@@ -2798,8 +3093,8 @@ void MainWindow::send_payment() {
 
 void MainWindow::set_sync_busy(bool busy) {
     sync_in_flight_ = busy;
-    if (sync_button_ != nullptr) sync_button_->setEnabled(!busy);
-    if (check_button_ != nullptr) check_button_->setEnabled(!busy);
+    if (sync_button_ != nullptr) sync_button_->setEnabled(!busy && !mining_in_flight_);
+    if (check_button_ != nullptr) check_button_->setEnabled(!busy && !mining_in_flight_);
 }
 
 void MainWindow::sync_peers(bool manual) {
@@ -2810,6 +3105,7 @@ void MainWindow::sync_peers(bool manual) {
                                      "network. Open the regular wallet to sync with peers."));
         return;
     }
+    if (mining_in_flight_) return;
     if (peers_.isEmpty()) {
         if (manual)
             show_info(QStringLiteral("No peers configured"),
@@ -2835,6 +3131,18 @@ void MainWindow::sync_peers(bool manual) {
         auto* reply = network_->get(request);
         reply->setProperty("peer", peer);
         connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            if (mining_in_flight_) {
+                // A block is being mined against a peer.  Do not import an
+                // overlapping sync reply into chain_ or save state; mining
+                // starts a fresh sync after it finishes.
+                reply->deleteLater();
+                --sync_pending_;
+                if (sync_pending_ <= 0) {
+                    sync_pending_ = 0;
+                    set_sync_busy(false);
+                }
+                return;
+            }
             const auto peer = reply->property("peer").toString();
             const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (reply->error() != QNetworkReply::NoError || status != 200) {
@@ -2922,6 +3230,7 @@ void MainWindow::finish_sync() {
 }
 
 void MainWindow::adopt_node_chain() {
+    if (mining_in_flight_) return;
     if (demo_) {
         show_info(QStringLiteral("Demo mode"),
                   QStringLiteral("The demo wallet is a local test chain and has no node chain to adopt."));

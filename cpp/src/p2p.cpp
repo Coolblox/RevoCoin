@@ -64,6 +64,15 @@ std::int64_t i64_field(const json& value, const char* name) {
     return value.get<std::int64_t>();
 }
 
+std::uint64_t u64_field(const json& value, const char* name) {
+    if (value.is_number_unsigned()) return value.get<std::uint64_t>();
+    if (value.is_number_integer()) {
+        const auto number = value.get<std::int64_t>();
+        if (number >= 0) return static_cast<std::uint64_t>(number);
+    }
+    throw std::invalid_argument(std::string(name) + " must be a non-negative integer");
+}
+
 SignedTransaction transaction_from_json(const json& value) {
     if (!value.is_object()) throw std::invalid_argument("a transaction must be a JSON object");
     SignedTransaction transaction;
@@ -178,6 +187,22 @@ void send_error(httplib::Response& response, int status, const std::string& mess
 std::string normalize_peer(std::string peer) {
     while (!peer.empty() && peer.back() == '/') peer.pop_back();
     return peer;
+}
+
+// Query values follow the JavaScript explorer's GET /blocks route: digits only
+// and within JavaScript's safe-integer range.  Returns false for anything else.
+bool parse_query_uint(const std::string& text, std::uint64_t* value) {
+    if (text.empty()) return false;
+    constexpr std::uint64_t kMaxSafeInteger = 9'007'199'254'740'991ULL;
+    std::uint64_t result = 0;
+    for (const char character : text) {
+        if (character < '0' || character > '9') return false;
+        const auto digit = static_cast<std::uint64_t>(character - '0');
+        if (result > (kMaxSafeInteger - digit) / 10) return false;
+        result = result * 10 + digit;
+    }
+    *value = result;
+    return true;
 }
 
 std::string trim(std::string value) {
@@ -315,6 +340,110 @@ ChainImport import_chain(Blockchain& chain, const std::string& text, std::string
 
     result.changed = chain.tip().hash() != before;
     return result;
+}
+
+BlocksImport import_blocks_page(Blockchain& chain, const std::string& text, std::string* error) {
+    const auto fail = [error](const std::string& message) {
+        if (error != nullptr) *error = message;
+        return BlocksImport{};
+    };
+    json page;
+    try {
+        page = json::parse(text);
+    } catch (const json::parse_error&) {
+        return fail("peer did not return valid JSON");
+    }
+    if (!page.is_object()) return fail("peer /blocks response is not an object");
+
+    BlocksImport info;
+    try {
+        if (!page.contains("from") || !page.contains("limit") || !page.contains("height") ||
+            !page.contains("tipDisplay") || !page.contains("blocks"))
+            return fail("peer /blocks response is missing fields");
+        info.from = u64_field(page.at("from"), "from");
+        info.limit = u64_field(page.at("limit"), "limit");
+        info.height = u64_field(page.at("height"), "height");
+        if (!page.at("tipDisplay").is_string())
+            return fail("peer /blocks response has an invalid tipDisplay");
+        info.tip = hash_from_string(page.at("tipDisplay").get<std::string>());
+        if (!page.at("blocks").is_array())
+            return fail("peer /blocks response has no blocks array");
+    } catch (const std::exception& exception) {
+        return fail(std::string("peer /blocks response is invalid: ") + exception.what());
+    }
+    if (info.limit < 1 || info.limit > 2000)
+        return fail("peer /blocks response has an invalid limit");
+    if (info.from != static_cast<std::uint64_t>(chain.height()) + 1)
+        return fail("peer /blocks page does not start at the local next height");
+
+    std::vector<Block> blocks;
+    try {
+        blocks.reserve(page.at("blocks").size());
+        for (const auto& item : page.at("blocks")) blocks.push_back(block_from_json(item));
+    } catch (const std::exception& exception) {
+        return fail(std::string("peer returned an invalid block: ") + exception.what());
+    }
+
+    for (std::size_t index = 0; index < blocks.size(); ++index) {
+        if (static_cast<std::uint64_t>(blocks[index].height) != info.from + index)
+            return fail("peer /blocks page has blocks out of order");
+        std::string ignored;
+        if (!chain.accept_block(blocks[index], &ignored))
+            return fail(ignored.empty() ? "peer returned an invalid block" : ignored);
+        if (chain.tip().hash() != blocks[index].hash())
+            return fail("peer /blocks page does not extend the local chain");
+        info.blocks += 1;
+        info.extended = true;
+    }
+    return info;
+}
+
+bool decode_chain_document(Blockchain& out, const std::string& text, std::string* error) {
+    const auto fail = [error](const std::string& message) {
+        if (error != nullptr) *error = message;
+        return false;
+    };
+    json state;
+    try {
+        state = json::parse(text);
+    } catch (const json::parse_error&) {
+        return fail("peer did not return valid JSON");
+    }
+    if (!state.is_object() || !state.contains("chain") || !state.at("chain").is_array())
+        return fail("peer response has no chain array");
+
+    Blockchain candidate;
+    try {
+        const auto& items = state.at("chain");
+        if (items.empty()) return fail("peer chain is empty");
+        const auto genesis = block_from_json(items.front());
+        if (genesis.hash() != Blockchain::genesis_hash())
+            return fail("peer chain does not start at the RevoCoin genesis block");
+        for (std::size_t index = 1; index < items.size(); ++index) {
+            const auto block = block_from_json(items[index]);
+            std::string reason;
+            if (!candidate.accept_block(block, &reason))
+                return fail(reason.empty() ? "peer returned an invalid chain"
+                                           : ("peer returned an invalid chain: " + reason));
+            if (candidate.tip().hash() != block.hash())
+                return fail("peer chain is not a single connected chain");
+        }
+    } catch (const std::exception& exception) {
+        return fail(std::string("peer returned an invalid block: ") + exception.what());
+    }
+
+    if (state.contains("mempool") && state.at("mempool").is_array()) {
+        for (const auto& item : state.at("mempool")) {
+            try {
+                std::string ignored;
+                (void)candidate.submit_transaction(transaction_from_json(item), &ignored);
+            } catch (const std::exception&) {
+                // A stale mempool entry is not fatal; the chain is authoritative.
+            }
+        }
+    }
+    out = std::move(candidate);
+    return true;
 }
 
 class Server::Impl {
@@ -526,6 +655,44 @@ private:
             send_json(response, 200, state);
         });
 
+        http_.Get("/blocks", [this](const httplib::Request& request, httplib::Response& response) {
+            constexpr std::uint64_t kDefaultLimit = 500;
+            constexpr std::uint64_t kMaxLimit = 2000;
+            std::uint64_t from = 0;
+            if (request.has_param("from")) {
+                const auto raw = request.get_param_value("from");
+                if (!raw.empty() && !parse_query_uint(raw, &from))
+                    return send_error(response, 400, "from must be a non-negative integer");
+            }
+            std::uint64_t limit = kDefaultLimit;
+            if (request.has_param("limit")) {
+                const auto raw = request.get_param_value("limit");
+                if (!raw.empty() && !parse_query_uint(raw, &limit))
+                    return send_error(response, 400, "limit must be an integer between 1 and 2000");
+            }
+            if (limit < 1 || limit > kMaxLimit)
+                return send_error(response, 400, "limit must be an integer between 1 and 2000");
+
+            std::lock_guard lock(mutex_);
+            response.set_header("Cache-Control", "no-store");
+            const auto tip = chain_.tip().hash();
+            json blocks = json::array();
+            const auto& chain = chain_.chain();
+            if (from < chain.size()) {
+                const auto start = static_cast<std::size_t>(from);
+                const auto count = std::min<std::size_t>(static_cast<std::size_t>(limit), chain.size() - start);
+                for (std::size_t index = 0; index < count; ++index)
+                    blocks.push_back(block_to_json(chain[start + index]));
+            }
+            send_json(response, 200, json{
+                {"from", from},
+                {"limit", limit},
+                {"height", chain_.height()},
+                {"tipDisplay", hash_to_string(tip)},
+                {"blocks", std::move(blocks)},
+            });
+        });
+
         http_.Get("/mempool", [this](const httplib::Request&, httplib::Response& response) {
             std::lock_guard lock(mutex_);
             json list = json::array();
@@ -601,14 +768,36 @@ private:
                 std::string error;
                 {
                     std::lock_guard lock(mutex_);
+                    // POST /blocks only accepts the next block on the active
+                    // tip, matching the JavaScript node.  A stale or side-branch
+                    // block is rejected so a miner never mistakes a stored side
+                    // branch for a confirmed block, and the submission is not
+                    // remembered as a candidate.
                     if (chain_.has_block(block.hash())) {
+                        if (!chain_.is_active_block(block.hash())) {
+                            response.set_header("RevoCoin-Active-Chain", "false");
+                            return send_error(response, 409, "block does not extend the best chain");
+                        }
+                        response.set_header("RevoCoin-Active-Chain", "true");
                         return send_json(response, 200, json{
                             {"hash", hex(block.hash())},
                             {"hashDisplay", hash_to_string(block.hash())},
                             {"known", true},
                         });
                     }
+                    if (block.header.previous_hash != chain_.tip().header.hash()) {
+                        response.set_header("RevoCoin-Active-Chain", "false");
+                        return send_error(response, 409, "block does not extend the best chain");
+                    }
                     if (!chain_.accept_block(block, &error)) return send_error(response, 400, error);
+                    if (chain_.tip().hash() != block.hash()) {
+                        response.set_header("RevoCoin-Active-Chain", "false");
+                        return send_error(response, 409, "block does not extend the best chain");
+                    }
+                    // Report active-chain membership under the same chain lock
+                    // that accepted the block.  This is a snapshot: a later
+                    // peer chain import can still reorganize the active chain.
+                    response.set_header("RevoCoin-Active-Chain", "true");
                     notify_change();
                 }
                 broadcast_block(block);

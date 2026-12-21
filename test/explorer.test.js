@@ -6,9 +6,10 @@ import {
   signTransaction, subsidy,
 } from '../src/core.js';
 import {
-  buildOutputs, computeStats, formatBytes, formatDuration, formatFeeRate,
-  formatRvc, formatShare, issuanceEras, renderActivityChart, renderEraChart,
-  renderSupplyCurveChart, summarizeBlock, summarizeTransaction, toCsv,
+  buildOutputs, computeStats, createStatsTracker, formatBytes, formatDuration,
+  formatFeeRate, formatRvc, formatShare, issuanceEras, renderActivityChart,
+  renderEraChart, renderSupplyCurveChart, summarizeBlock, summarizeTransaction,
+  toCsv,
 } from '../src/explorer.js';
 import { RevoNode } from '../src/node.js';
 
@@ -162,6 +163,40 @@ test('computeStats derives supply, mempool fees, and recent series from the chai
   assert.equal(updated.totals.fees, fee);
   assert.equal(updated.profile.at(-1).transfers, 1);
   assert.equal(updated.profile.at(-1).fees, fee);
+});
+
+test('the incremental stats tracker matches computeStats across extensions and reorgs', () => {
+  const alice = createWallet();
+  const bob = createWallet();
+  const node = new RevoNode();
+  node.mine(alice.address);
+  const tracker = createStatsTracker();
+
+  const first = tracker.update(node);
+  assert.deepEqual(first, computeStats(node));
+  assert.equal(first.height, 1);
+
+  node.mine(alice.address);
+  const second = tracker.update(node);
+  assert.deepEqual(second, computeStats(node));
+  assert.equal(second.height, 2);
+  assert.equal(second.totals.transactions, 3);
+  assert.equal(second.totals.transferTransactions, 0);
+
+  // Replacing the active chain with a longer branch makes the tracker reset
+  // and replay the new chain from genesis.
+  const other = new RevoNode();
+  other.mine(bob.address);
+  other.mine(bob.address);
+  other.mine(bob.address);
+  assert.equal(node.syncChain(other.chain), true);
+  const afterReorg = tracker.update(node);
+  assert.deepEqual(afterReorg, computeStats(node));
+  assert.equal(afterReorg.height, 3);
+  assert.equal(afterReorg.profile.length, 4);
+  assert.equal(afterReorg.supply, 3 * INITIAL_SUBSIDY);
+  assert.equal(afterReorg.totals.transactions, 4);
+  assert.equal(afterReorg.recent.at(-1).height, 3);
 });
 
 test('charts are server-rendered SVG with accessible labels and no scripts', () => {

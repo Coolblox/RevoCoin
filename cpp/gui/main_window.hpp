@@ -66,6 +66,16 @@ private:
         bool used{};
     };
 
+    struct MineOutcome {
+        int accepted_count{};
+        int pending_in_block{};
+        int pending_already_confirmed{};
+        int pending_total{};
+        std::uint32_t height{};
+        QString peer;
+        QString error;
+    };
+
     // How the wallet's local chain relates to the best chain reported by its
     // configured peers.  The wallet displays the node's chain whenever the
     // local chain is behind it or has diverged onto another branch, so it only
@@ -109,6 +119,7 @@ private:
     void show_private_key();
     void new_receive_address();
     void mine_blocks(int count);
+    MineOutcome mine_with_peers(int count, const std::string& miner);
     void send_payment();
     void copy_payment_request();
 
@@ -179,6 +190,7 @@ private:
 
     QStringList peers_;
     bool auto_sync_{true};
+    bool mining_in_flight_{};
     bool sync_in_flight_{};
     int sync_pending_{};
     bool sync_updated_{};

@@ -9,6 +9,7 @@ import {
 import { RevoNode } from './node.js';
 import { mineRemote } from './miner.js';
 import { startServer } from './server.js';
+import { createBatchedSaver, saveNodeFile } from './saver.js';
 import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
 import {
   DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
@@ -48,8 +49,7 @@ function loadNode() {
 }
 
 function saveNode(node) {
-  ensureParent(dataFile);
-  fs.writeFileSync(dataFile, JSON.stringify(node.toJSON(), null, 2));
+  saveNodeFile(dataFile, node);
 }
 
 function loadWallet(file = walletFile) {
@@ -354,6 +354,14 @@ if (command === 'init') {
   const blockRateLimit = Number(option('--block-rate-limit', process.env.REVOCOIN_BLOCK_RATE_LIMIT ?? '30'));
   if (!Number.isFinite(requestRateLimit) || requestRateLimit < 0) throw new Error('--rate-limit must be zero or a positive number');
   if (!Number.isFinite(blockRateLimit) || blockRateLimit < 0) throw new Error('--block-rate-limit must be zero or a positive number');
+  const saver = createBatchedSaver(dataFile, node);
+  const shutdown = () => {
+    saver.flush();
+    process.exit(0);
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+  process.once('exit', () => saver.flush());
   await startServer(node, {
     port,
     host,
@@ -363,7 +371,7 @@ if (command === 'init') {
     trustProxy,
     requestRateLimit,
     blockRateLimit,
-    onChange: () => saveNode(node),
+    onChange: () => saver.schedule(),
   });
   const mode = readOnly ? ' (read-only)' : publicMode ? ' (public block relay)' : '';
   console.log(`RevoCoin node listening on http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${mode}`);

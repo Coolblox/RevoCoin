@@ -237,6 +237,16 @@ publish it through an outbound Cloudflare Tunnel or a VPS reverse proxy; never
 expose the writable node. See [docs/DEPLOY.md](docs/DEPLOY.md) and
 [docs/MINING.md](docs/MINING.md).
 
+`POST /blocks` only accepts the next block on the relay's active tip. A block
+that names another parent is stale and gets `409 Conflict` with `"block does
+not extend the best chain"`; it is not stored as a side branch. The response
+carries a `RevoCoin-Active-Chain` header: `true` on `201 Created` (accepted as
+the new tip) and on `200 OK` (an already-known active block, including an
+earlier block that has since been extended), and `false` on `409 Conflict`.
+The header is a snapshot taken while the relay holds its chain lock and can
+change after a reorganization or peer chain import. Other error responses
+(`400`, `403`, `429`) do not carry it.
+
 Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
 responses, so the static project site can read `/status` and other public chain
 data from another origin. Mutation responses do not carry the header. CORS is a

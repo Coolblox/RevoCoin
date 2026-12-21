@@ -4,6 +4,7 @@
 #include "revocoin/market.hpp"
 #include "revocoin/p2p.hpp"
 #include "revocoin/payment_uri.hpp"
+#include "revocoin/remote_mine.hpp"
 #include "revocoin/wallet.hpp"
 
 #include <httplib.h>
@@ -614,13 +615,75 @@ void public_relay_mode() {
     const auto block = source.mine(alice.address());
     const auto submitted = client.Post("/blocks", p2p::encode_block(block), "application/json");
     require(submitted && submitted->status == 201, "public relay rejected a valid block");
+    require(submitted->get_header_value("RevoCoin-Active-Chain") == "true",
+            "accepted block response did not report RevoCoin-Active-Chain: true");
     require(chain.height() == 1, "public relay did not connect the submitted block");
     require(chain.balance(alice.address()) == INITIAL_SUBSIDY, "public relay lost the miner reward");
 
     const auto duplicate = client.Post("/blocks", p2p::encode_block(block), "application/json");
     require(duplicate && duplicate->status == 200, "public relay did not treat a duplicate block as known");
     require(duplicate->body.find("\"known\":true") != std::string::npos, "duplicate response is missing known=true");
+    require(duplicate->get_header_value("RevoCoin-Active-Chain") == "true",
+            "known active block response did not report RevoCoin-Active-Chain: true");
+
+    // A competing block on the same parent is stale once the first block won.
+    // It must be rejected as a conflict instead of being stored as a side
+    // branch and reported as accepted.  The conflict also reports that the
+    // submitted block is not on the active chain.
+    Blockchain stale_source;
+    const auto stale_block = stale_source.mine(bob.address());
+    const auto stale = client.Post("/blocks", p2p::encode_block(stale_block), "application/json");
+    require(stale && stale->status == 409, "stale block was not rejected as a conflict");
+    require(stale->body.find("does not extend the best chain") != std::string::npos,
+            "stale block error does not explain the conflict");
+    require(stale->get_header_value("RevoCoin-Active-Chain") == "false",
+            "stale block conflict did not report RevoCoin-Active-Chain: false");
+    require(chain.height() == 1 && chain.tip().hash() == block.hash(),
+            "stale block changed the active chain");
+    require(!chain.has_block(stale_block.hash()), "stale block was stored as a side branch");
+
+    // Extending the accepted block keeps it on the active chain.  Resubmitting
+    // that older active block reports known=true and active=true.
+    const auto next = source.mine(bob.address());
+    const auto extended = client.Post("/blocks", p2p::encode_block(next), "application/json");
+    require(extended && extended->status == 201, "public relay rejected the next block");
+    require(extended->get_header_value("RevoCoin-Active-Chain") == "true",
+            "extension response did not report RevoCoin-Active-Chain: true");
+    require(chain.height() == 2, "public relay did not extend to height 2");
+    const auto earlier = client.Post("/blocks", p2p::encode_block(block), "application/json");
+    require(earlier && earlier->status == 200, "active ancestor was not treated as known");
+    require(earlier->body.find("\"known\":true") != std::string::npos,
+            "active ancestor response is missing known=true");
+    require(earlier->get_header_value("RevoCoin-Active-Chain") == "true",
+            "active ancestor response did not report RevoCoin-Active-Chain: true");
     server.stop();
+
+    // A block stored on a non-active branch (for example by peer sync) is not
+    // accepted as active: it answers 409 and reports active-chain=false.
+    Blockchain side_chain;
+    const auto side_active = side_chain.mine(bob.address());
+    require(side_chain.accept_block(block, &error), "side chain fixture rejected the competing block");
+    require(!side_chain.is_active_block(block.hash()) && side_chain.is_active_block(side_active.hash()),
+            "side chain fixture does not have a non-active branch");
+    p2p::Server::Options side_options;
+    side_options.port = 0;
+    side_options.auto_sync = false;
+    side_options.public_relay = true;
+    side_options.request_rate_limit = 0;
+    side_options.block_rate_limit = 0;
+    p2p::Server side_server(side_chain, side_options);
+    require(side_server.start(&error), "side-branch relay failed to start: " + error);
+    httplib::Client side_client("http://127.0.0.1:" + std::to_string(side_server.port()));
+    const auto side_response = side_client.Post("/blocks", p2p::encode_block(block), "application/json");
+    require(side_response && side_response->status == 409,
+            "known side-branch block was not rejected as a conflict");
+    require(side_response->get_header_value("RevoCoin-Active-Chain") == "false",
+            "known side-branch conflict did not report RevoCoin-Active-Chain: false");
+    const auto side_tip = side_client.Post("/blocks", p2p::encode_block(side_active), "application/json");
+    require(side_tip && side_tip->status == 200, "known active side-chain tip was not reported as known");
+    require(side_tip->get_header_value("RevoCoin-Active-Chain") == "true",
+            "known active side-chain tip did not report RevoCoin-Active-Chain: true");
+    side_server.stop();
 
     Blockchain conflicting_chain;
     p2p::Server::Options conflicting_options;
@@ -743,6 +806,258 @@ void chain_import_roundtrip() {
     const auto before = destination.tip().hash();
     require(!p2p::import_chain(destination, R"({"chain":[]})").updated, "empty chain was imported");
     require(destination.tip().hash() == before, "invalid import changed the chain");
+
+    // Strict document decoding rejects a chain with a missing block and leaves
+    // the output chain unchanged.
+    auto broken = state;
+    broken["chain"].erase(1);
+    Blockchain untouched;
+    untouched.mine(miner.address());
+    const auto untouched_tip = untouched.tip().hash();
+    std::string strict_error;
+    require(!p2p::decode_chain_document(untouched, broken.dump(), &strict_error),
+            "chain document with a missing block was accepted");
+    require(!strict_error.empty(), "rejected chain document had no error");
+    require(untouched.tip().hash() == untouched_tip, "failed strict decode changed the output chain");
+
+    // A /blocks page must start at the local next height and be contiguous.
+    Blockchain page_chain;
+    std::string page_error;
+    require(!p2p::import_blocks_page(page_chain, broken.dump(), &page_error).extended,
+            "malformed /blocks page was accepted");
+    require(!page_error.empty(), "malformed /blocks page had no error");
+}
+
+// Regression test for the wallet bug where "Mine 1 block" built on a stale
+// local tip, the relay rejected the block, and the next sync erased the pending
+// payment.  Mining must follow the relay's freshest tip and carry the pending
+// transaction into the accepted block.
+void remote_mining_keeps_pending_payment() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    const auto carol = KeyPair::generate();
+
+    Blockchain base;
+    for (int block = 0; block < 101; ++block) base.mine(alice.address());
+
+    // The relay has advanced two blocks while the wallet's local chain is still
+    // at `base` with a pending payment in its mempool.
+    Blockchain relay_chain = base;
+    relay_chain.mine(bob.address());
+    relay_chain.mine(bob.address());
+
+    Blockchain local = base;
+    const auto payment = create_transaction(local, alice, {{carol.address(), 10 * COIN}}, 1000);
+    std::string error;
+    require(local.submit_transaction(payment, &error), "pending payment rejected locally: " + error);
+    const auto payment_id = payment.id();
+    const auto payment_txid = payment.id();
+    require(local.mempool_transactions().size() == 1 &&
+                local.mempool_transactions().front().id() == payment_txid,
+            "ordered mempool did not expose the pending payment");
+
+    p2p::Server::Options options;
+    options.port = 0;
+    options.auto_sync = false;
+    options.public_relay = true;
+    options.request_rate_limit = 0;
+    options.block_rate_limit = 0;
+    p2p::Server relay(relay_chain, options);
+    require(relay.start(&error), "relay failed to start: " + error);
+    const auto base_url = "http://127.0.0.1:" + std::to_string(relay.port());
+
+    const auto fetch = [&](Blockchain& candidate, const Blockchain& local_chain, std::string* fetch_error) {
+        candidate = local_chain;
+        std::uint64_t from = static_cast<std::uint64_t>(candidate.height()) + 1;
+        for (int page = 0; page < 8; ++page) {
+            httplib::Client client(base_url);
+            const auto response = client.Get(("/blocks?from=" + std::to_string(from) + "&limit=500").c_str());
+            if (!response || response->status != 200) {
+                if (fetch_error) *fetch_error = "GET /blocks failed";
+                return false;
+            }
+            std::string page_error;
+            const auto info = p2p::import_blocks_page(candidate, response->body, &page_error);
+            if (!page_error.empty()) {
+                if (fetch_error) *fetch_error = page_error;
+                return false;
+            }
+            if (candidate.height() >= info.height) {
+                if (candidate.tip().hash() != info.tip) {
+                    if (fetch_error) *fetch_error = "peer tip mismatch";
+                    return false;
+                }
+                break;
+            }
+            from = static_cast<std::uint64_t>(candidate.height()) + 1;
+        }
+        return true;
+    };
+    const auto submit = [&](const Block& block) {
+        httplib::Client client(base_url);
+        const auto response = client.Post("/blocks", p2p::encode_block(block), "application/json");
+        MineSubmission result;
+        if (!response) {
+            result.error = "cannot reach relay";
+            return result;
+        }
+        result.status = response->status;
+        result.accepted = response->status >= 200 && response->status < 300;
+        try {
+            const auto body = nlohmann::json::parse(response->body);
+            if (body.contains("error") && body.at("error").is_string())
+                result.error = body.at("error").get<std::string>();
+        } catch (const std::exception&) {
+            // The status code is enough.
+        }
+        if (!result.accepted && result.error.empty()) result.error = "HTTP " + std::to_string(response->status);
+        return result;
+    };
+
+    // 1) Stale local tip: mining extends the relay tip and includes the payment.
+    const auto first = mine_remote_block(local, alice.address(), fetch, submit, 4, {});
+    require(first.accepted, "mining on the fresh relay tip was rejected: " + first.error);
+    require(first.attempts == 1, "fresh-tip mining needed unexpected retries");
+    require(first.pending_total == 1 && first.pending_in_block == 1,
+            "pending payment was not included in the mined block");
+    require(first.candidate.height() == relay_chain.height() &&
+                first.candidate.tip().hash() == relay_chain.tip().hash(),
+            "accepted candidate is not on the relay tip");
+    require(relay_chain.has_confirmed_transaction(payment_id), "relay does not show the payment confirmed");
+    require(relay_chain.balance(carol.address()) == 10 * COIN, "payee did not receive the payment");
+    require(local.height() == base.height() && local.mempool().contains(payment_id),
+            "remote mining mutated the caller's local chain or pending payment");
+    require(relay_chain.validate_chain(&error), "relay chain invalid after remote mining: " + error);
+
+    // 2) A competing block arriving after our fetch causes a 409; the retry
+    // fetches the new tip and still confirms the pending payment.  This uses a
+    // fresh chain pair: on `relay_chain` above the first payment is already
+    // confirmed.
+    Blockchain local_race = base;
+    const auto race_payment = create_transaction(local_race, alice, {{carol.address(), 10 * COIN}}, 1000);
+    require(local_race.submit_transaction(race_payment, &error), "race payment rejected: " + error);
+    const auto race_payment_id = race_payment.id();
+    Blockchain relay_race = base;
+    relay_race.mine(bob.address());
+    relay_race.mine(bob.address());
+    require(!relay_race.has_confirmed_transaction(race_payment_id),
+            "race relay already confirmed the payment before the race");
+    // Reuse the same relay server by stopping the first one and starting a
+    // second over `relay_race`.  (The lambdas above captured the old server.)
+    relay.stop();
+
+    p2p::Server race_relay(relay_race, options);
+    require(race_relay.start(&error), "race relay failed to start: " + error);
+    const auto race_url = "http://127.0.0.1:" + std::to_string(race_relay.port());
+    int race_fetches = 0;
+    const auto race_fetch = [&](Blockchain& candidate, const Blockchain& local_chain, std::string* fetch_error) {
+        candidate = local_chain;
+        const auto from = static_cast<std::uint64_t>(candidate.height()) + 1;
+        httplib::Client client(race_url);
+        const auto response = client.Get(("/blocks?from=" + std::to_string(from) + "&limit=500").c_str());
+        if (!response || response->status != 200) {
+            if (fetch_error) *fetch_error = "GET /blocks failed";
+            return false;
+        }
+        std::string page_error;
+        const auto info = p2p::import_blocks_page(candidate, response->body, &page_error);
+        if (!page_error.empty()) {
+            if (fetch_error) *fetch_error = page_error;
+            return false;
+        }
+        if (candidate.tip().hash() != info.tip) {
+            if (fetch_error) *fetch_error = "peer tip mismatch";
+            return false;
+        }
+        ++race_fetches;
+        if (race_fetches == 1) {
+            // The relay accepts a competing block after our fetch but before
+            // our submit, so our first block is stale and gets HTTP 409.
+            relay_race.mine(carol.address());
+        }
+        return true;
+    };
+    const auto race_submit = [&](const Block& block) {
+        httplib::Client client(race_url);
+        const auto response = client.Post("/blocks", p2p::encode_block(block), "application/json");
+        MineSubmission result;
+        if (!response) {
+            result.error = "cannot reach relay";
+            return result;
+        }
+        result.status = response->status;
+        result.accepted = response->status >= 200 && response->status < 300;
+        try {
+            const auto body = nlohmann::json::parse(response->body);
+            if (body.contains("error") && body.at("error").is_string())
+                result.error = body.at("error").get<std::string>();
+        } catch (const std::exception&) {
+        }
+        if (!result.accepted && result.error.empty()) result.error = "HTTP " + std::to_string(response->status);
+        return result;
+    };
+    std::int64_t sleeper_total = 0;
+    const auto race = mine_remote_block(local_race, alice.address(), race_fetch, race_submit, 4,
+                                        [&](int milliseconds) { sleeper_total += milliseconds; });
+    require(race.accepted, "race retry was not accepted: " + race.error);
+    require(race.attempts == 2, "expected exactly one stale-tip retry");
+    require(race.pending_in_block == 1, "pending payment was dropped during the race retry");
+    require(relay_race.has_confirmed_transaction(race_payment_id), "relay lost the payment after the race");
+    require(relay_race.balance(carol.address()) >= 10 * COIN, "payee was not paid after the race");
+    require(race.candidate.height() == relay_race.height() &&
+                race.candidate.tip().hash() == relay_race.tip().hash(),
+            "race candidate is not on the relay tip");
+    require(sleeper_total > 0, "stale-tip retry did not back off");
+    race_relay.stop();
+
+    // 3) Exhausted retries leave the local chain and its pending payment
+    // untouched so the next attempt can still confirm it.
+    Blockchain local_retry = local;
+    Blockchain relay_stub = base;
+    relay_stub.mine(bob.address());
+    relay_stub.mine(bob.address());
+    relay_stub.mine(bob.address());
+    int stale_submits = 0;
+    const auto retry_fetch = [&](Blockchain& candidate, const Blockchain&, std::string*) {
+        candidate = relay_stub;
+        return true;
+    };
+    const auto retry_submit = [&](const Block&) {
+        ++stale_submits;
+        return MineSubmission{false, 409, "block does not extend the best chain", 0};
+    };
+    const auto exhausted = mine_remote_block(local_retry, alice.address(), retry_fetch, retry_submit, 3, {});
+    require(!exhausted.accepted, "409 was reported as accepted");
+    require(exhausted.attempts == 3 && stale_submits == 3, "stale-tip retries were not exhausted correctly");
+    require(local_retry.height() == base.height() && local_retry.mempool().contains(payment_id),
+            "exhausted mining lost the local pending payment");
+
+    // 4) A pending payment that conflicts with the peer's chain aborts before
+    // mining or submitting anything.
+    Blockchain conflict_relay = base;
+    const auto conflicting = create_transaction(base, alice, {{bob.address(), 10 * COIN}}, 1000);
+    require(conflict_relay.submit_transaction(conflicting, &error), "conflicting tx rejected: " + error);
+    conflict_relay.mine(bob.address());
+    Blockchain local_conflict = base;
+    const auto pending_conflict = create_transaction(base, alice, {{carol.address(), 10 * COIN}}, 1000);
+    require(local_conflict.submit_transaction(pending_conflict, &error), "local pending tx rejected: " + error);
+    int conflict_submits = 0;
+    const auto conflict_fetch = [&](Blockchain& candidate, const Blockchain&, std::string*) {
+        candidate = conflict_relay;
+        return true;
+    };
+    const auto conflict_submit = [&](const Block&) {
+        ++conflict_submits;
+        return MineSubmission{true, 201, {}, 0};
+    };
+    const auto conflict_result = mine_remote_block(local_conflict, alice.address(), conflict_fetch,
+                                                  conflict_submit, 2, {});
+    require(!conflict_result.accepted, "conflicting pending payment was silently dropped");
+    require(conflict_submits == 0, "a block was submitted even though the pending payment could not be included");
+    require(conflict_result.error.find("pending transaction") != std::string::npos,
+            "conflicting pending payment had an unclear error: " + conflict_result.error);
+    require(local_conflict.mempool().contains(pending_conflict.id()),
+            "conflicting pending payment was removed from the local chain");
 }
 
 } // namespace
@@ -774,6 +1089,7 @@ int main() {
     run("payment request URIs", payment_request_roundtrip);
     run("market quote parsing", market_quote_parsing);
     run("chain import", chain_import_roundtrip);
+    run("remote mining keeps pending payment", remote_mining_keeps_pending_payment);
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);

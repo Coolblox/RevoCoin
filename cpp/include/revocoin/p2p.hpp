@@ -31,6 +31,29 @@ struct ChainImport {
 [[nodiscard]] ChainImport import_chain(Blockchain& chain, const std::string& json,
                                        std::string* error = nullptr);
 
+// Applies one `GET /blocks?from=N&limit=M` page to a chain the caller copied
+// from its local state.  Blocks must be contiguous starting at `from`, which
+// must equal the chain's next height, and each block must become the new active
+// tip.  On error the chain may have been partially extended, so callers should
+// discard it and fall back to `/chain`.  The returned info also carries the
+// peer's reported height and tip so callers can detect forks or stale tips.
+struct BlocksImport {
+    std::size_t blocks = 0;
+    bool extended = false;
+    std::uint64_t from = 0;
+    std::uint64_t limit = 0;
+    std::uint64_t height = 0;
+    Hash256 tip{};
+};
+[[nodiscard]] BlocksImport import_blocks_page(Blockchain& chain, const std::string& json,
+                                              std::string* error = nullptr);
+
+// Strictly decodes a `/chain` document into a fresh chain.  Unlike
+// import_chain(), every block must connect to the previous one; any invalid
+// block rejects the whole document and leaves `out` unchanged.
+[[nodiscard]] bool decode_chain_document(Blockchain& out, const std::string& json,
+                                         std::string* error = nullptr);
+
 // A small HTTP transport with the same routes as the JavaScript node.  Peer
 // sync pulls `/chain` and imports blocks in order; `accept_block` applies
 // cumulative-work fork choice, so a peer with a more-work branch causes a

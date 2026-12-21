@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 
 import {
   COINBASE_MATURITY, INITIAL_SUBSIDY, MAX_MONEY, blockHash, createWallet,
@@ -10,6 +11,180 @@ import { startServer } from '../src/server.js';
 
 const close = (server) => new Promise((resolve) => server.close(resolve));
 const baseUrl = (server) => `http://127.0.0.1:${server.address().port}`;
+
+// A tiny in-process peer that serves the same read endpoints as a relay so
+// tests can observe which requests incremental sync actually makes.
+async function fakePeer(chainFor, { legacyBlocks = false } = {}) {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    requests.push(`${url.pathname}${url.search}`);
+    const chain = chainFor();
+    const tip = chain.at(-1);
+    const tipHash = blockHash(tip);
+    const send = (status, body) => {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    if (url.pathname === '/status') {
+      return send(200, {
+        height: chain.length - 1, tip: tipHash, tipDisplay: hashToDisplay(tipHash), mempool: 0,
+      });
+    }
+    if (url.pathname === '/blocks' && request.method === 'GET') {
+      if (legacyBlocks) return send(404, { error: 'not found' });
+      const from = Number(url.searchParams.get('from') ?? '0');
+      const limit = Number(url.searchParams.get('limit') ?? '500');
+      return send(200, {
+        from, limit, height: chain.length - 1, tipDisplay: hashToDisplay(tipHash),
+        blocks: chain.slice(from, from + limit),
+      });
+    }
+    if (url.pathname === '/chain') return send(200, { chain, mempool: [] });
+    if (url.pathname === '/mempool') return send(200, []);
+    return send(404, { error: 'not found' });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    requests,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+test('GET /blocks pages the chain and validates its range parameters', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  for (let block = 0; block < 3; block += 1) node.mine(alice.address);
+  const server = await startServer(node, { port: 0, readOnly: true });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+  const tipDisplay = hashToDisplay(blockHash(node.tip));
+  const hashes = (blocks) => blocks.map((block) => blockHash(block));
+
+  let response = await fetch(`${base}/blocks`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  let body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['blocks', 'from', 'height', 'limit', 'tipDisplay']);
+  assert.equal(body.from, 0);
+  assert.equal(body.limit, 500);
+  assert.equal(body.height, 3);
+  assert.equal(body.tipDisplay, tipDisplay);
+  assert.deepEqual(hashes(body.blocks), hashes(node.chain));
+
+  response = await fetch(`${base}/blocks?from=1&limit=2`);
+  assert.equal(response.status, 200);
+  body = await response.json();
+  assert.equal(body.from, 1);
+  assert.equal(body.limit, 2);
+  assert.equal(body.height, 3);
+  assert.equal(body.tipDisplay, tipDisplay);
+  assert.deepEqual(hashes(body.blocks), hashes(node.chain.slice(1, 3)));
+
+  response = await fetch(`${base}/blocks?from=1&limit=2000`);
+  assert.equal(response.status, 200);
+  body = await response.json();
+  assert.equal(body.limit, 2000);
+  assert.equal(body.blocks.length, 3);
+
+  response = await fetch(`${base}/blocks?from=99&limit=5`);
+  assert.equal(response.status, 200);
+  body = await response.json();
+  assert.equal(body.from, 99);
+  assert.deepEqual(body.blocks, []);
+
+  for (const value of ['-1', 'abc', '1.5', '99999999999999999999']) {
+    response = await fetch(`${base}/blocks?from=${encodeURIComponent(value)}`);
+    assert.equal(response.status, 400, `from=${value}`);
+    assert.deepEqual(await response.json(), { error: 'from must be a non-negative integer' });
+  }
+  for (const value of ['0', '2001', 'abc', '-1', '1.5', '99999999999999999999']) {
+    response = await fetch(`${base}/blocks?from=0&limit=${encodeURIComponent(value)}`);
+    assert.equal(response.status, 400, `limit=${value}`);
+    assert.deepEqual(await response.json(), { error: 'limit must be an integer between 1 and 2000' });
+  }
+});
+
+test('peer sync fetches only the missing suffix through /blocks', async (t) => {
+  const alice = createWallet();
+  const remote = new RevoNode();
+  for (let block = 0; block < 3; block += 1) remote.mine(alice.address);
+  const peer = await fakePeer(() => remote.chain);
+
+  // Start from the first two blocks of the same chain so the missing suffix
+  // begins at height 2 rather than 1.
+  const local = new RevoNode({ chain: remote.chain.slice(0, 2) });
+  assert.equal(local.height, 1);
+  const server = await startServer(local, { port: 0, peers: [peer.url] });
+  t.after(async () => {
+    await close(server);
+    await peer.close();
+  });
+
+  await server.syncPeers();
+  assert.equal(local.height, 3);
+  assert.equal(local.balance(alice.address), 3 * INITIAL_SUBSIDY);
+  assert.equal(local.validateChain(), true);
+  assert.equal(peer.requests[0], '/status');
+  assert.ok(peer.requests.includes('/blocks?from=2&limit=2'), JSON.stringify(peer.requests));
+  assert.ok(!peer.requests.some((path) => path === '/chain'));
+});
+
+test('peer sync falls back to /chain when a fork does not extend the local tip', async (t) => {
+  const alice = createWallet();
+  const bob = createWallet();
+  const remote = new RevoNode();
+  for (let block = 0; block < 3; block += 1) remote.mine(alice.address);
+  const peer = await fakePeer(() => remote.chain);
+
+  const local = new RevoNode();
+  local.mine(bob.address);
+  local.mine(bob.address);
+  const server = await startServer(local, { port: 0, peers: [peer.url] });
+  t.after(async () => {
+    await close(server);
+    await peer.close();
+  });
+
+  await server.syncPeers();
+  assert.equal(local.height, 3);
+  assert.equal(local.balance(alice.address), 3 * INITIAL_SUBSIDY);
+  assert.equal(local.balance(bob.address), 0);
+  assert.equal(local.validateChain(), true);
+  assert.ok(peer.requests.includes('/blocks?from=3&limit=1'), JSON.stringify(peer.requests));
+  assert.ok(peer.requests.includes('/chain'), JSON.stringify(peer.requests));
+});
+
+test('peer sync uses /chain for relays without /blocks and throttles retries', async (t) => {
+  const alice = createWallet();
+  const remote = new RevoNode();
+  remote.mine(alice.address);
+  remote.mine(alice.address);
+  const peer = await fakePeer(() => remote.chain, { legacyBlocks: true });
+
+  const local = new RevoNode();
+  const server = await startServer(local, { port: 0, peers: [peer.url] });
+  t.after(async () => {
+    await close(server);
+    await peer.close();
+  });
+
+  await server.syncPeers();
+  assert.equal(local.height, 2);
+  assert.equal(local.balance(alice.address), 2 * INITIAL_SUBSIDY);
+  const blocksRequests = peer.requests.filter((path) => path.startsWith('/blocks?')).length;
+  const chainRequests = peer.requests.filter((path) => path === '/chain').length;
+  assert.equal(blocksRequests, 1);
+  assert.equal(chainRequests, 1);
+
+  // The unsupported-endpoint marker suppresses both /blocks probes and full
+  // chain downloads for the retry window.
+  await server.syncPeers();
+  assert.equal(peer.requests.filter((path) => path.startsWith('/blocks?')).length, blocksRequests);
+  assert.equal(peer.requests.filter((path) => path === '/chain').length, chainRequests);
+});
 
 test('the explorer serves blocks, transactions, addresses and search', async (t) => {
   const alice = createWallet();
@@ -389,6 +564,51 @@ test('the explorer renders charts, QR codes, mempool fees, stats, and CSV export
   assert.equal(txJson.fee, fee);
   assert.ok(txJson.feeRate > 0);
 
+  // Address tables page through 100 rows at a time while summary cards,
+  // APIs, and exports keep every entry.
+  response = await fetch(`${base}/address/${alice.address}`);
+  assert.equal(response.status, 200);
+  const pagedAddress = await response.text();
+  assert.match(pagedAddress, /Showing 1–100 of 102 UTXOs · page 1 of 2/);
+  assert.match(pagedAddress, /Showing 1–100 of 103 entries · page 1 of 2/);
+  assert.equal((pagedAddress.match(/<tr>/g) ?? []).length, 202);
+  assert.ok(pagedAddress.includes(`href="/address/${alice.address}?page=2#activity"`));
+  assert.ok(pagedAddress.includes(`href="/address/${alice.address}?upage=2#utxos"`));
+
+  response = await fetch(`${base}/address/${alice.address}?upage=2`);
+  assert.equal(response.status, 200);
+  const utxoSecondPage = await response.text();
+  assert.match(utxoSecondPage, /Showing 101–102 of 102 UTXOs · page 2 of 2/);
+  assert.match(utxoSecondPage, /Showing 1–100 of 103 entries · page 1 of 2/);
+  assert.equal((utxoSecondPage.match(/<tr>/g) ?? []).length, 104);
+  assert.ok(utxoSecondPage.includes(`href="/address/${alice.address}#utxos" rel="prev"`));
+  assert.ok(utxoSecondPage.includes(`href="/address/${alice.address}?page=2&upage=2#activity" rel="next"`));
+
+  response = await fetch(`${base}/address/${alice.address}?page=2&upage=2`);
+  assert.equal(response.status, 200);
+  const secondPages = await response.text();
+  assert.match(secondPages, /Showing 101–102 of 102 UTXOs · page 2 of 2/);
+  assert.match(secondPages, /Showing 101–103 of 103 entries · page 2 of 2/);
+  assert.equal((secondPages.match(/<tr>/g) ?? []).length, 7);
+  assert.match(secondPages, /class="btn disabled" aria-disabled="true">Next →/);
+
+  // Out-of-range pages clamp to the last page; non-numeric pages fall back to 1.
+  response = await fetch(`${base}/address/${alice.address}?page=99&upage=99`);
+  const clamped = await response.text();
+  assert.match(clamped, /Showing 101–103 of 103 entries · page 2 of 2/);
+  assert.match(clamped, /Showing 101–102 of 102 UTXOs · page 2 of 2/);
+  response = await fetch(`${base}/address/${alice.address}?page=abc&upage=-1`);
+  const fallbackPage = await response.text();
+  assert.match(fallbackPage, /Showing 1–100 of 103 entries · page 1 of 2/);
+  assert.match(fallbackPage, /Showing 1–100 of 102 UTXOs · page 1 of 2/);
+
+  response = await fetch(`${base}/api/address/${alice.address}`);
+  const fullAddress = await response.json();
+  assert.equal(fullAddress.utxos.length, 102);
+  assert.equal(fullAddress.history.length, 103);
+  response = await fetch(`${base}/export/address/${alice.address}.csv`);
+  assert.equal((await response.text()).trim().split('\r\n').length, 104);
+
   // Mutations stay disabled on the read-only explorer.
   response = await fetch(`${base}/stats`, { method: 'POST' });
   assert.equal(response.status, 403);
@@ -402,7 +622,7 @@ test('a public relay serves the new GET-only explorer data with CORS', async (t)
   t.after(() => close(server));
   const base = baseUrl(server);
 
-  for (const path of ['/stats', '/api/mempool', '/export/blocks.csv', '/export/block/1.csv', `/export/address/${alice.address}.csv`, '/']) {
+  for (const path of ['/stats', '/blocks?from=0&limit=1', '/api/mempool', '/export/blocks.csv', '/export/block/1.csv', `/export/address/${alice.address}.csv`, '/']) {
     const response = await fetch(`${base}${path}`);
     assert.equal(response.status, 200, `${path} should be readable`);
     assert.equal(response.headers.get('access-control-allow-origin'), '*', `${path} should allow cross-origin reads`);

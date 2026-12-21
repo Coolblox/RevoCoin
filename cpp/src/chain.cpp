@@ -650,6 +650,19 @@ bool Blockchain::submit_transaction(const SignedTransaction& transaction, std::s
     }
 }
 
+std::vector<SignedTransaction> Blockchain::mempool_transactions() const {
+    std::vector<SignedTransaction> result;
+    result.reserve(mempool_order_.size());
+    for (const auto& txid : mempool_order_) result.push_back(mempool_.at(txid));
+    return result;
+}
+
+bool Blockchain::is_active_block(const Hash256& hash) const {
+    const auto block = blocks_.find(hash);
+    if (block == blocks_.end()) return false;
+    return block->second.height < chain_.size() && chain_[block->second.height].hash() == hash;
+}
+
 Block Blockchain::mine(const std::string& miner_address) {
     const auto decoded = decode_address(miner_address);
     if (!decoded.has_value()) throw std::invalid_argument("invalid miner address");

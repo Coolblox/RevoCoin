@@ -247,16 +247,103 @@ export function pointAdd(left, right) {
   return [x, mod(slope * (left[0] - x) - left[1])];
 }
 
+// Jacobian coordinates keep scalar multiplication fast without changing the
+// exported affine API.  A point [X, Y, Z] stands for (X/Z^2, Y/Z^3), with null
+// as the point at infinity.  Additions with an affine point avoid modular
+// inversions entirely; only the final conversion needs one.
+const fm = (value) => {
+  const reduced = value % SECP256K1_P;
+  return reduced < 0n ? reduced + SECP256K1_P : reduced;
+};
+
+function jacobianDouble(point) {
+  if (point === null) return null;
+  const [x, y, z] = point;
+  if (y === 0n || z === 0n) return null;
+  const a = fm(x * x);
+  const b = fm(y * y);
+  const c = fm(b * b);
+  const sum = x + b;
+  const d = fm(2n * fm(fm(sum * sum) - a - c));
+  const e = fm(3n * a);
+  const x3 = fm(fm(e * e) - 2n * d);
+  const y3 = fm(e * (d - x3) - 8n * c);
+  return [x3, y3, fm(2n * y * z)];
+}
+
+function jacobianAddAffine(point, affine) {
+  if (point === null) return [affine[0], affine[1], 1n];
+  const [x1, y1, z1] = point;
+  const z1z1 = fm(z1 * z1);
+  const u2 = fm(affine[0] * z1z1);
+  const s2 = fm(fm(affine[1] * z1) * z1z1);
+  const h = fm(u2 - x1);
+  const r = fm(2n * (s2 - y1));
+  if (h === 0n) return r === 0n ? jacobianDouble(point) : null;
+  const hh = fm(h * h);
+  const i = fm(4n * hh);
+  const j = fm(h * i);
+  const v = fm(x1 * i);
+  const x3 = fm(fm(r * r) - j - 2n * v);
+  const y3 = fm(r * (v - x3) - 2n * y1 * j);
+  return [x3, y3, fm(2n * z1 * h)];
+}
+
+function jacobianToAffine(point) {
+  if (point === null || point[2] === 0n) return null;
+  const [x, y, z] = point;
+  const zInverse = modInverse(z, SECP256K1_P);
+  const zInverse2 = fm(zInverse * zInverse);
+  return [fm(x * zInverse2), fm(y * zInverse2 * zInverse)];
+}
+
 export function scalarMultiply(scalar, point) {
+  const remaining = mod(scalar, SECP256K1_N);
+  if (remaining === 0n || point === null) return null;
   let result = null;
-  let addend = point;
-  let remaining = mod(scalar, SECP256K1_N);
-  while (remaining > 0n) {
-    if (remaining & 1n) result = pointAdd(result, addend);
-    addend = pointAdd(addend, addend);
-    remaining >>= 1n;
+  const bits = remaining.toString(2);
+  for (let index = 0; index < bits.length; index += 1) {
+    if (result !== null) result = jacobianDouble(result);
+    if (bits[index] === '1') result = jacobianAddAffine(result, point);
   }
-  return result;
+  return jacobianToAffine(result);
+}
+
+// Fixed 4-bit window tables for signature verification.  The generator table
+// is built once per process; the per-key table is normalized with a single
+// batch inversion.
+let generatorMultiples = null;
+function generatorWindow() {
+  if (generatorMultiples === null) {
+    generatorMultiples = [SECP256K1_G];
+    for (let index = 2; index <= 15; index += 1) {
+      generatorMultiples.push(pointAdd(generatorMultiples[generatorMultiples.length - 1], SECP256K1_G));
+    }
+  }
+  return generatorMultiples;
+}
+
+function affineWindow(point) {
+  const jacobian = [[point[0], point[1], 1n]];
+  for (let index = 2; index <= 15; index += 1) {
+    jacobian.push(jacobianAddAffine(jacobian[index - 2], point));
+  }
+  const prefix = [];
+  let product = 1n;
+  for (const entry of jacobian) {
+    product = fm(product * entry[2]);
+    prefix.push(product);
+  }
+  let inverse = modInverse(product, SECP256K1_P);
+  const table = new Array(15);
+  for (let index = 14; index >= 0; index -= 1) {
+    const zInverse = fm(inverse * (index === 0 ? 1n : prefix[index - 1]));
+    inverse = fm(inverse * jacobian[index][2]);
+    const zInverse2 = fm(zInverse * zInverse);
+    const [x, y] = jacobian[index];
+    table[index] = [fm(x * zInverse2), fm(y * zInverse2 * zInverse)];
+  }
+  return table;
 }
 
 function decompressPublicKey(compressedHex) {  const compressed = Buffer.from(compressedHex, 'hex');
@@ -457,8 +544,22 @@ export function verifyDigest(publicKeyHex, digest, signature) {
     const inverse = modInverse(s, SECP256K1_N);
     const u1 = (z * inverse) % SECP256K1_N;
     const u2 = (r * inverse) % SECP256K1_N;
-    const result = pointAdd(scalarMultiply(u1, SECP256K1_G), scalarMultiply(u2, publicKey));
-    return result !== null && result[0] % SECP256K1_N === r;
+    const generator = generatorWindow();
+    const multiples = affineWindow(publicKey);
+    let accumulator = null;
+    for (let shift = 252n; shift >= 0n; shift -= 4n) {
+      for (let double = 0; double < 4; double += 1) {
+        accumulator = jacobianDouble(accumulator);
+      }
+      const high = Number((u1 >> shift) & 0xfn);
+      if (high !== 0) accumulator = jacobianAddAffine(accumulator, generator[high - 1]);
+      const low = Number((u2 >> shift) & 0xfn);
+      if (low !== 0) accumulator = jacobianAddAffine(accumulator, multiples[low - 1]);
+    }
+    if (accumulator === null || accumulator[2] === 0n) return false;
+    const zInverse = modInverse(accumulator[2], SECP256K1_P);
+    const zInverse2 = fm(zInverse * zInverse);
+    return fm(accumulator[0] * zInverse2) % SECP256K1_N === r;
   } catch {
     return false;
   }
@@ -696,7 +797,7 @@ export function validateCoinbase(tx, height, maxReward) {
   assert(total <= maxReward, 'coinbase pays more than the subsidy plus fees');
 }
 
-export function validateBlock(block, previous, utxos, { chain = [previous], checkTimestamp = true } = {}) {
+export function validateBlock(block, previous, utxos, { chain = [previous], checkTimestamp = true, inPlace = false } = {}) {
   assert(block && Array.isArray(block.transactions) && block.transactions.length > 0, 'block has no transactions');
   assert(block.height === previous.height + 1, 'block has the wrong height');
   assert(block.previousHash === blockHash(previous), 'block does not extend the best chain');
@@ -712,7 +813,14 @@ export function validateBlock(block, previous, utxos, { chain = [previous], chec
   assert(!block.transactions.slice(1).some(isCoinbase), 'block has more than one coinbase');
   assert(serializeBlock(block).length <= MAX_BLOCK_BYTES, 'block is too large');
 
-  const working = new Map(utxos);
+  // Almost every block contains only its coinbase reward.  The optional
+  // in-place path lets a node that owns `utxos` skip copying the whole UTXO
+  // map for each of those blocks, keeping chain replay linear instead of
+  // quadratic.  Every check that can fail runs before the map is touched, so
+  // a rejected block still leaves the caller's map unchanged.  Blocks with
+  // transfers always validate against a private copy.
+  const coinbaseOnly = block.transactions.length === 1;
+  const working = coinbaseOnly && inPlace ? utxos : new Map(utxos);
   let fees = 0;
   for (const transaction of block.transactions.slice(1)) {
     fees += validateTransaction(transaction, working, { height: block.height }).fee;

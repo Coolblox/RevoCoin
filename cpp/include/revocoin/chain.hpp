@@ -109,8 +109,16 @@ public:
     [[nodiscard]] const std::vector<Block>& chain() const { return chain_; }
     [[nodiscard]] const std::map<OutPoint, Coin>& utxos() const { return utxos_; }
     [[nodiscard]] const std::map<Hash256, SignedTransaction>& mempool() const { return mempool_; }
+    // Mempool transactions in dependency order (parents before children).
+    [[nodiscard]] std::vector<SignedTransaction> mempool_transactions() const;
     // True for any known block, including a side branch that is not active.
     [[nodiscard]] bool has_block(const Hash256& hash) const { return blocks_.contains(hash); }
+    // True when the block is part of the active chain (not a stored side branch).
+    [[nodiscard]] bool is_active_block(const Hash256& hash) const;
+    // True when the transaction is confirmed in a known block (not just the mempool).
+    [[nodiscard]] bool has_confirmed_transaction(const Hash256& txid) const {
+        return known_txids_.contains(txid);
+    }
 
     [[nodiscard]] std::int64_t balance(const std::string& address) const;
     [[nodiscard]] std::int64_t spendable_balance(const std::string& address) const;

@@ -119,4 +119,28 @@ test('JavaScript and C++ nodes sync and gossip over HTTP', {
   assert.equal(fromCpp.chain.length, 4);
   assert.equal(fromCpp.chain[0].transactions.length, 1);
   assert.equal(blockHash(fromCpp.chain[3]), blockHash(node.tip));
+
+  // The C++ relay also serves the paginated /blocks route incremental sync
+  // uses, with the same shape and validation as the JavaScript node.
+  const page = await getJson(`${cppUrl}/blocks?from=1&limit=2`);
+  assert.deepEqual(Object.keys(page).sort(), ['blocks', 'from', 'height', 'limit', 'tipDisplay']);
+  assert.equal(page.from, 1);
+  assert.equal(page.limit, 2);
+  assert.equal(page.height, 3);
+  assert.equal(page.tipDisplay, hashToDisplay(blockHash(node.tip)));
+  assert.deepEqual(page.blocks.map(blockHash), [blockHash(node.chain[1]), blockHash(node.chain[2])]);
+  const emptyPage = await getJson(`${cppUrl}/blocks?from=99&limit=5`);
+  assert.equal(emptyPage.from, 99);
+  assert.equal(emptyPage.height, 3);
+  assert.deepEqual(emptyPage.blocks, []);
+  const defaults = await getJson(`${cppUrl}/blocks`);
+  assert.equal(defaults.from, 0);
+  assert.equal(defaults.limit, 500);
+  assert.equal(defaults.blocks.length, 4);
+  for (const query of ['from=-1', 'from=abc', 'limit=0', 'limit=2001', 'limit=abc']) {
+    const response = await fetch(`${cppUrl}/blocks?${query}`);
+    assert.equal(response.status, 400, query);
+    const body = await response.json();
+    assert.match(body.error, query.startsWith('from') ? /^from must be/ : /^limit must be/);
+  }
 });

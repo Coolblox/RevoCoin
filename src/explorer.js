@@ -146,18 +146,37 @@ export function summarizeBlock(block, outputs) {
   };
 }
 
-// One pass over the chain produces the dashboard cards, the recent-block
-// series, full per-block profile rows for CSV export, and mempool fee data.
-export function computeStats(node) {
-  const outputs = new Map();
-  const profile = [];
-  let transactions = 0;
-  let transferTransactions = 0;
-  let totalOutputs = 0;
-  let totalFees = 0;
-  let totalBytes = 0;
+// Incremental stats tracker.  It keeps the confirmed-output lookup and the
+// running totals between calls, so an explorer that syncs one block at a time
+// only processes each new block once.  If the chain is replaced or reorganized
+// (the last processed block object no longer sits at the same height), the
+// tracker resets and replays from genesis.
+export function createStatsTracker() {
+  const state = {
+    outputs: new Map(),
+    profile: [],
+    processed: 0,
+    lastBlock: null,
+    transactions: 0,
+    transferTransactions: 0,
+    totalOutputs: 0,
+    totalFees: 0,
+    totalBytes: 0,
+  };
 
-  for (const block of node.chain) {
+  const reset = () => {
+    state.outputs = new Map();
+    state.profile = [];
+    state.processed = 0;
+    state.lastBlock = null;
+    state.transactions = 0;
+    state.transferTransactions = 0;
+    state.totalOutputs = 0;
+    state.totalFees = 0;
+    state.totalBytes = 0;
+  };
+
+  const processBlock = (block) => {
     let blockFees = 0;
     let blockTransfers = 0;
     let coinbaseTotal = 0;
@@ -165,17 +184,17 @@ export function computeStats(node) {
       const id = txId(transaction);
       const coinbase = isCoinbase(transaction);
       const outputTotal = sumOutputs(transaction);
-      transactions += 1;
-      totalOutputs += transaction.outputs.length;
+      state.transactions += 1;
+      state.totalOutputs += transaction.outputs.length;
       if (coinbase) {
         coinbaseTotal += outputTotal;
       } else {
-        transferTransactions += 1;
+        state.transferTransactions += 1;
         blockTransfers += 1;
         let inputTotal = 0;
         let complete = true;
         for (const input of transaction.inputs) {
-          const previous = outputs.get(outpointId(input.txId, input.outputIndex));
+          const previous = state.outputs.get(outpointId(input.txId, input.outputIndex));
           if (!previous) {
             complete = false;
             break;
@@ -185,15 +204,15 @@ export function computeStats(node) {
         if (complete) {
           const fee = Math.max(0, inputTotal - outputTotal);
           blockFees += fee;
-          totalFees += fee;
+          state.totalFees += fee;
         }
       }
-      transaction.outputs.forEach((output, index) => outputs.set(outpointId(id, index), output));
+      transaction.outputs.forEach((output, index) => state.outputs.set(outpointId(id, index), output));
     }
     const size = serializeBlock(block).length;
-    totalBytes += size;
+    state.totalBytes += size;
     const hash = blockHash(block);
-    profile.push({
+    state.profile.push({
       height: block.height,
       hash,
       hashDisplay: hashToDisplay(hash),
@@ -204,100 +223,129 @@ export function computeStats(node) {
       fees: blockFees,
       reward: coinbaseTotal,
     });
-  }
-
-  // Mempool transactions are in dependency order, so adding each one's outputs
-  // as we go resolves chained unconfirmed spends too.
-  const pendingOutputs = new Map(outputs);
-  const pending = [];
-  let mempoolBytes = 0;
-  let mempoolFees = 0;
-  for (const id of node.mempoolOrder) {
-    const transaction = node.mempool.get(id);
-    const size = serializeTransaction(transaction).length;
-    const outputTotal = sumOutputs(transaction);
-    let inputTotal = 0;
-    let complete = true;
-    for (const input of transaction.inputs) {
-      const previous = pendingOutputs.get(outpointId(input.txId, input.outputIndex));
-      if (!previous) {
-        complete = false;
-        break;
-      }
-      inputTotal += previous.amount;
-    }
-    const fee = complete ? Math.max(0, inputTotal - outputTotal) : null;
-    const feeRate = fee === null ? null : fee / size;
-    if (fee !== null) mempoolFees += fee;
-    mempoolBytes += size;
-    pending.push({
-      txId: id,
-      txIdDisplay: txIdDisplay(transaction),
-      size,
-      inputs: transaction.inputs.length,
-      outputs: transaction.outputs.length,
-      outputTotal,
-      fee,
-      feeRate,
-    });
-    transaction.outputs.forEach((output, index) => {
-      pendingOutputs.set(outpointId(txId(transaction), index), output);
-    });
-  }
-  const feeRates = pending.map((entry) => entry.feeRate).filter((rate) => rate !== null);
-
-  const tipHash = blockHash(node.tip);
-  const supply = node.totalUnspent();
-  const era = Math.floor(node.height / HALVING_INTERVAL);
-  const nextHalvingHeight = (era + 1) * HALVING_INTERVAL;
-  const eraStartHeight = era * HALVING_INTERVAL;
-  const averageInterval = node.height >= 2
-    ? (node.chain[node.height].timestamp - node.chain[1].timestamp) / (node.height - 1)
-    : null;
-
-  return {
-    height: node.height,
-    blocks: node.chain.length,
-    tip: tipHash,
-    tipDisplay: hashToDisplay(tipHash),
-    genesis: blockHash(node.chain[0]),
-    genesisDisplay: hashToDisplay(blockHash(node.chain[0])),
-    supply,
-    mempool: pending.length,
-    utxos: node.utxos.size,
-    nextBits: nextBits(node.chain),
-    issuance: {
-      era,
-      eraStartHeight,
-      eraEndHeight: nextHalvingHeight - 1,
-      subsidy: subsidy(node.height),
-      nextSubsidy: subsidy(node.height + 1),
-      halvingInterval: HALVING_INTERVAL,
-      nextHalvingHeight,
-      blocksUntilHalving: nextHalvingHeight - node.height,
-      eraProgress: (node.height - eraStartHeight) / HALVING_INTERVAL,
-      cap: MAX_MONEY,
-      percentIssued: MAX_MONEY > 0 ? supply / MAX_MONEY : 0,
-    },
-    totals: {
-      transactions,
-      transferTransactions,
-      outputs: totalOutputs,
-      fees: totalFees,
-      bytes: totalBytes,
-      averageBlockIntervalSeconds: averageInterval,
-    },
-    mempoolStats: {
-      count: pending.length,
-      bytes: mempoolBytes,
-      totalFees: mempoolFees,
-      minFeeRate: feeRates.length ? Math.min(...feeRates) : null,
-      maxFeeRate: feeRates.length ? Math.max(...feeRates) : null,
-    },
-    pending,
-    profile,
-    recent: profile.slice(-RECENT_BLOCKS),
   };
+
+  const update = (node) => {
+    const chain = node.chain;
+    const canExtend = state.processed > 0 &&
+      state.lastBlock !== null &&
+      chain[state.processed - 1] === state.lastBlock &&
+      chain.length >= state.processed;
+    if (!canExtend) reset();
+    for (let index = state.processed; index < chain.length; index += 1) {
+      processBlock(chain[index]);
+      state.processed = index + 1;
+      state.lastBlock = chain[index];
+    }
+
+    // Mempool transactions are in dependency order, so adding each one's
+    // outputs as we go resolves chained unconfirmed spends too.  Their outputs
+    // are only present in the lookup map while this pass runs.
+    const pendingKeys = [];
+    const pending = [];
+    let mempoolBytes = 0;
+    let mempoolFees = 0;
+    try {
+      for (const id of node.mempoolOrder) {
+        const transaction = node.mempool.get(id);
+        const size = serializeTransaction(transaction).length;
+        const outputTotal = sumOutputs(transaction);
+        let inputTotal = 0;
+        let complete = true;
+        for (const input of transaction.inputs) {
+          const previous = state.outputs.get(outpointId(input.txId, input.outputIndex));
+          if (!previous) {
+            complete = false;
+            break;
+          }
+          inputTotal += previous.amount;
+        }
+        const fee = complete ? Math.max(0, inputTotal - outputTotal) : null;
+        const feeRate = fee === null ? null : fee / size;
+        if (fee !== null) mempoolFees += fee;
+        mempoolBytes += size;
+        pending.push({
+          txId: id,
+          txIdDisplay: txIdDisplay(transaction),
+          size,
+          inputs: transaction.inputs.length,
+          outputs: transaction.outputs.length,
+          outputTotal,
+          fee,
+          feeRate,
+        });
+        transaction.outputs.forEach((output, index) => {
+          const key = outpointId(id, index);
+          pendingKeys.push(key);
+          state.outputs.set(key, output);
+        });
+      }
+    } finally {
+      for (const key of pendingKeys) state.outputs.delete(key);
+    }
+    const feeRates = pending.map((entry) => entry.feeRate).filter((rate) => rate !== null);
+
+    const tipHash = blockHash(node.tip);
+    const supply = node.totalUnspent();
+    const era = Math.floor(node.height / HALVING_INTERVAL);
+    const nextHalvingHeight = (era + 1) * HALVING_INTERVAL;
+    const eraStartHeight = era * HALVING_INTERVAL;
+    const averageInterval = node.height >= 2
+      ? (node.chain[node.height].timestamp - node.chain[1].timestamp) / (node.height - 1)
+      : null;
+
+    return {
+      height: node.height,
+      blocks: node.chain.length,
+      tip: tipHash,
+      tipDisplay: hashToDisplay(tipHash),
+      genesis: blockHash(node.chain[0]),
+      genesisDisplay: hashToDisplay(blockHash(node.chain[0])),
+      supply,
+      mempool: pending.length,
+      utxos: node.utxos.size,
+      nextBits: nextBits(node.chain),
+      issuance: {
+        era,
+        eraStartHeight,
+        eraEndHeight: nextHalvingHeight - 1,
+        subsidy: subsidy(node.height),
+        nextSubsidy: subsidy(node.height + 1),
+        halvingInterval: HALVING_INTERVAL,
+        nextHalvingHeight,
+        blocksUntilHalving: nextHalvingHeight - node.height,
+        eraProgress: (node.height - eraStartHeight) / HALVING_INTERVAL,
+        cap: MAX_MONEY,
+        percentIssued: MAX_MONEY > 0 ? supply / MAX_MONEY : 0,
+      },
+      totals: {
+        transactions: state.transactions,
+        transferTransactions: state.transferTransactions,
+        outputs: state.totalOutputs,
+        fees: state.totalFees,
+        bytes: state.totalBytes,
+        averageBlockIntervalSeconds: averageInterval,
+      },
+      mempoolStats: {
+        count: pending.length,
+        bytes: mempoolBytes,
+        totalFees: mempoolFees,
+        minFeeRate: feeRates.length ? Math.min(...feeRates) : null,
+        maxFeeRate: feeRates.length ? Math.max(...feeRates) : null,
+      },
+      pending,
+      profile: state.profile,
+      recent: state.profile.slice(-RECENT_BLOCKS),
+    };
+  };
+
+  return { update, reset };
+}
+
+// One pass over the chain produces the dashboard cards, the recent-block
+// series, full per-block profile rows for CSV export, and mempool fee data.
+export function computeStats(node) {
+  return createStatsTracker().update(node);
 }
 
 // ---------------------------------------------------------------------------

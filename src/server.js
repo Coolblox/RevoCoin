@@ -12,7 +12,7 @@ import {
   txIdDisplay,
 } from './core.js';
 import {
-  buildOutputs, computeStats, formatBytes, formatDuration, formatFeeRate,
+  computeStats, createStatsTracker, formatBytes, formatDuration, formatFeeRate,
   formatRvc, formatShare, renderActivityChart, renderEraChart,
   renderSupplyCurveChart, summarizeBlock, summarizeTransaction, toCsv,
 } from './explorer.js';
@@ -21,8 +21,19 @@ import { qrSvg } from './qr.js';
 // JSON hex encoding roughly doubles binary sizes; keep enough headroom for a
 // maximum-size block while still bounding request memory.
 const MAX_BODY_BYTES = 8_000_000;
+// Peers are polled through the tiny /status document; only new blocks travel
+// over /blocks.  The legacy full-chain interval is still used for relays that
+// do not implement /blocks, and as the fallback for forks and reorgs.
+const PEER_STATUS_INTERVAL_MS = 2_000;
 const PEER_SYNC_INTERVAL_MS = 15_000;
 const PEER_TIMEOUT_MS = 3_000;
+const PEER_BLOCKS_TIMEOUT_MS = 15_000;
+const PEER_CHAIN_TIMEOUT_MS = 30_000;
+const PEER_BLOCKS_LIMIT = 1_000;
+const PEER_BLOCKS_RETRY_MS = 60_000;
+const BLOCKS_DEFAULT_LIMIT = 500;
+const MAX_BLOCKS_LIMIT = 2_000;
+const ADDRESS_PAGE_SIZE = 100;
 const RATE_BUCKET_LIMIT = 10_000;
 
 // Public project links.  The explorer is usually served from a tunnel with a
@@ -56,6 +67,15 @@ const json = (response, status, body, headers = {}) => {
     ...headers,
   });
   response.end(JSON.stringify(body));
+};
+
+const sendJsonText = (response, status, text, headers = {}) => {
+  response.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'content-type': 'application/json; charset=utf-8',
+    ...headers,
+  });
+  response.end(text);
 };
 
 const sendHtml = (response, status, body) => {
@@ -155,6 +175,29 @@ const shortHash = (hash) => `${hash.slice(0, 12)}…${hash.slice(-8)}`;
 const formatTimestamp = (seconds) => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');
 const formatBits = (bits) => `0x${(bits >>> 0).toString(16).padStart(8, '0')}`;
 const formatInteger = (value) => Number(value).toLocaleString('en-US');
+
+// Block and transaction pages only need the outputs their own inputs spend.
+// Ask the node's transaction index instead of rebuilding a full-chain map.
+const outputView = (node) => ({
+  get: (key) => {
+    const split = key.lastIndexOf(':');
+    if (split <= 0) return undefined;
+    return node.outputFor(key.slice(0, split), Number(key.slice(split + 1))) ?? undefined;
+  },
+});
+
+const parsePageNumber = (value, totalPages) => {
+  const text = String(value ?? '');
+  if (!/^\d+$/.test(text)) return 1;
+  const page = Number(text);
+  if (!Number.isSafeInteger(page) || page < 1) return 1;
+  return Math.min(page, totalPages);
+};
+
+const pageWindow = (total, page, size) => {
+  const start = (page - 1) * size;
+  return { start, end: Math.min(total, start + size) };
+};
 
 const page = (title, content, context = {}) => {
   const mode = context.mode ?? 'writable';
@@ -310,6 +353,10 @@ const page = (title, content, context = {}) => {
   .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font-size:12.5px; font-weight:650; line-height:1.2; }
   .btn:hover { border-color:var(--accent); color:var(--accent); text-decoration:none; }
   .page-actions { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 22px; }
+  .pager { display:flex; align-items:center; justify-content:space-between; gap:10px 14px; flex-wrap:wrap; margin:12px 0 0; }
+  .pager-info { color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; }
+  .btn.disabled { opacity:.45; pointer-events:none; }
+  h2[id], section[id] { scroll-margin-top:72px; }
   .section-actions .btn { background:var(--panel-2); }
   .address-head { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; flex-wrap:wrap; }
   .address-head > div:first-child { min-width:0; flex:1 1 420px; }
@@ -618,7 +665,7 @@ function renderBlock(node, identifier, context = {}) {
   const block = node.findBlock(identifier);
   if (!block) return null;
   const hash = hashToDisplay(blockHash(block));
-  const details = summarizeBlock(block, buildOutputs(node));
+  const details = summarizeBlock(block, outputView(node));
   const rows = details.summaries.map((summary, index) => `<tr>
       <td>${index}</td>
       <td class="mono"><a href="/tx/${summary.id}">${shortHash(summary.id)}</a> ${summary.coinbase ? '<span class="pill coinbase">coinbase</span>' : ''}</td>
@@ -750,7 +797,7 @@ function renderTransaction(node, identifier, context = {}) {
   `, context);
 }
 
-function renderAddress(node, address, context = {}) {
+function renderAddress(node, address, context = {}, params = new URLSearchParams()) {
   if (!isAddress(address)) return null;
   const utxos = node.getUtxos(address);
   const history = node.addressHistory(address);
@@ -761,6 +808,58 @@ function renderAddress(node, address, context = {}) {
   const totalReceived = history.reduce((total, entry) => total + entry.received, 0);
   const totalSpent = history.reduce((total, entry) => total + entry.spent, 0);
 
+  // Busy mining addresses can have thousands of UTXOs and activity entries.
+  // Each table pages through ADDRESS_PAGE_SIZE rows so the HTML stays small;
+  // the summary cards, CSV, and JSON exports still cover every entry.
+  const sortedUtxos = [...utxos].sort((left, right) =>
+    right.height - left.height || right.amount - left.amount);
+  const historyPages = Math.max(1, Math.ceil(history.length / ADDRESS_PAGE_SIZE));
+  const utxoPages = Math.max(1, Math.ceil(sortedUtxos.length / ADDRESS_PAGE_SIZE));
+  const historyPage = parsePageNumber(params.get('page'), historyPages);
+  const utxoPage = parsePageNumber(params.get('upage'), utxoPages);
+  const historyWindow = pageWindow(history.length, historyPage, ADDRESS_PAGE_SIZE);
+  const utxoWindow = pageWindow(sortedUtxos.length, utxoPage, ADDRESS_PAGE_SIZE);
+  const addressHref = (page, upage) => {
+    const query = new URLSearchParams();
+    if (page > 1) query.set('page', String(page));
+    if (upage > 1) query.set('upage', String(upage));
+    const search = query.toString();
+    return `/address/${encodeURIComponent(address)}${search ? `?${search}` : ''}`;
+  };
+  const renderPager = ({ page, pages, window, total, noun, previousHref, nextHref, anchor }) => {
+    if (total === 0) return '';
+    const previous = page > 1
+      ? `<a class="btn" href="${previousHref}#${anchor}" rel="prev">← Previous</a>`
+      : '<span class="btn disabled" aria-disabled="true">← Previous</span>';
+    const next = page < pages
+      ? `<a class="btn" href="${nextHref}#${anchor}" rel="next">Next →</a>`
+      : '<span class="btn disabled" aria-disabled="true">Next →</span>';
+    return `<div class="pager">
+      <span class="pager-info">Showing ${formatInteger(window.start + 1)}–${formatInteger(window.end)} of ${formatInteger(total)} ${noun} · page ${formatInteger(page)} of ${formatInteger(pages)}</span>
+      <span class="section-actions">${previous}${next}</span>
+    </div>`;
+  };
+  const utxoPager = renderPager({
+    page: utxoPage,
+    pages: utxoPages,
+    window: utxoWindow,
+    total: sortedUtxos.length,
+    noun: `UTXO${sortedUtxos.length === 1 ? '' : 's'}`,
+    previousHref: addressHref(historyPage, utxoPage - 1),
+    nextHref: addressHref(historyPage, utxoPage + 1),
+    anchor: 'utxos',
+  });
+  const historyPager = renderPager({
+    page: historyPage,
+    pages: historyPages,
+    window: historyWindow,
+    total: history.length,
+    noun: history.length === 1 ? 'entry' : 'entries',
+    previousHref: addressHref(historyPage - 1, utxoPage),
+    nextHref: addressHref(historyPage + 1, utxoPage),
+    anchor: 'activity',
+  });
+
   let qr = '';
   try {
     qr = `<div class="qr-card">${qrSvg(address, { margin: 4, label: `QR code for RevoCoin address ${address}` })}<span>Address QR</span></div>`;
@@ -768,8 +867,8 @@ function renderAddress(node, address, context = {}) {
     qr = '';
   }
 
-  const utxoRows = [...utxos]
-    .sort((left, right) => right.height - left.height || right.amount - left.amount)
+  const utxoRows = sortedUtxos
+    .slice(utxoWindow.start, utxoWindow.end)
     .map((coin) => {
       const matureAt = coin.height + COINBASE_MATURITY;
       const usable = !coin.coinbase || nextHeight >= matureAt;
@@ -785,7 +884,7 @@ function renderAddress(node, address, context = {}) {
         <td>${state}</td>
       </tr>`;
     }).join('');
-  const historyRows = history.map((entry) => {
+  const historyRows = history.slice(historyWindow.start, historyWindow.end).map((entry) => {
     const id = txIdDisplay(entry.transaction);
     const net = entry.received - entry.spent;
     const netCell = net === 0
@@ -820,16 +919,17 @@ function renderAddress(node, address, context = {}) {
       <div class="card"><div class="label">Received</div><div class="value">${formatRvc(totalReceived)} RVC</div><div class="sub">all time, incl. pending</div></div>
       <div class="card"><div class="label">Spent</div><div class="value">${formatRvc(totalSpent)} RVC</div><div class="sub">all time</div></div>
     </section>
-    <h2>Unspent outputs</h2>
-    ${utxos.length === 0
+    <h2 id="utxos">Unspent outputs</h2>
+    ${sortedUtxos.length === 0
       ? '<div class="empty">No unspent outputs.</div>'
       : `<div class="table-wrap">
           <table>
             <thead><tr><th scope="col">Transaction</th><th scope="col">Index</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Height</th><th scope="col">Status</th></tr></thead>
             <tbody>${utxoRows}</tbody>
           </table>
-        </div>`}
-    <h2>Activity</h2>
+        </div>
+        ${utxoPager}`}
+    <h2 id="activity">Activity</h2>
     ${history.length === 0
       ? '<div class="empty">No activity found.</div>'
       : `<div class="table-wrap">
@@ -837,8 +937,9 @@ function renderAddress(node, address, context = {}) {
             <thead><tr><th scope="col">Transaction</th><th scope="col">Status</th><th scope="col">Timestamp</th><th scope="col">Received</th><th scope="col">Spent</th><th scope="col">Net</th></tr></thead>
             <tbody>${historyRows}</tbody>
           </table>
-        </div>`}
-    <p class="muted">Activity is derived by scanning the chain and mempool; there is no separate address index yet. Coinbase outputs mature after ${COINBASE_MATURITY} blocks. The QR code encodes this address text only.</p>
+        </div>
+        ${historyPager}`}
+    <p class="muted">Activity is derived by scanning the chain and mempool; there is no separate address index yet. Tables page through ${ADDRESS_PAGE_SIZE} rows at a time; the CSV and JSON exports include every entry. Coinbase outputs mature after ${COINBASE_MATURITY} blocks. The QR code encodes this address text only.</p>
   `, context);
 }
 
@@ -886,25 +987,157 @@ export function startServer(node, {
     })),
   );
 
-  // A deliberately small peer protocol: pull the peer's full chain and import
-  // it when it has more cumulative proof-of-work.  This is enough to converge
-  // two local nodes and to exercise the same fork-choice rule Bitcoin uses.
-  const syncPeers = async () => {
+  // A deliberately small peer protocol:
+  //   1. Poll the peer's tiny /status document.
+  //   2. When the peer is ahead, fetch only the missing suffix through
+  //      GET /blocks?from=N&limit=M and validate it as a chain extension.
+  //   3. Fall back to the full /chain document for forks and reorganizations,
+  //      and for older relays that do not implement /blocks (kept at the
+  //      original full-copy cadence so they are not polled every two seconds).
+  const peerStates = new Map();
+  const peerState = (peer) => {
+    let state = peerStates.get(peer);
+    if (!state) {
+      state = { blocksUnsupportedUntil: 0, lastFullSync: 0 };
+      peerStates.set(peer, state);
+    }
+    return state;
+  };
+
+  const importMempool = (transactions) => {
+    let changed = false;
+    for (const transaction of transactions ?? []) {
+      try {
+        node.addTransaction(transaction);
+        changed = true;
+      } catch {
+        // Already known or no longer valid against this branch.
+      }
+    }
+    return changed;
+  };
+
+  const fetchMempool = async (peer) => {
+    const response = await fetch(`${peer}/mempool`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS) });
+    if (!response.ok) return false;
+    const pending = await response.json();
+    return importMempool(Array.isArray(pending) ? pending : []);
+  };
+
+  const fullSyncPeer = async (peer, state) => {
+    const response = await fetch(`${peer}/chain`, { signal: AbortSignal.timeout(PEER_CHAIN_TIMEOUT_MS) });
+    if (!response.ok) return false;
+    const remote = await response.json();
+    state.lastFullSync = Date.now();
+    let changed = false;
+    if (Array.isArray(remote.chain) && node.syncChain(remote.chain)) changed = true;
+    if (importMempool(remote.mempool)) changed = true;
+    return changed;
+  };
+
+  const syncPeer = async (peer) => {
+    const state = peerState(peer);
+    const nowMs = Date.now();
+    if (nowMs < state.blocksUnsupportedUntil) {
+      if (nowMs - state.lastFullSync < PEER_SYNC_INTERVAL_MS) return false;
+      return fullSyncPeer(peer, state);
+    }
+
+    const statusResponse = await fetch(`${peer}/status`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS) });
+    if (!statusResponse.ok) {
+      if (statusResponse.status === 404) {
+        if (nowMs - state.lastFullSync < PEER_SYNC_INTERVAL_MS) return false;
+        return fullSyncPeer(peer, state);
+      }
+      return false;
+    }
+    const status = await statusResponse.json();
+    if (!Number.isInteger(status.height) || status.height < 0) {
+      if (nowMs - state.lastFullSync < PEER_SYNC_INTERVAL_MS) return false;
+      return fullSyncPeer(peer, state);
+    }
+
+    const localTip = blockHash(node.tip);
+    const localTipDisplay = hashToDisplay(localTip);
+    const remoteTip = typeof status.tipDisplay === 'string'
+      ? status.tipDisplay
+      : typeof status.tip === 'string' ? status.tip : null;
+    const remoteTipMatches = remoteTip === localTip || remoteTip === localTipDisplay;
+
+    if (status.height < node.height) return false;
+    if (status.height === node.height) {
+      if (remoteTip !== null && !remoteTipMatches) {
+        // Same height, different tip: a fork or reorganization.  Only replaying
+        // the full chain lets cumulative proof-of-work pick the winner.
+        return fullSyncPeer(peer, state);
+      }
+      if (Number.isInteger(status.mempool) && status.mempool > 0) {
+        try {
+          return await fetchMempool(peer);
+        } catch {
+          // Retry on the next poll.
+        }
+      }
+      return false;
+    }
+
+    // The peer reports more blocks.  Fetch only the missing suffix.
+    let from = node.height + 1;
+    const fetched = [];
+    let unsupported = false;
+    while (from <= status.height) {
+      const remaining = status.height - from + 1;
+      const limit = Math.min(PEER_BLOCKS_LIMIT, remaining);
+      const blocksResponse = await fetch(`${peer}/blocks?from=${from}&limit=${limit}`, {
+        signal: AbortSignal.timeout(PEER_BLOCKS_TIMEOUT_MS),
+      });
+      if ([400, 404, 405, 501].includes(blocksResponse.status)) {
+        unsupported = true;
+        break;
+      }
+      if (!blocksResponse.ok) return false;
+      const page = await blocksResponse.json();
+      if (!Array.isArray(page.blocks) || page.blocks.length === 0) break;
+      fetched.push(...page.blocks);
+      from += page.blocks.length;
+      if (page.blocks.length < limit) break;
+    }
+
+    if (unsupported) {
+      state.blocksUnsupportedUntil = Date.now() + PEER_BLOCKS_RETRY_MS;
+      return fullSyncPeer(peer, state);
+    }
+
+    let changed = false;
+    if (fetched.length > 0) {
+      // A suffix must link directly to our tip; otherwise the peer is on a
+      // different branch and the full chain is needed to compare work.
+      if (fetched[0].previousHash !== localTip) {
+        return fullSyncPeer(peer, state);
+      }
+      if (node.syncChain([...node.chain, ...fetched])) {
+        changed = true;
+      } else {
+        // The suffix did not validate as an extension.  Try the full chain in
+        // case the peer reorganized while the pages were being fetched.
+        return fullSyncPeer(peer, state);
+      }
+    }
+    if (Number.isInteger(status.mempool) && status.mempool > 0) {
+      try {
+        if (await fetchMempool(peer)) changed = true;
+      } catch {
+        // The chain suffix was still applied; pending transactions retry later.
+      }
+    }
+    return changed;
+  };
+
+  const runSync = async () => {
     let changed = false;
     for (const peer of peerList) {
       try {
-        const response = await fetch(`${peer}/chain`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS) });
-        if (!response.ok) continue;
-        const state = await response.json();
-        if (Array.isArray(state.chain) && node.syncChain(state.chain)) changed = true;
-        for (const transaction of state.mempool ?? []) {
-          try {
-            node.addTransaction(transaction);
-            changed = true;
-          } catch {
-            // Already known or no longer valid against this branch.
-          }
-        }
+        if (await syncPeer(peer)) changed = true;
       } catch {
         // A peer being offline is normal; try again on the next interval.
       }
@@ -912,13 +1145,32 @@ export function startServer(node, {
     if (changed) onChange();
   };
 
-  // Charts, /stats, and CSV exports share one chain pass.  The snapshot is
-  // recomputed only when the tip or the mempool changes.
+  let syncInFlight = null;
+  const syncPeers = () => {
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = runSync().finally(() => { syncInFlight = null; });
+    return syncInFlight;
+  };
+
+  // Charts, /stats, and CSV exports share one incremental chain pass.  Only
+  // blocks appended since the previous call are processed; the snapshot is
+  // recomputed when the tip or the mempool changes.
+  const statsTracker = createStatsTracker();
   let statsCache = { key: '', value: null };
+  const stateKey = () => `${blockHash(node.tip)}:${node.height}:${node.mempoolOrder.join(',')}`;
   const getStats = () => {
-    const key = `${blockHash(node.tip)}:${node.height}:${node.mempoolOrder.join(',')}`;
-    if (statsCache.key !== key) statsCache = { key, value: computeStats(node) };
+    const key = stateKey();
+    if (statsCache.key !== key) statsCache = { key, value: statsTracker.update(node) };
     return statsCache.value;
+  };
+
+  // /chain is a multi-megabyte document once the chain is large.  Serialize it
+  // only when the tip or the mempool changes so repeated GETs reuse the string.
+  let chainCache = { key: '', text: '' };
+  const getChainJson = () => {
+    const key = stateKey();
+    if (chainCache.key !== key) chainCache = { key, text: JSON.stringify(node.toJSON()) };
+    return chainCache.text;
   };
 
   const server = http.createServer(async (request, response) => {
@@ -987,7 +1239,7 @@ export function startServer(node, {
         return body ? sendHtml(response, 200, body) : notFound(response, 'That transaction does not exist.', context);
       }
       if (request.method === 'GET' && path.startsWith('/address/')) {
-        const body = renderAddress(node, decodeURIComponent(path.slice(9)), context);
+        const body = renderAddress(node, decodeURIComponent(path.slice(9)), context, url.searchParams);
         return body ? sendHtml(response, 200, body) : notFound(response, 'That address is not a valid RevoCoin address.', context);
       }
 
@@ -1006,7 +1258,7 @@ export function startServer(node, {
         const identifier = decodeURIComponent(path.slice('/export/block/'.length, -4));
         const block = node.findBlock(identifier);
         if (!block) return json(response, 404, { error: 'block not found' });
-        const details = summarizeBlock(block, buildOutputs(node));
+        const details = summarizeBlock(block, outputView(node));
         const rows = [['index', 'txid', 'coinbase', 'inputs', 'outputs', 'size_bytes', 'output_total_atoms', 'output_total_rvc', 'fee_atoms', 'fee_rvc', 'fee_rate_atoms_per_byte']];
         details.summaries.forEach((summary, index) => {
           rows.push([
@@ -1066,7 +1318,32 @@ export function startServer(node, {
           readOnly,
         }, { 'cache-control': 'no-store' });
       }
-      if (request.method === 'GET' && path === '/chain') return json(response, 200, node.toJSON());
+      if (request.method === 'GET' && path === '/blocks') {
+        const readInteger = (name, fallback) => {
+          const raw = url.searchParams.get(name);
+          if (raw === null || raw === '') return fallback;
+          if (!/^\d+$/.test(raw)) return null;
+          const value = Number(raw);
+          return Number.isSafeInteger(value) ? value : null;
+        };
+        const from = readInteger('from', 0);
+        if (from === null) return json(response, 400, { error: 'from must be a non-negative integer' });
+        const limit = readInteger('limit', BLOCKS_DEFAULT_LIMIT);
+        if (limit === null || limit < 1 || limit > MAX_BLOCKS_LIMIT) {
+          return json(response, 400, { error: `limit must be an integer between 1 and ${MAX_BLOCKS_LIMIT}` });
+        }
+        const tip = blockHash(node.tip);
+        return json(response, 200, {
+          from,
+          limit,
+          height: node.height,
+          tipDisplay: hashToDisplay(tip),
+          blocks: node.chain.slice(from, from + limit),
+        }, { 'cache-control': 'no-store' });
+      }
+      if (request.method === 'GET' && path === '/chain') {
+        return sendJsonText(response, 200, getChainJson());
+      }
       if (request.method === 'GET' && path === '/mempool') {
         return json(response, 200, node.mempoolOrder.map((id) => node.mempool.get(id)));
       }
@@ -1091,7 +1368,7 @@ export function startServer(node, {
         const block = node.findBlock(decodeURIComponent(path.slice(11)));
         if (!block) return json(response, 404, { error: 'block not found' });
         const hash = blockHash(block);
-        const details = summarizeBlock(block, buildOutputs(node));
+        const details = summarizeBlock(block, outputView(node));
         return json(response, 200, {
           height: block.height,
           hash,
@@ -1108,7 +1385,7 @@ export function startServer(node, {
         const found = node.findTransaction(decodeURIComponent(path.slice(8)));
         if (!found) return json(response, 404, { error: 'transaction not found' });
         const id = txIdDisplay(found.transaction);
-        const summary = summarizeTransaction(found.transaction, buildOutputs(node));
+        const summary = summarizeTransaction(found.transaction, outputView(node));
         return json(response, 200, {
           txId: txId(found.transaction),
           txIdDisplay: id,
@@ -1178,12 +1455,32 @@ export function startServer(node, {
             hash,
             hashDisplay: hashToDisplay(hash),
             known: true,
-          });
+          }, { 'RevoCoin-Active-Chain': 'true' });
+        }
+        // A block that names another parent is stale, not malformed: another
+        // miner extended the tip first.  Answer 409 so the miner fetches the
+        // new tip and rebuilds instead of treating the block as invalid.
+        if (
+          typeof block?.previousHash === 'string' &&
+          /^[0-9a-f]{64}$/.test(block.previousHash) &&
+          block.previousHash !== blockHash(node.tip)
+        ) {
+          return json(
+            response,
+            409,
+            { error: 'block does not extend the best chain' },
+            { 'RevoCoin-Active-Chain': 'false' },
+          );
         }
         node.addBlock(block);
         onChange();
         await broadcast('/blocks', block);
-        return json(response, 201, { hash, hashDisplay: hashToDisplay(hash) });
+        return json(
+          response,
+          201,
+          { hash, hashDisplay: hashToDisplay(hash) },
+          { 'RevoCoin-Active-Chain': 'true' },
+        );
       }
       if (request.method === 'POST' && path === '/mine') {
         const { address } = await readJson(request);
@@ -1211,7 +1508,7 @@ export function startServer(node, {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
-      const timer = setInterval(() => { void syncPeers(); }, PEER_SYNC_INTERVAL_MS);
+      const timer = setInterval(() => { void syncPeers(); }, PEER_STATUS_INTERVAL_MS);
       timer.unref();
       server.on('close', () => clearInterval(timer));
       server.syncPeers = syncPeers;

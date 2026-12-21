@@ -53,6 +53,7 @@ add_library(revocoin_core
   cpp/src/market.cpp
   cpp/src/p2p.cpp
   cpp/src/payment_uri.cpp
+  cpp/src/remote_mine.cpp
   cpp/src/wallet.cpp
   cpp/src/wallet_crypto.cpp)
 target_include_directories(revocoin_core PUBLIC cpp/include)

@@ -113,6 +113,7 @@ test('a public relay accepts blocks but not mining or transaction submission', a
   const block = source.mine(alice.address);
   response = await postJson(`${base}/blocks`, block);
   assert.equal(response.status, 201);
+  assert.equal(response.headers.get('revocoin-active-chain'), 'true');
   assert.equal(node.height, 1);
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
   assert.equal(node.validateChain(), true);
@@ -121,12 +122,39 @@ test('a public relay accepts blocks but not mining or transaction submission', a
   // send it again.
   response = await postJson(`${base}/blocks`, block);
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get('revocoin-active-chain'), 'true');
   assert.equal((await response.json()).known, true);
+  assert.equal(node.height, 1);
+
+  // A competing block for the same height is stale.  Relays answer 409 so the
+  // miner knows to fetch the new tip and try again, and report that the block
+  // is not on the active chain.
+  const staleSource = new RevoNode();
+  const bob = createWallet();
+  const staleBlock = staleSource.mine(bob.address);
+  response = await postJson(`${base}/blocks`, staleBlock);
+  assert.equal(response.status, 409);
+  assert.equal(response.headers.get('revocoin-active-chain'), 'false');
+  assert.match((await response.json()).error, /does not extend the best chain/);
   assert.equal(node.height, 1);
 
   response = await postJson(`${base}/blocks`, { height: 99 });
   assert.equal(response.status, 400);
+  assert.equal(response.headers.get('revocoin-active-chain'), null);
   assert.equal(node.height, 1);
+
+  // Extending the accepted block keeps it on the active chain.  Resubmitting
+  // that older active block reports known=true and active=true.
+  const next = source.mine(bob.address);
+  response = await postJson(`${base}/blocks`, next);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('revocoin-active-chain'), 'true');
+  assert.equal(node.height, 2);
+  response = await postJson(`${base}/blocks`, block);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('revocoin-active-chain'), 'true');
+  assert.equal((await response.json()).known, true);
+  assert.equal(node.height, 2);
 });
 
 test('the remote miner fetches the chain, mines locally, and submits blocks', async (t) => {

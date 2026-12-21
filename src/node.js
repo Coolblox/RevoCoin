@@ -16,29 +16,60 @@ export class RevoNode {
     this.mempool = new Map();
     this.mempoolOrder = [];
     this.knownTxids = new Set();
+    // Lookup indexes and a small transaction-id cache keep explorer queries
+    // and incremental chain replay cheap as the chain grows.  They are derived
+    // data: toJSON() only serializes the chain and mempool.
+    this.blockIndex = new Map();
+    this.txIndex = new Map();
+    this.txIds = new WeakMap();
     this.#loadChain(chain);
     if (Array.isArray(mempool)) for (const transaction of mempool) this.addTransaction(transaction);
+  }
+
+  #txId(transaction) {
+    let id = this.txIds.get(transaction);
+    if (id === undefined) {
+      id = txId(transaction);
+      this.txIds.set(transaction, id);
+    }
+    return id;
+  }
+
+  #indexBlock(block, height) {
+    this.blockIndex.set(blockHash(block), height);
+    block.transactions.forEach((transaction, index) => {
+      this.txIndex.set(this.#txId(transaction), { height, index });
+    });
   }
 
   #loadChain(chain) {
     const genesis = createGenesis();
     if (!Array.isArray(chain) || chain.length === 0) {
       this.chain = [genesis];
-      this.knownTxids.add(txId(genesis.transactions[0]));
+      this.knownTxids.add(this.#txId(genesis.transactions[0]));
+      this.#indexBlock(genesis, 0);
       return;
     }
     if (blockHash(chain[0]) !== blockHash(genesis)) throw new Error('wrong RevoCoin genesis block');
     this.chain = [chain[0]];
-    this.knownTxids.add(txId(genesis.transactions[0]));
+    this.knownTxids.add(this.#txId(chain[0].transactions[0]));
+    this.#indexBlock(chain[0], 0);
     for (let i = 1; i < chain.length; i += 1) {
       const block = chain[i];
       for (const transaction of block.transactions) {
-        const id = txId(transaction);
+        const id = this.#txId(transaction);
         if (this.knownTxids.has(id)) throw new Error('chain contains a duplicate transaction');
         this.knownTxids.add(id);
       }
-      this.utxos = validateBlock(block, this.chain.at(-1), this.utxos, { chain: this.chain });
+      // Blocks that only pay a coinbase can validate in place; nodes own the
+      // UTXO map, so replay stays linear instead of copying the whole set for
+      // every block.  Blocks with transfers are validated against a copy.
+      this.utxos = validateBlock(block, this.chain.at(-1), this.utxos, {
+        chain: this.chain,
+        inPlace: true,
+      });
       this.chain.push(block);
+      this.#indexBlock(block, i);
     }
   }
 
@@ -46,7 +77,7 @@ export class RevoNode {
   get tip() { return this.chain.at(-1); }
 
   addTransaction(transaction) {
-    const id = txId(transaction);
+    const id = this.#txId(transaction);
     if (this.mempool.has(id) || this.knownTxids.has(id)) throw new Error('transaction is already known');
     const height = this.height + 1;
     const view = new Map(this.utxos);
@@ -119,28 +150,41 @@ export class RevoNode {
 
   addBlock(block) {
     for (const transaction of block.transactions) {
-      if (this.knownTxids.has(txId(transaction))) throw new Error('block contains a duplicate transaction');
+      if (this.knownTxids.has(this.#txId(transaction))) throw new Error('block contains a duplicate transaction');
     }
-    const working = validateBlock(block, this.tip, this.utxos, { chain: this.chain });
-    for (const transaction of block.transactions) this.knownTxids.add(txId(transaction));
+    const working = validateBlock(block, this.tip, this.utxos, { chain: this.chain, inPlace: true });
+    for (const transaction of block.transactions) this.knownTxids.add(this.#txId(transaction));
     this.utxos = working;
     this.chain.push(block);
+    this.#indexBlock(block, this.height);
     this.#pruneMempool();
     return blockHash(block);
   }
 
-  // Bitcoin's fork choice is cumulative proof-of-work, not raw height.  The
-  // candidate chain is fully replayed and validated before it can replace the
-  // active chain.  Valid pending transactions are rechecked against the new
-  // UTXO set, so a reorganization never carries invalid mempool entries over.
+  // Bitcoin's fork choice is cumulative proof-of-work, not raw height.  When
+  // the candidate simply extends the active chain, only the new suffix is
+  // validated and applied (with a rollback snapshot for a bad suffix).  Any
+  // other candidate is replayed in full before it can replace the active
+  // chain.  Valid pending transactions are rechecked against the new UTXO set,
+  // so a reorganization never carries invalid mempool entries over.
   syncChain(candidate) {
     if (!Array.isArray(candidate) || candidate.length === 0) return false;
+    const currentLength = this.chain.length;
+    if (
+      candidate.length > currentLength &&
+      blockHash(candidate[currentLength - 1]) === blockHash(this.tip)
+    ) {
+      return this.#extendChain(candidate.slice(currentLength));
+    }
     if (chainWork(candidate) <= chainWork(this.chain)) return false;
     const replay = new RevoNode({ chain: candidate });
     const pending = this.mempoolOrder.map((id) => this.mempool.get(id));
     this.chain = replay.chain;
-    this.utxos = new Map(replay.utxos);
-    this.knownTxids = new Set(replay.knownTxids);
+    this.utxos = replay.utxos;
+    this.knownTxids = replay.knownTxids;
+    this.blockIndex = replay.blockIndex;
+    this.txIndex = replay.txIndex;
+    this.txIds = replay.txIds;
     this.mempool.clear();
     this.mempoolOrder = [];
     for (const transaction of pending) {
@@ -153,9 +197,57 @@ export class RevoNode {
     return true;
   }
 
+  #extendChain(extension) {
+    const snapshot = {
+      chainLength: this.chain.length,
+      utxos: new Map(this.utxos),
+    };
+    const addedTxIds = [];
+    const addedBlockHashes = [];
+    try {
+      for (const block of extension) {
+        for (const transaction of block.transactions) {
+          if (this.knownTxids.has(this.#txId(transaction))) {
+            throw new Error('block contains a duplicate transaction');
+          }
+        }
+        const working = validateBlock(block, this.tip, this.utxos, {
+          chain: this.chain,
+          inPlace: true,
+        });
+        this.utxos = working;
+        const height = this.chain.length;
+        for (const transaction of block.transactions) {
+          const id = this.#txId(transaction);
+          this.knownTxids.add(id);
+          addedTxIds.push(id);
+        }
+        const hash = blockHash(block);
+        this.blockIndex.set(hash, height);
+        addedBlockHashes.push(hash);
+        block.transactions.forEach((transaction, index) => {
+          this.txIndex.set(this.#txId(transaction), { height, index });
+        });
+        this.chain.push(block);
+      }
+    } catch {
+      // Reject the whole suffix and restore the pre-extension state.
+      this.chain.length = snapshot.chainLength;
+      this.utxos = snapshot.utxos;
+      for (const id of addedTxIds) this.knownTxids.delete(id);
+      for (const hash of addedBlockHashes) this.blockIndex.delete(hash);
+      for (const id of addedTxIds) this.txIndex.delete(id);
+      return false;
+    }
+    this.#pruneMempool();
+    return true;
+  }
+
   #pruneMempool() {
+    if (this.mempoolOrder.length === 0) return;
     const view = new Map(this.utxos);
     const kept = [];
+    const keptIds = new Set();
     for (const id of this.mempoolOrder) {
       const transaction = this.mempool.get(id);
       if (!transaction) continue;
@@ -163,11 +255,12 @@ export class RevoNode {
         validateTransaction(transaction, view, { height: this.height + 1 });
         applyTransaction(transaction, view, this.height + 1);
         kept.push(id);
+        keptIds.add(id);
       } catch {
         // Confirmed or conflicted; drop it.
       }
     }
-    for (const id of this.mempoolOrder) if (!kept.includes(id)) this.mempool.delete(id);
+    for (const id of this.mempoolOrder) if (!keptIds.has(id)) this.mempool.delete(id);
     this.mempoolOrder = kept;
   }
 
@@ -210,32 +303,27 @@ export class RevoNode {
     }
     if (!/^[0-9a-fA-F]{64}$/.test(text)) return null;
     const wanted = text.toLowerCase();
-    return this.chain.find((block) => {
-      const hash = blockHash(block);
-      return hash === wanted || hashToDisplay(hash) === wanted;
-    }) ?? null;
+    const height = this.blockIndex.get(wanted) ?? this.blockIndex.get(hashToDisplay(wanted));
+    return height === undefined ? null : this.chain[height];
   }
 
   findTransaction(identifier) {
     const text = String(identifier).toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(text)) return null;
-    for (let height = this.chain.length - 1; height >= 0; height -= 1) {
-      const block = this.chain[height];
-      const index = block.transactions.findIndex((transaction) =>
-        txId(transaction) === text || txIdDisplay(transaction) === text);
-      if (index >= 0) {
-        return {
-          transaction: block.transactions[index],
-          block,
-          height,
-          index,
-          confirmed: true,
-        };
-      }
+    const entry = this.txIndex.get(text) ?? this.txIndex.get(hashToDisplay(text));
+    if (entry !== undefined) {
+      const block = this.chain[entry.height];
+      return {
+        transaction: block.transactions[entry.index],
+        block,
+        height: entry.height,
+        index: entry.index,
+        confirmed: true,
+      };
     }
     for (const id of this.mempoolOrder) {
       const transaction = this.mempool.get(id);
-      if (id === text || txIdDisplay(transaction) === text) {
+      if (id === text || hashToDisplay(id) === text) {
         return { transaction, block: null, height: null, index: null, confirmed: false };
       }
     }
@@ -258,32 +346,17 @@ export class RevoNode {
         return false;
       }
     };
-    const previousOutputs = new Map();
-    for (const block of this.chain) {
-      for (const transaction of block.transactions) {
-        const id = txId(transaction);
-        transaction.outputs.forEach((output, index) => {
-          previousOutputs.set(outpointKey(id, index), output);
-        });
-      }
-    }
-    for (const id of this.mempoolOrder) {
-      const transaction = this.mempool.get(id);
-      transaction.outputs.forEach((output, index) => {
-        previousOutputs.set(outpointKey(id, index), output);
-      });
-    }
-
     const entries = [];
     const collect = (transaction, block) => {
-      const received = transaction.outputs
-        .filter((output) => output.address === address)
-        .reduce((total, output) => total + output.amount, 0);
+      let received = 0;
+      for (const output of transaction.outputs) {
+        if (output.address === address) received += output.amount;
+      }
       let spent = 0;
       if (!isCoinbase(transaction)) {
         for (const input of transaction.inputs) {
           if (!ownsInput(input.publicKey)) continue;
-          const previous = previousOutputs.get(outpointKey(input.txId, input.outputIndex));
+          const previous = this.outputFor(input.txId, input.outputIndex);
           if (previous) spent += previous.amount;
         }
       }
