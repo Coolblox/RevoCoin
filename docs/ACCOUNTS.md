@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-19. This file records public account information only. Passwords,
+Status on 2026-12-21. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -148,6 +148,18 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **v0.7.3 (2026-12-21):** two standalone X posts from `@RevoCoinRVC` - each
+  carries the maintainer disclosure and the full limits line, so the second
+  does not depend on the first being read as a thread:
+  - https://x.com/RevoCoinRVC/status/2134927523867713747 - release notes and
+    link to v0.7.3: 409 active-chain replies, wallet mining fix, faster sync,
+    and a $0 static site mirror (posted 08:22:41 UTC; 278 weighted characters).
+  - https://x.com/RevoCoinRVC/status/2134927709948231715 - live snapshot at
+    posting: block 30,285, supply 1,514,250 RVC, mempool 0; read-only explorer
+    and static site mirror links (posted 08:23:25 UTC; 275 weighted
+    characters).
+  - A Bitcoin Talk update reply is not posted yet: signing in requires the
+    account owner to complete the human hCaptcha check. Do not bypass it.
 - **v0.7.2 (2026-12-19):** two standalone X posts and a Bitcoin Talk reply.
   - X posts from `@RevoCoinRVC` — each carries the maintainer disclosure and
     the full limits line, so the second does not depend on the first being read
