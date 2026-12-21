@@ -4,7 +4,71 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
-## [0.7.2] — 2026-12-18
+## [0.7.3] - 2026-12-21
+
+### Added
+
+- `RevoCoin-Active-Chain` response header on `POST /blocks`: `true` on
+  `201 Created` (new active tip) and `200 OK` (known active block, including an
+  earlier block that has since been extended), and `false` on `409 Conflict`
+  (stale, side-branch, or known non-active block). Other error responses do not
+  carry the header.
+- Paginated `GET /blocks?from=N&limit=M` on the C++ relay, matching the
+  JavaScript relay's JSON shape. The JSON relay syncs peer suffixes through it
+  and falls back to `/chain` for forks and older relays.
+- `src/static-site.js` and `test/static-site.test.js`: a zero-dependency
+  loopback static server for `site/` (GET/HEAD only, strict CSP header, no
+  directory listing, traversal, encoded-separator, or symlink escape). The
+  watchdog mirrors it through Tailscale Funnel port `10000`.
+- `src/saver.js` and `test/saver.test.js`: compact node-state snapshots with
+  batched scheduled writes and a synchronous shutdown flush.
+- C++ `remote_mine` helper and tests for mining against a live peer without
+  losing pending local payments.
+
+### Changed
+
+- `POST /blocks` on both relays now accepts only the next block on the active
+  tip. A block naming another parent, or a known block that is not active, is
+  rejected with `409 Conflict` and `"block does not extend the best chain"` and
+  is not stored as a side branch. The JavaScript relay now also reports a known
+  non-active block as `409`.
+- Qt wallet remote mining builds on the configured peer's freshest tip, carries
+  local pending payments into the mined block, retries `400`/`409` races and
+  `429` rate limits, and commits its candidate chain only after the peer accepts
+  the block. The UI reports how many pending payments the accepted block
+  confirmed.
+- Explorer/relay peer sync polls `/status`, fetches only missing suffix blocks,
+  updates statistics incrementally, and pages busy address tables at 100 rows
+  per page while CSV/JSON exports keep every entry.
+- JavaScript secp256k1 verification uses Jacobian coordinates and fixed-window
+  tables, and coinbase-only blocks validate in place without copying the full
+  UTXO map.
+- The relay watchdog checks relay, explorer, and static site every 30 seconds
+  and polls for listeners with `Wait-Port` (90s, 45s, 15s) instead of fixed
+  sleeps, avoiding duplicate launches after a slow chain load. Health logs now
+  include `site=up|down`, and the stop script also stops the static site mirror.
+- `docs/FREE.md`, `README.md`, and `docs/MINING.md` document the site mirror and
+  the `POST /blocks` conflict/header behavior.
+
+### Fixed
+
+- A pending wallet payment is no longer dropped when remote mining races another
+  miner's block: stale-tip responses are retried from a fresh copy and the local
+  chain stays intact if no peer accepts the block.
+- A known non-active block submitted to either relay is no longer reported as
+  accepted; it is rejected as a conflict with `RevoCoin-Active-Chain: false`.
+- The watchdog no longer logs a false "relay did not come up" warning or starts
+  a duplicate relay when loading the chain takes longer than 20 seconds.
+
+### Tests
+
+- New `test/static-site.test.js` (9 tests) and `test/saver.test.js`; expanded
+  `test/public.test.js`, `test/p2p.test.js`, `test/server.test.js`,
+  `test/explorer.test.js`, and C++ `core_tests.cpp` coverage for active-chain
+  headers, stale/side-branch conflicts, active ancestors, suffix sync, batched
+  saves, and remote mining with pending payments.
+
+## [0.7.2] - 2026-12-18
 
 ### Added
 

@@ -74,7 +74,7 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.2"
+#define REVOCOIN_VERSION "0.7.3"
 #endif
 
 namespace {

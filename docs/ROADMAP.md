@@ -159,6 +159,24 @@ does not claim a market price, adoption, or an audit.
   scheduled watchdog and hourly health/backup tasks, and a weekly status log
   index.
 
+### v0.7.3 - Active-chain block responses, faster sync, and a $0 site mirror
+
+- `POST /blocks` on both relays accepts only the next block on the active tip;
+  stale, side-branch, and known non-active blocks get `409 Conflict` and are not
+  stored. `RevoCoin-Active-Chain` is `true` on `201` (new tip) and `200` (known
+  active block), `false` on `409`, and omitted on `400`/`403`/`429`.
+- Qt remote mining keeps pending local payments, builds on the peer's freshest
+  tip, retries fresh-tip races and `429` rate limits, and commits the candidate
+  chain only after the peer accepts the block.
+- Explorer/relay peer sync polls `/status` and paginated `GET /blocks` suffix
+  pages with `/chain` fallback; incremental stats, 100-row address pagination
+  with full CSV/JSON exports, batched state saves, and faster secp256k1
+  verification.
+- Zero-dependency static site mirror (`src/static-site.js`) on loopback behind
+  Funnel port `10000` (GET/HEAD only, strict CSP); the watchdog supervises
+  relay, explorer, and site and polls for slow chain loads instead of using
+  fixed sleeps.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.

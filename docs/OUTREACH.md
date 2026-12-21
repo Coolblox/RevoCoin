@@ -1,6 +1,6 @@
 # Launch, listing, and liquidity execution plan
 
-This is the operator-facing checklist for turning the v0.7.2 release into real
+This is the operator-facing checklist for turning the v0.7.3 release into real
 usage and, eventually, a real market price. It contains no promises and no
 growth hacks. Every step below can be done honestly, and every template is
 written to be safe to send as-is.
@@ -23,9 +23,10 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [x] v0.7.2 is tagged and published with Windows binaries, the portable Qt ZIP,
-      and SHA-256 checksums (node-view wallet fix, explorer charts/stats/QR/CSV,
-      and a site issuance calculator and address lookup).
+- [x] v0.7.3 is tagged and published with Windows binaries, the portable Qt ZIP,
+      and SHA-256 checksums (active-chain POST /blocks responses and header,
+      remote-mining pending payment fix, faster explorer/peer sync, and a $0
+      static site mirror).
 - [ ] The portable Qt ZIP has been smoke-tested on a clean Windows machine. It
       has been verified on the maintainer PC only.
 - [x] GitHub description, topics, and homepage are set
@@ -89,17 +90,19 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-19:** v0.7.2 is live with its update posts on X and a reply
-on the Bitcoin Talk launch thread
-(https://bitcointalk.org/index.php?topic=5603230.0; links in
-[`ACCOUNTS.md`](ACCOUNTS.md)). The Reddit community and launch post remain
-deferred until `u/RevoCoinRVC` is old enough — do not retry in a loop. An
-inbound directory pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid
-listing or sponsored package; the issue was closed. For usage numbers read
-[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the last
-weekly log (2026-12-17, height 311) showed 1 relay, 2 payout addresses (both
-maintainer-controlled), and 0 non-coinbase transactions, and the chain keeps
-growing.
+**Status on 2026-12-21:** v0.7.3 is live with release notes and assets; update
+posts are recorded in [`ACCOUNTS.md`](ACCOUNTS.md). The Reddit community and
+launch post remain deferred until `u/RevoCoinRVC` is old enough - do not retry
+in a loop. An inbound directory pitch (Chainquiry, issue #1) was answered
+2026-12-17: no paid listing or sponsored package; the issue was closed. For
+usage numbers read [`STATUS.md`](STATUS.md) and refresh `/status` before quoting
+them: the last weekly log (2026-12-17, height 311) showed 1 relay,
+`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm` as the confirmed maintainer payout address,
+`a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` as an unverified address (0 confirmed
+independent payout addresses in that snapshot), and 0 non-coinbase transactions.
+The 2026-12-21 correction notes that `aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT` belongs
+to independent miner `GriZZtheBiRd` (confirmed in issue #5 on 2026-12-20), and
+the chain keeps growing.
 
 Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
 least one independent node or relay besides yours, 50+ confirmed transactions
@@ -251,7 +254,7 @@ What exists today:
   rotation, contacts, mining, peer sync, CSV export, optional market feed
 - Built-in block explorer with read-only and block-only public relay modes
 - Public block relay: <URL> (GET explorer/API, POST /blocks only)
-- 21 C++ tests, 39 JS tests including C++/JS parity and live node sync
+- 23 C++ tests, 68 JS tests including C++/JS parity and live node sync
 
 Honest limits: experimental, unaudited, no exchange listing, no market maker,
 no reliable market price today. Proof-of-work is intentionally easy. Treat RVC
@@ -267,9 +270,10 @@ also run your own node and submit blocks. Feedback and bug reports welcome.
 ### 3. X / short announcement thread
 
 ```text
-Maintainer post: RevoCoin v0.7.2 is out — node-view wallet fix, explorer
-charts/stats/QR/CSV, and a site issuance calculator and address lookup. No
-premine, no token sale; every coin is mined.
+Maintainer post: RevoCoin v0.7.3 is out - POST /blocks now rejects stale and
+side-branch blocks with 409 and reports RevoCoin-Active-Chain; wallet remote
+mining keeps pending payments; faster explorer/peer sync; and a $0 static site
+mirror. No premine, no token sale; every coin is mined.
 
 No exchange listing, no reliable price, unaudited software, intentionally easy
 proof-of-work, experimental currency, not an investment.
