@@ -92,22 +92,30 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-21:** v0.7.3 is live with release notes and assets, plus
-two standalone X update posts from `@RevoCoinRVC` (links in
-[`ACCOUNTS.md`](ACCOUNTS.md)). A Bitcoin Talk update reply is pending because
-the login requires the account owner to complete the human hCaptcha check. The
-Reddit community and launch post remain deferred until `u/RevoCoinRVC` is old
-enough - do not retry in a loop. An inbound directory pitch (Chainquiry, issue
-#1) was answered 2026-12-17: no paid listing or sponsored package; the issue
-was closed. For usage numbers read [`STATUS.md`](STATUS.md) and refresh
-`/status` before quoting them: the last weekly log (2026-12-17, height 311)
-showed 1 relay, `aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm` as the confirmed maintainer
-payout address, `a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` as an unverified address (0
-confirmed independent payout addresses in that snapshot), and 0 non-coinbase
+**Status on 2026-12-22:** v0.7.4 is live with release notes, Windows binaries,
+the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
+v0.7.4 with the Send-page wording change and the shipping snapshot (31,163
+blocks, 1,558,150 RVC, mempool 0). The X update posts have not been published
+yet because the in-app browser is signed out of `@RevoCoinRVC`; the account
+owner needs to sign in before posting the draft in the short announcement
+thread below. A Bitcoin Talk update reply is pending because the login requires
+the account owner to complete the human hCaptcha check. The second-relay peer
+test with independent operator `GriZZtheBiRd` is waiting on the HTTPS base URL,
+uptime wording, operator handle, and test windows; the registry still lists
+only the single maintainer relay. The Reddit community and launch post remain
+deferred until `u/RevoCoinRVC` is old enough - do not retry in a loop. An
+inbound directory pitch (Chainquiry, issue #1) was answered 2026-12-17: no
+paid listing or sponsored package; the issue was closed. For usage numbers read
+[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the last
+weekly log (2026-12-17, height 311) showed 1 relay,
+`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm` as the confirmed maintainer payout address,
+`a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` as an unverified address (0 confirmed
+independent payout addresses in that snapshot), and 0 non-coinbase
 transactions. The 2026-12-21 correction notes that
 `aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT` belongs to independent miner
 `GriZZtheBiRd` (confirmed in issue #5 on 2026-12-20), and the chain keeps
-growing.
+growing. The next weekly log is due around 2026-12-24. Release update details
+are in [`ACCOUNTS.md`](ACCOUNTS.md).
 
 Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
 least one independent node or relay besides yours, 50+ confirmed transactions

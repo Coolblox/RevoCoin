@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-21. This file records public account information only. Passwords,
+Status on 2026-12-22. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -148,6 +148,21 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **v0.7.4 (2026-12-22):** GitHub release published:
+  https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.4 (tag `v0.7.4`,
+  commit `d715eca`; assets `revocoin.exe`, `revocoin_tests.exe`,
+  `revocoin-qt-windows-x64.zip`, and `SHA256SUMS.txt`). Pinned issue #2 was
+  updated to v0.7.4 (https://github.com/Coolblox/RevoCoin/issues/2) with the
+  Send-page wording change and the shipping snapshot: 31,163 blocks,
+  1,558,150 RVC, mempool 0.
+  - No X update posts yet: the in-app browser is signed out of `@RevoCoinRVC`;
+    the account owner needs to sign in before posting. Draft copy is in
+    [`OUTREACH.md`](OUTREACH.md) under the short announcement thread.
+  - A Bitcoin Talk update reply is not posted yet: signing in requires the
+    account owner to complete the human hCaptcha check. Do not bypass it.
+  - The second-relay peer test reply was posted earlier today (see below);
+    waiting on the operator's HTTPS URL, uptime wording, handle, and test
+    windows.
 - **v0.7.3 (2026-12-21):** two standalone X posts from `@RevoCoinRVC` - each
   carries the maintainer disclosure and the full limits line, so the second
   does not depend on the first being read as a thread:
