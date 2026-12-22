@@ -10,8 +10,10 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -66,15 +68,11 @@ private:
         bool used{};
     };
 
-    struct MineOutcome {
-        int accepted_count{};
-        int pending_in_block{};
-        int pending_already_confirmed{};
-        int pending_total{};
-        std::uint32_t height{};
-        QString peer;
-        QString error;
-    };
+    // Background workers.  They are declared here and defined in the .cpp so
+    // the chain, sync, and mining work never blocks the GUI thread.
+    class StartupJob;
+    class SyncJob;
+    class MineJob;
 
     // How the wallet's local chain relates to the best chain reported by its
     // configured peers.  The wallet displays the node's chain whenever the
@@ -96,9 +94,11 @@ private:
                        QHBoxLayout** header = nullptr, bool scrollable = false);
 
     // State
-    void load_state();
+    void init_paths();
+    void load_wallet();
     void save_state();
-    void prepare_demo_state();
+    void start_startup_job();
+    void apply_startup(StartupJob* job);
     void load_contacts();
     void save_contacts();
     void load_preferences();
@@ -119,7 +119,9 @@ private:
     void show_private_key();
     void new_receive_address();
     void mine_blocks(int count);
-    MineOutcome mine_with_peers(int count, const std::string& miner);
+    void finish_mining(MineJob* job);
+    void stop_mining();
+    void set_mining_progress(const QString& text);
     void send_payment();
     void copy_payment_request();
 
@@ -133,8 +135,11 @@ private:
     void broadcast_next_queued_block();
     void broadcast_transaction(const revocoin::SignedTransaction& transaction,
                                std::function<void(int accepted, int total)> done = {});
+    void apply_sync_result(SyncJob* job);
     void finish_sync();
     void set_sync_busy(bool busy);
+    void cancel_sync_jobs();
+    void stop_jobs();
     [[nodiscard]] NodeRelation node_relation() const;
     [[nodiscard]] bool node_view_active() const;
     [[nodiscard]] const revocoin::Blockchain& view_chain() const;
@@ -192,6 +197,19 @@ private:
     bool auto_sync_{true};
     bool mining_in_flight_{};
     bool sync_in_flight_{};
+    bool startup_busy_{};
+    bool closing_{};
+    // Bumped whenever chain_ is replaced.  Async results computed from an
+    // older snapshot are discarded instead of overwriting newer state.
+    quint64 chain_epoch_{1};
+    StartupJob* startup_job_{};
+    QVector<SyncJob*> sync_jobs_;
+    MineJob* mine_job_{};
+    std::shared_ptr<std::atomic<bool>> mine_cancel_;
+    std::shared_ptr<std::atomic<bool>> sync_cancel_;
+    bool mining_cancelled_{};
+    bool sync_stale_{};
+    bool sync_interrupted_{};
     int sync_pending_{};
     bool sync_updated_{};
     int sync_broadcasts_{};
@@ -275,6 +293,8 @@ private:
     QPushButton* follow_node_button_{};
     QPushButton* mine_one_{};
     QPushButton* mine_hundred_{};
+    QPushButton* mine_stop_{};
+    QLabel* mine_progress_{};
 
     // Settings
     QLineEdit* feed_input_{};

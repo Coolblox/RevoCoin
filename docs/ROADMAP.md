@@ -177,6 +177,27 @@ does not claim a market price, adoption, or an audit.
   relay, explorer, and site and polls for slow chain loads instead of using
   fixed sleeps.
 
+### v0.7.4 - Responsive Qt wallet, cancellable mining, and faster chain replay
+
+- Qt wallet startup loads the chain, wallet, and demo chain on a background
+  worker; the window opens immediately with loading placeholders and
+  chain-mutating actions stay disabled until the real chain is ready.
+- Peer sync runs per-peer on background workers with paginated `GET /blocks`
+  suffix pages and `/mempool` merge (`/chain` fallback), applying results
+  against a chain epoch so stale snapshots are discarded.
+- Mining runs on a background worker with live progress (block, hashes tried,
+  hash rate, peer) and a **Stop mining** button. Stopping before a block is
+  accepted leaves the chain and pending payments untouched; closing mid-mining
+  saves all blocks already accepted.
+- `Blockchain::mine` and `mine_remote_block` accept optional cancel and
+  progress arguments (`MiningCancelled`, `RemoteMineResult::cancelled`).
+  Coinbase-only blocks connect without copying the UTXO map and empty-mempool
+  pruning returns early (30k-block replay measured 16.9 s to 0.35 s).
+- The Qt Send page stops telling users to "open Network and click Mine 1
+  block" to confirm a payment; after broadcasting it reports only whether the
+  payment was broadcast or stays in the local mempool (no relay configured, or
+  public relays do not accept raw transactions).
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.

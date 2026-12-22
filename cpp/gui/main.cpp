@@ -11,7 +11,7 @@
 #include <cstdlib>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.3"
+#define REVOCOIN_VERSION "0.7.4"
 #endif
 
 namespace {

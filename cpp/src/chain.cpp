@@ -601,21 +601,28 @@ void Blockchain::connect_block(const Block& block) {
         if (known_txids_.contains(block.transactions[i].id())) throw std::runtime_error("block contains a duplicate transaction");
     }
 
-    auto working = utxos_;
-    std::int64_t fees = 0;
-    for (std::size_t i = 1; i < block.transactions.size(); ++i) {
-        std::int64_t fee = 0;
-        validate_transaction(block.transactions[i], block.height, working, true, &fee);
-        if (fees > MAX_MONEY - fee) throw std::runtime_error("block fees overflow");
-        fees += fee;
-        apply_transaction_to(working, block.transactions[i], block.height);
-    }
     const auto reward = subsidy(block.height);
-    if (reward > MAX_MONEY - fees) throw std::runtime_error("block reward overflows");
-    validate_coinbase(block.transactions.front(), block.height, reward + fees);
-    apply_transaction_to(working, block.transactions.front(), block.height);
-
-    utxos_ = std::move(working);
+    if (block.transactions.size() == 1) {
+        // Coinbase-only blocks cannot fail validation after the checks above,
+        // so apply the reward directly.  Copying the whole UTXO set here made
+        // replaying a long chain quadratic (one full map copy per block).
+        validate_coinbase(block.transactions.front(), block.height, reward);
+        apply_transaction_to(utxos_, block.transactions.front(), block.height);
+    } else {
+        auto working = utxos_;
+        std::int64_t fees = 0;
+        for (std::size_t i = 1; i < block.transactions.size(); ++i) {
+            std::int64_t fee = 0;
+            validate_transaction(block.transactions[i], block.height, working, true, &fee);
+            if (fees > MAX_MONEY - fee) throw std::runtime_error("block fees overflow");
+            fees += fee;
+            apply_transaction_to(working, block.transactions[i], block.height);
+        }
+        if (reward > MAX_MONEY - fees) throw std::runtime_error("block reward overflows");
+        validate_coinbase(block.transactions.front(), block.height, reward + fees);
+        apply_transaction_to(working, block.transactions.front(), block.height);
+        utxos_ = std::move(working);
+    }
     for (const auto& transaction : block.transactions) known_txids_.insert(transaction.id());
     chain_.push_back(block);
 
@@ -663,7 +670,12 @@ bool Blockchain::is_active_block(const Hash256& hash) const {
     return block->second.height < chain_.size() && chain_[block->second.height].hash() == hash;
 }
 
-Block Blockchain::mine(const std::string& miner_address) {
+Block Blockchain::mine(const std::string& miner_address, const std::atomic<bool>* cancel,
+                       const std::function<void(std::uint64_t)>& progress) {
+    const auto is_cancelled = [cancel] {
+        return cancel != nullptr && cancel->load(std::memory_order_relaxed);
+    };
+    if (is_cancelled()) throw MiningCancelled();
     const auto decoded = decode_address(miner_address);
     if (!decoded.has_value()) throw std::invalid_argument("invalid miner address");
     const auto height = this->height() + 1;
@@ -736,7 +748,18 @@ Block Blockchain::mine(const std::string& miner_address) {
     block.transactions.push_back(coinbase);
     for (const auto& transaction : selected) block.transactions.push_back(transaction);
     block.header.merkle_root = merkle_root(block.transactions);
-    while (!meets_target(block.header.hash(), block.header.bits)) ++block.header.nonce;
+    std::uint64_t tries = 0;
+    constexpr std::uint64_t CANCEL_CHECK_MASK = 0x1fff; // every 8,192 hashes
+    for (;;) {
+        ++tries;
+        if (meets_target(block.header.hash(), block.header.bits)) break;
+        if ((tries & CANCEL_CHECK_MASK) == 0) {
+            if (is_cancelled()) throw MiningCancelled();
+            if (progress) progress(tries);
+        }
+        ++block.header.nonce;
+    }
+    if (progress) progress(tries);
 
     connect_block(block);
     prune_mempool();
@@ -889,6 +912,7 @@ std::array<std::uint64_t, 4> Blockchain::chain_work() const {
 }
 
 void Blockchain::prune_mempool() {
+    if (mempool_.empty() && mempool_order_.empty()) return;
     auto view = utxos_;
     std::vector<Hash256> kept;
     kept.reserve(mempool_order_.size());

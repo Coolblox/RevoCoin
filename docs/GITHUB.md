@@ -102,54 +102,55 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.3
+## Latest release: v0.7.4
 
 Release title:
 
 ```text
-v0.7.3 - Active-chain block responses, faster sync, and a $0 site mirror
+v0.7.4 - Responsive Qt wallet, cancellable mining, and faster chain replay
 ```
 
-Release notes: use [`docs/releases/v0.7.3.md`](releases/v0.7.3.md). The publisher
+Release notes: use [`docs/releases/v0.7.4.md`](releases/v0.7.4.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.3 makes POST /blocks reject stale or side-branch blocks instead of
-storing them, reports active-chain membership in a RevoCoin-Active-Chain
-response header, keeps pending wallet payments through remote mining, speeds up
-explorer and peer sync, and adds a zero-dependency static mirror of the project
-site behind Tailscale Funnel. The chain, genesis, consensus rules, address
-format, wire protocol, and wallet/chain file formats are unchanged.
+RevoCoin v0.7.4 fixes the Qt wallet freezing ("Not Responding") during startup,
+peer sync, and mining: chain loading, wallet loading, demo preparation, peer
+sync, and mining now run on background worker threads, with live mining
+progress and a Stop mining button. The C++ core replays coinbase-only blocks
+without copying the whole UTXO set per block and skips empty-mempool pruning.
+The chain, genesis, consensus rules, address format, wire protocol, and
+wallet/chain file formats are unchanged.
 
 ## Highlights
 
-- POST /blocks accepts only the next block on the active tip. Stale,
-  side-branch, or known non-active blocks get 409 with
-  RevoCoin-Active-Chain: false and are not stored; accepted new tips (201) and
-  known active blocks (200) report true.
-- Qt remote mining keeps pending payments, retries fresh-tip races and rate
-  limits, and only commits the candidate chain after the peer accepts the block.
-- Explorer/relay sync uses /status and paginated GET /blocks suffix pages with
-  /chain fallback, incremental stats, 100-row address pagination, batched state
-  saves, and faster secp256k1 verification.
-- The static site mirror at Funnel port 10000 serves site/ with GET and HEAD
-  only, a strict CSP header, and no API or wallet. The watchdog supervises all
-  three processes and polls for slow chain loads instead of using fixed sleeps.
+- The Qt window opens immediately with loading placeholders while startup loads
+  the chain and wallet and prepares the demo chain on a worker thread.
+- Peer sync runs per-peer on background workers using paginated GET /blocks
+  suffix pages plus /mempool, with /chain fallback; stale results are discarded.
+- Mining runs on a worker thread with live progress (block N of M, hashes tried,
+  hash rate, peer) and a Stop mining button. Closing mid-mining saves blocks
+  that were already accepted.
+- Blockchain::mine and mine_remote_block accept optional cancel and progress
+  arguments; Blockchain::connect_block has a coinbase-only fast path and
+  prune_mempool returns early when empty (30k-block replay measured 16.9 s to
+  0.35 s on the maintainer PC).
 
 ## Compatibility
 
 - No chain, wallet, address, wire-protocol, or configuration migration is
   required.
-- Miners that submit the next block on the current tip work unchanged. A miner
-  that loses a race gets 409 and should rebuild on the new tip.
-- The GitHub Pages site and its ?relay=... live panel are unchanged.
+- Existing Qt profiles keep their wallet, chain, address book, and preferences.
+- Relay, explorer, and static site behavior is unchanged from v0.7.3.
 
 ## Limitations
 
 - RVC has no exchange listing, market maker, or reliable market price today.
-- The software has not been audited. The proof-of-work target is intentionally
-  easy and is not a store of value.
-- RevoCoin-Active-Chain is a snapshot, not a finality guarantee.
+- The software has not been audited. Proof-of-work is intentionally easy compared
+  with Bitcoin and is not a store of value.
+- At the current mainnet difficulty the single-threaded C++ miner can take
+  months to find one block; the wallet now shows honest progress and a working
+  Stop button, and demo mode mines instantly for testing.
 - Public relays accept finished blocks, not raw transactions. Pay-by-mining is
   the documented workaround.
 ```
@@ -168,7 +169,7 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.3.md` for the
+the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.4.md` for the
 current version),
 uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
@@ -253,7 +254,8 @@ Items marked automated are handled by `npm run publish:github`.
       GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
       the REST or GraphQL API; upload it manually while signed in to GitHub under
       **Settings → Social preview**.
-- [x] Releases → tag `v0.7.3` published. (automated)
+- [x] Releases → tag `v0.7.4` published (previous releases: `v0.7.0`–`v0.7.3`).
+      (automated)
 - [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
 - [x] Add SHA-256 checksums for each asset. (automated)

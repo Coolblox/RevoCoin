@@ -4,6 +4,70 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-22
+
+### Added
+
+- Optional cancellation and progress reporting on `Blockchain::mine`: it accepts
+  an atomic cancel flag and a progress callback, checks cancellation every
+  8,192 hashes, and throws `MiningCancelled` without modifying the chain.
+  Existing calls with only a miner address keep working.
+- Optional cancellation and progress reporting on `mine_remote_block`:
+  `RemoteMineResult::cancelled` is set when the flag is tripped between
+  attempts, during retry sleeps, or inside proof-of-work, and the caller's
+  chain stays untouched.
+- Qt wallet **Stop mining** button and a live progress line showing the block
+  number, hashes tried, hash rate, and peer.
+- C++ tests `cancellable mining` and `coinbase fast path keeps validation` in
+  `cpp/tests/core_tests.cpp`.
+
+### Changed
+
+- Qt wallet startup loads and validates the chain, loads the wallet, and
+  prepares the demo chain on a background `StartupJob` worker. The window opens
+  immediately with loading placeholders, and chain-mutating actions stay
+  disabled until the real chain is in place.
+- Qt peer sync runs one background `SyncJob` per peer: paginated
+  `GET /blocks?from=N&limit=500` suffix fetch plus `/mempool` merge, with the
+  full `/chain` decoder as fallback for forks and older relays. Results are
+  applied on the GUI thread against a chain epoch, and stale results are
+  discarded instead of overwriting newer state.
+- Qt mining runs on a background `MineJob` worker. Starting mining cancels any
+  sync in flight; Sync, Check peers, the miner buttons, and sending are
+  disabled while mining. Closing the window cancels and waits for the worker,
+  then saves all blocks already accepted.
+- The Qt Send page no longer tells users to "open Network and click Mine 1
+  block" to confirm a payment. If no relay is configured or no peer accepts
+  the transaction, the status says the payment stays in the local mempool and
+  that public relays do not accept raw transactions.
+- `Blockchain::connect_block` applies coinbase-only blocks directly instead of
+  copying the whole UTXO map per block, and `Blockchain::prune_mempool` returns
+  immediately when the mempool is empty.
+- Version bumped to 0.7.4 in `CMakeLists.txt`, `package.json`, and the Qt
+  version strings.
+
+### Fixed
+
+- The Qt wallet no longer stops responding during startup chain load, wallet
+  unlock, demo preparation, peer sync, or mining.
+- Stopping mining before any block is accepted leaves the chain and pending
+  payments unchanged and reports "Mining stopped" instead of an error dialog;
+  stopping after some blocks were accepted keeps those blocks.
+- Closing the Qt wallet while mining no longer loses blocks that were already
+  accepted.
+
+### Tests
+
+- C++ `core_tests.cpp` covers progress callbacks, pre-set and mid-search
+  cancellation, leaving the chain untouched on cancel, cancelling remote
+  mining, and validation of the coinbase fast path.
+- Verified on the maintainer PC with Windows UI Automation: startup auto-sync
+  from height 30,288 updated and matched the relay; live mining showed updating
+  progress while the process stayed responsive; **Stop mining** stopped within
+  0.4 s with height unchanged; demo **Mine 1 block** completed in about 0.25 s
+  with the "Block mined" dialog; closing while block 10 of 100 was in progress
+  saved exactly the 9 accepted blocks (height 204 → 213).
+
 ## [0.7.3] - 2026-12-21
 
 ### Added

@@ -3,8 +3,10 @@
 #include "revocoin/crypto.hpp"
 
 #include <compare>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -13,6 +15,13 @@
 #include <vector>
 
 namespace revocoin {
+
+// Thrown by Blockchain::mine when its optional cancellation flag is set.  The
+// chain is left untouched when this is thrown.
+class MiningCancelled final : public std::runtime_error {
+public:
+    MiningCancelled() : std::runtime_error("mining cancelled") {}
+};
 
 // Monetary policy.  One RVC is 100,000,000 atomic units, the same precision
 // Bitcoin uses.  The supply is capped at 21,000,000 RVC.
@@ -130,7 +139,11 @@ public:
     bool submit_transaction(const SignedTransaction& transaction, std::string* error = nullptr);
 
     // Mines one block, including the highest-fee valid mempool transactions.
-    Block mine(const std::string& miner_address);
+    // When `cancel` becomes true the proof-of-work search stops and throws
+    // MiningCancelled without modifying the chain.  `progress`, when set, is
+    // called periodically with the number of header hashes tried for the block.
+    Block mine(const std::string& miner_address, const std::atomic<bool>* cancel = nullptr,
+               const std::function<void(std::uint64_t)>& progress = {});
 
     // Validates and appends a block produced elsewhere (used by the network
     // layer and by tests).  A block that extends a known side branch is kept as

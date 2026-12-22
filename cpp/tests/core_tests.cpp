@@ -37,6 +37,28 @@ void test(const std::string& name, Function function) {
     }
 }
 
+// Local proof-of-work check for tests that must re-mine a tampered block.  The
+// production helper is private to chain.cpp; this mirrors the compact-target
+// comparison for the easy limit used by short test chains.
+bool meets_bits(const Hash256& hash, std::uint32_t bits) {
+    const auto exponent = bits >> 24;
+    const auto mantissa = bits & 0x007fffffu;
+    if (exponent < 3 || exponent > 32) return false;
+    std::array<std::uint8_t, 32> target{};
+    const auto offset = static_cast<std::size_t>(exponent - 3);
+    target[offset] = static_cast<std::uint8_t>(mantissa & 0xff);
+    if (offset + 1 < target.size())
+        target[offset + 1] = static_cast<std::uint8_t>((mantissa >> 8) & 0xff);
+    if (offset + 2 < target.size())
+        target[offset + 2] = static_cast<std::uint8_t>((mantissa >> 16) & 0xff);
+    for (int i = 31; i >= 0; --i) {
+        const auto index = static_cast<std::size_t>(i);
+        if (hash[index] < target[index]) return true;
+        if (hash[index] > target[index]) return false;
+    }
+    return true;
+}
+
 void crypto_vectors() {
     require(hex(hash256(std::span<const std::uint8_t>{})) ==
                 "5df6e0e2761359d30a8275058e299fcc0381534545f55cf43e41983f5d4c9456",
@@ -1060,6 +1082,185 @@ void remote_mining_keeps_pending_payment() {
             "conflicting pending payment was removed from the local chain");
 }
 
+void cancellable_mining() {
+    const auto alice = KeyPair::generate();
+
+    // Proof-of-work progress is reported and a block found before any
+    // cancellation check still completes normally.
+    Blockchain mined;
+    std::uint64_t reported_tries = 0;
+    int progress_calls = 0;
+    const auto block = mined.mine(alice.address(), nullptr, [&](std::uint64_t tries) {
+        ++progress_calls;
+        reported_tries = tries;
+    });
+    require(block.height == 1 && mined.height() == 1, "progress mining did not add the block");
+    require(progress_calls >= 1 && reported_tries >= 1, "mining progress was not reported");
+
+    // A pre-set cancellation flag stops before any work is done.
+    {
+        std::atomic<bool> cancel{true};
+        Blockchain untouched;
+        untouched.mine(alice.address());
+        const auto tip = untouched.tip().hash();
+        const auto utxo_count = untouched.utxos().size();
+        bool cancelled = false;
+        try {
+            untouched.mine(alice.address(), &cancel);
+        } catch (const MiningCancelled&) {
+            cancelled = true;
+        }
+        require(cancelled, "pre-set cancel flag did not stop mining");
+        require(untouched.height() == 1 && untouched.tip().hash() == tip && untouched.utxos().size() == utxo_count,
+                "cancelled mining modified the chain");
+        require(untouched.validate_chain(), "chain invalid after cancelled mining");
+    }
+
+    // Cancelling from the progress callback stops proof-of-work and leaves the
+    // chain untouched.  A block can occasionally be found before the first
+    // cancellation check, so repeat until the cancelled path is exercised.
+    // Each attempt uses a fresh miner key: reusing the same address and second
+    // would rebuild the identical header and repeat the same nonce search
+    // twenty times.
+    bool observed_cancel = false;
+    for (int attempt = 0; attempt < 20 && !observed_cancel; ++attempt) {
+        const auto miner = KeyPair::generate();
+        Blockchain chain;
+        chain.mine(miner.address());
+        const auto tip = chain.tip().hash();
+        const auto balance = chain.balance(miner.address());
+        std::atomic<bool> cancel{false};
+        bool cancelled = false;
+        try {
+            chain.mine(miner.address(), &cancel, [&](std::uint64_t) { cancel.store(true); });
+        } catch (const MiningCancelled&) {
+            cancelled = true;
+        }
+        if (cancelled) {
+            observed_cancel = true;
+            require(chain.height() == 1 && chain.tip().hash() == tip && chain.balance(miner.address()) == balance,
+                    "progress-cancelled mining modified the chain");
+        } else {
+            require(chain.height() == 2, "uncancelled mining did not add the block");
+        }
+    }
+    require(observed_cancel, "progress callback never cancelled mining");
+
+    // mine_remote_block honours the cancel flag before fetching anything.
+    {
+        Blockchain local;
+        local.mine(alice.address());
+        std::atomic<bool> cancel{true};
+        int fetches = 0;
+        int submits = 0;
+        const auto result = mine_remote_block(
+            local, alice.address(),
+            [&](Blockchain&, const Blockchain&, std::string*) {
+                ++fetches;
+                return true;
+            },
+            [&](const Block&) {
+                ++submits;
+                return MineSubmission{true, 201, {}, 0};
+            },
+            4, {}, &cancel);
+        require(result.cancelled && !result.accepted, "pre-set remote cancel flag was ignored");
+        require(fetches == 0 && submits == 0, "cancelled remote mining still used the network");
+        require(local.height() == 1, "cancelled remote mining changed the local chain");
+    }
+
+    // Cancelling while a fetch is running aborts before mining or submitting.
+    {
+        Blockchain local;
+        local.mine(alice.address());
+        std::atomic<bool> cancel{false};
+        int submits = 0;
+        const auto result = mine_remote_block(
+            local, alice.address(),
+            [&](Blockchain&, const Blockchain&, std::string*) {
+                cancel.store(true);
+                return false;
+            },
+            [&](const Block&) {
+                ++submits;
+                return MineSubmission{true, 201, {}, 0};
+            },
+            4, {}, &cancel);
+        require(result.cancelled && !result.accepted, "cancel during fetch was reported as a normal failure");
+        require(submits == 0, "cancelled fetch still submitted a block");
+    }
+
+    // Cancelling during the back-off sleep after a 429 stops the retry loop.
+    {
+        Blockchain local;
+        local.mine(alice.address());
+        Blockchain relay;
+        relay.mine(alice.address());
+        relay.mine(alice.address());
+        std::atomic<bool> cancel{false};
+        int submits = 0;
+        int sleeps = 0;
+        const auto result = mine_remote_block(
+            local, alice.address(),
+            [&](Blockchain& candidate, const Blockchain&, std::string*) {
+                candidate = relay;
+                return true;
+            },
+            [&](const Block&) {
+                ++submits;
+                return MineSubmission{false, 429, "slow down", 3};
+            },
+            4,
+            [&](int) {
+                ++sleeps;
+                cancel.store(true);
+            },
+            &cancel);
+        require(result.cancelled && !result.accepted, "cancel during 429 back-off was ignored");
+        require(submits == 1 && sleeps == 1, "429 back-off kept retrying after cancellation");
+    }
+}
+
+void coinbase_fast_path_keeps_validation() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(alice.address());
+    const auto payment = create_transaction(chain, alice, {{bob.address(), 5 * COIN}}, 1000);
+    std::string error;
+    require(chain.submit_transaction(payment, &error), "payment rejected: " + error);
+    const auto with_tx = chain.mine(alice.address());
+    require(with_tx.transactions.size() == 2, "mined block did not include the payment");
+    const auto before_tip = chain.tip().hash();
+    const auto before_alice = chain.balance(alice.address());
+    const auto before_bob = chain.balance(bob.address());
+    const auto before_utxos = chain.utxos().size();
+
+    // An invalid block must be rejected without touching the UTXO set.  Mine it
+    // on a throwaway copy so the receiving chain never knows the valid version,
+    // then redo proof-of-work for the inflated coinbase (this early the target
+    // is the easy limit, so only a few hundred hashes are needed).
+    Blockchain scratch = chain;
+    auto bad = scratch.mine(alice.address());
+    bad.transactions.front().outputs.front().amount += 1;
+    bad.header.merkle_root = Blockchain::merkle_root(bad.transactions);
+    while (!meets_bits(bad.header.hash(), bad.header.bits)) ++bad.header.nonce;
+    require(!chain.accept_block(bad, &error), "block with inflated coinbase was accepted");
+    require(!error.empty(), "rejected block had no error");
+    require(chain.tip().hash() == before_tip && chain.height() == with_tx.height,
+            "rejected block moved the active tip");
+    require(chain.utxos().size() == before_utxos && chain.balance(alice.address()) == before_alice &&
+                chain.balance(bob.address()) == before_bob,
+            "rejected block changed the UTXO set");
+    require(chain.validate_chain(&error), "chain invalid after rejecting a block: " + error);
+
+    // A valid coinbase-only block is still accepted after the rejected one.
+    const auto next = chain.mine(alice.address());
+    require(chain.height() == with_tx.height + 1 && chain.tip().hash() == next.hash(),
+            "valid block was not connected after a rejected block");
+    require(chain.validate_chain(&error), "chain invalid after connecting blocks: " + error);
+}
+
 } // namespace
 
 int main() {
@@ -1090,6 +1291,8 @@ int main() {
     run("market quote parsing", market_quote_parsing);
     run("chain import", chain_import_roundtrip);
     run("remote mining keeps pending payment", remote_mining_keeps_pending_payment);
+    run("cancellable mining", cancellable_mining);
+    run("coinbase fast path keeps validation", coinbase_fast_path_keeps_validation);
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);

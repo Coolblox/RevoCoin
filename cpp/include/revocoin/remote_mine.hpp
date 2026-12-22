@@ -2,6 +2,7 @@
 
 #include "revocoin/chain.hpp"
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -28,6 +29,7 @@ struct RemoteMineResult {
     int pending_already_confirmed = 0;    // local pending txs already confirmed on the peer
     std::string error;
     int status = 0;
+    bool cancelled = false;               // stopped through the optional cancel flag
 };
 
 // Returns a chain at the peer's freshest tip.  It is given a copy of the local
@@ -45,11 +47,16 @@ using SleepFor = std::function<void(int milliseconds)>;
 //  - submit the block, retrying fresh-tip races (HTTP 400/409) and rate limits
 //    (HTTP 429, honouring Retry-After),
 //  - return the accepted candidate only when the peer accepted the block.
+// When `cancel` becomes true the operation stops (aborting between attempts,
+// during a sleep, or inside proof-of-work) and returns with cancelled=true and
+// the caller's chain untouched.  `progress` forwards proof-of-work progress.
 [[nodiscard]] RemoteMineResult mine_remote_block(const Blockchain& local,
                                                  const std::string& miner_address,
                                                  const FetchPeerChain& fetch_chain,
                                                  const SubmitPeerBlock& submit_block,
                                                  int max_attempts = 4,
-                                                 const SleepFor& sleep_for = {});
+                                                 const SleepFor& sleep_for = {},
+                                                 const std::atomic<bool>* cancel = nullptr,
+                                                 const std::function<void(std::uint64_t)>& progress = {});
 
 } // namespace revocoin
