@@ -148,6 +148,25 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **v0.7.5 (2026-12-23):** GitHub release published:
+  https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.5 (tag `v0.7.5`,
+  commit `527bbd3`; assets `revocoin.exe`, `revocoin_tests.exe`,
+  `revocoin-qt-windows-x64.zip`, and `SHA256SUMS.txt`; published 16:47:39 UTC;
+  remote checksums match `dist/SHA256SUMS.txt`). The release covers public relay
+  `POST /transactions` validation with a separate transaction rate limit, the Qt
+  Send-page **Node** selector, remote-mining stale-pending handling, and the CLI
+  help banner now reporting `0.7.5`. Pinned issue #2 was updated to v0.7.5
+  (https://github.com/Coolblox/RevoCoin/issues/2) with the shipping snapshot:
+  32,731 blocks, 1,636,550 RVC, mempool 0.
+  - No X update posts yet: the in-app browser is signed out of `@RevoCoinRVC`;
+    the account owner needs to sign in before posting. Draft copy is in
+    [`OUTREACH.md`](OUTREACH.md) under the short announcement thread.
+  - A Bitcoin Talk update reply is not posted yet: signing in requires the
+    account owner to complete the human hCaptcha check. Do not bypass it.
+  - Peer test: the planned HTTPS relay address from `GriZZtheBiRd` arrived by
+    email on 2026-12-22 and stays private; the operator's relay is offline until
+    their go-ahead, so the registry remains at 1 relay. See the peer-test entry
+    below.
 - **v0.7.4 (2026-12-22):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.4 (tag `v0.7.4`,
   commit `d715eca`; assets `revocoin.exe`, `revocoin_tests.exe`,

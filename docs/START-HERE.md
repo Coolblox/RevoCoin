@@ -19,8 +19,8 @@ relay.
 | Live panel | `https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net` |
 | Public explorer | `https://desktop-b5l3vi2.tail1fad98.ts.net:8443/` — read-only HTML and JSON; every POST is rejected |
 | Mode | Public relay: reads plus validated `POST /transactions` and `POST /blocks`; `/mine` stays local-only. No wallet. |
-| Height at writing | 32,730 blocks (2026-12-23) |
-| Supply at writing | 1,636,500 RVC (all mined, no premine) |
+| Height at writing | 32,731 blocks (2026-12-23) |
+| Supply at writing | 1,636,550 RVC (all mined, no premine) |
 | Genesis | `00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0` |
 
 Check the current values yourself:

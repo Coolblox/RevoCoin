@@ -97,7 +97,7 @@ ticker.
 **Status on 2026-12-23:** v0.7.5 is live with release notes, Windows binaries,
 the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
 v0.7.5 with the Send-page Node selector, public-relay transaction acceptance,
-and the shipping snapshot (32,730 blocks, 1,636,500 RVC, mempool 0; refresh
+and the shipping snapshot (32,731 blocks, 1,636,550 RVC, mempool 0; refresh
 `/status` before quoting). The X update posts have not been published yet
 because the in-app browser is signed out of `@RevoCoinRVC`; the account owner
 needs to sign in before posting the draft in the short announcement thread
