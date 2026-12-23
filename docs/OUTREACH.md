@@ -81,8 +81,9 @@ ticker.
    followers.
 3. **Publish a weekly public log** in a GitHub Discussion or issue:
    confirmed transactions, independent payout addresses, relays observed, bugs
-   fixed, PRs merged. No price, no speculation. First log (2026-12-17):
-   https://github.com/Coolblox/RevoCoin/discussions/4 — indexed in
+   fixed, PRs merged. No price, no speculation. Logs so far: 2026-12-17
+   (https://github.com/Coolblox/RevoCoin/discussions/4) and 2026-12-23
+   (https://github.com/Coolblox/RevoCoin/discussions/7) - indexed in
    [`STATUS.md`](STATUS.md).
 4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
    small patch releases (v0.7.2, v0.7.3, v0.7.4, v0.7.5, …) rather than sitting
@@ -98,7 +99,9 @@ ticker.
 the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
 v0.7.5 with the Send-page Node selector, public-relay transaction acceptance,
 and the shipping snapshot (32,731 blocks, 1,636,550 RVC, mempool 0; refresh
-`/status` before quoting). The X update posts have not been published yet
+`/status` before quoting). The 2026-12-23 weekly log is
+[Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7). The X update
+posts have not been published yet
 because the in-app browser is signed out of `@RevoCoinRVC`; the account owner
 needs to sign in before posting the draft in the short announcement thread
 below. A Bitcoin Talk update reply is pending because the login requires the
@@ -117,16 +120,16 @@ operator's HTTPS verification and go-ahead (or an explicit OK to show it at
 `u/RevoCoinRVC` is old enough - do not retry in a loop. An inbound directory
 pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid listing or
 sponsored package; the issue was closed. For usage numbers read
-[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the last
-weekly log (2026-12-17, height 311) showed 1 relay,
-`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm` as the confirmed maintainer payout address,
-`a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` as an unverified address (0 confirmed
-independent payout addresses in that snapshot), and 0 non-coinbase
-transactions. The 2026-12-21 correction notes that
-`aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT` belongs to independent miner
-`GriZZtheBiRd` (confirmed in issue #5 on 2026-12-20), and the chain keeps
-growing. The next weekly log is due around 2026-12-24. Release update details
-are in [`ACCOUNTS.md`](ACCOUNTS.md).
+[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the latest
+weekly log (2026-12-23, height 32,740) showed 1 listed relay (0 independent
+relays live), 15 confirmed non-coinbase transactions, and 6 mining payout
+addresses: 1 maintainer (`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm`), 1 publicly
+confirmed independent (`aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT`, `GriZZtheBiRd`,
+confirmed in issue #5 on 2026-12-20), and 4 with unverified/unattributed owners
+(`a3HaW6PkF462BU1NchJk59g2Vmc4A6TQmt`, `aALiFmRDfcqRYNLxVtWYFboceoER3xXG4g`,
+`aByaHKFVs4wa6CfzmEkSXNnpaFsFqBj3tP`, `a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG`).
+The next weekly log is due around 2026-12-30. Release update details are in
+[`ACCOUNTS.md`](ACCOUNTS.md).
 
 Exit criteria for Phase 2: at least 10 distinct mining payout addresses, at
 least one independent node or relay besides yours, 50+ confirmed transactions

@@ -271,6 +271,7 @@ Items marked automated are handled by `npm run publish:github`.
       in CI and the Pages workflow)
 - [x] Pin the repository blurb or a "Start here" issue: pinned issue #2,
       https://github.com/Coolblox/RevoCoin/issues/2. (manual)
-- [x] Enable Issues and Discussions: both enabled; the first weekly status log is
-      Discussion #4. (manual)
+- [x] Enable Issues and Discussions: both enabled; weekly status logs are
+      Discussion #4 (2026-12-17) and Discussion #7 (2026-12-23), indexed in
+      [`STATUS.md`](STATUS.md). (manual)
 - [x] Do not enable Sponsors or present RVC as an investment. (manual)

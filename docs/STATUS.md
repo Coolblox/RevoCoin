@@ -7,13 +7,20 @@ relay and explorer. No price, no speculation, no estimates.
 | Date | Log | Height | Supply (RVC) | Payout addresses (independent) | Non-coinbase txs | Independent relays |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-17 | [Discussion #4](https://github.com/Coolblox/RevoCoin/discussions/4) | 311 | 15,550 | 1 maintainer + 1 unverified (0 confirmed independent) | 0 | 0 |
+| 2026-12-23 | [Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7) | 32,740 | 1,637,000 | 1 maintainer + 1 confirmed independent + 4 unverified/unattributed | 15 | 0 |
 
 The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
-**Status (2026-12-23):** the next weekly log is due around 2026-12-24 and has
-not been posted yet. Refresh `/status` and `/chain` before writing it.
+**Status (2026-12-23):** second weekly log posted as
+[Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7) with the
+snapshot 32,740 blocks, 1,637,000 RVC, 15 confirmed non-coinbase transactions,
+6 mining payout addresses (1 maintainer, 1 publicly confirmed independent
+`aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT` belonging to `GriZZtheBiRd`, and 4 with
+unverified/unattributed owners), 1 listed relay and 0 independent relays live.
+The independent second-relay peer test is still in preparation. The next log is
+due around 2026-12-30; refresh `/status` and `/chain` before writing it.
 
 **Correction (2026-12-21):** in the 2026-12-17 log, `aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm`
 is the maintainer's address, while `a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` is not a

@@ -138,9 +138,10 @@ Published launch posts:
 3. **Reddit post** only where rules allow it, starting with the project
    community once subreddit creation succeeds. Do not cross-post the same text
    to many communities on the same day. Deferred until the account has some age.
-4. **Weekly status log:** first log posted 2026-12-17 in Announcements:
-   https://github.com/Coolblox/RevoCoin/discussions/4 (indexed in
-   [`STATUS.md`](STATUS.md)).
+4. **Weekly status log:** logs posted in Announcements and indexed in
+   [`STATUS.md`](STATUS.md): 2026-12-17 (Discussion #4,
+   https://github.com/Coolblox/RevoCoin/discussions/4) and 2026-12-23
+   (Discussion #7, https://github.com/Coolblox/RevoCoin/discussions/7).
 
 Every post must disclose that the poster is the maintainer and include the
 status line: no exchange listing, no reliable price, unaudited software,
