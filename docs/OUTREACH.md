@@ -106,9 +106,14 @@ account owner to complete the human hCaptcha check. The second-relay peer test
 with independent operator `GriZZtheBiRd` received the operator's planned HTTPS
 address by email on 2026-12-22; the URL stays private, the relay is offline until
 the operator's go-ahead, and the registry still lists only the single maintainer
-relay. The operator configured v0.7.3 where `POST /transactions` returns `403`,
-while v0.7.5 validates signed transactions (`201`/`400`) and keeps `POST /mine`
-at `403`. The Reddit community and launch post remain deferred until
+relay. Replied by email and in Discussion #3
+(https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20666626)
+on 2026-12-23: the peer was not attached yet because a v0.7.5 public relay
+publishes configured outbound peers at `GET /api/peers`; waiting for the
+operator's HTTPS verification and go-ahead (or an explicit OK to show it at
+`/api/peers` sooner). The operator configured v0.7.3 where
+`POST /transactions` returns `403`, while v0.7.5 validates signed transactions
+(`201`/`400`/`429`) and keeps `POST /mine` at `403`. The Reddit community and launch post remain deferred until
 `u/RevoCoinRVC` is old enough - do not retry in a loop. An inbound directory
 pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid listing or
 sponsored package; the issue was closed. For usage numbers read

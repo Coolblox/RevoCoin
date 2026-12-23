@@ -194,6 +194,18 @@ intentionally easy proof-of-work, experimental currency and not an investment.
     characters).
   - A Bitcoin Talk update reply is not posted yet: signing in requires the
     account owner to complete the human hCaptcha check. Do not bypass it.
+- **Second-relay peer test (2026-12-23 email + Discussion #3):** replied by email
+  to `GriZZtheBiRd`'s 2026-12-22 message (URL kept private) and posted a status
+  note in Discussion #3:
+  https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20666626
+  (16:52:11 UTC). Explained that a v0.7.5 public relay publishes its configured
+  outbound peers at `GET /api/peers`, so the URL was not attached yet to honor
+  the privacy request until the operator verifies HTTPS and sends a go-ahead (or
+  accepts that `/api/peers` shows it earlier). Also noted that v0.7.5 validates
+  `POST /transactions` (`201`/`400`/`429`, default 60/min) while `POST /mine`
+  stays `403`, and that the operator's v0.7.3 relay returning `403` on
+  `POST /transactions` does not block block peering through `POST /blocks`.
+  Registry stays at 1 relay and the URL stays private.
 - **Second-relay peer test (2026-12-22):** replied to `GriZZtheBiRd`'s
   independent relay offer in Discussion #3:
   https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20622438
