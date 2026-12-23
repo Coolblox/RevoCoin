@@ -460,7 +460,7 @@ function renderDashboard(node, context = {}, stats = computeStats(node)) {
     </tr>`).join('');
 
   const [bannerTitle, bannerText] = mode === 'public'
-    ? ['Public block relay', 'Reads are open, including stats, charts, QR codes, and CSV exports. The only mutation is a validated <code>POST /blocks</code>; mining and transaction submission stay local.']
+    ? ['Public relay', 'Reads are open, including stats, charts, QR codes, and CSV exports. Validated <code>POST /transactions</code> and <code>POST /blocks</code> submissions are accepted with per-client rate limits; mining stays local.']
     : mode === 'read-only'
       ? ['Read-only explorer', 'Every <code>POST</code> route is disabled. This process only serves chain data, stats, charts, QR codes, and CSV exports.']
       : ['Local writable node', 'Mining and transaction submission are enabled. Keep this node on loopback or behind a tunnel; never expose it directly.'];
@@ -497,9 +497,9 @@ function renderDashboard(node, context = {}, stats = computeStats(node)) {
         <div><div class="eyebrow">Explorer policy</div><h2>This explorer is read-only</h2></div>
         <span class="pill">Read-only</span>
       </div>
-      <p>Every <code>POST</code> route is disabled, including block submission. To let other people mine, run the chain as a public block relay behind a tunnel or reverse proxy.</p>
+      <p>Every <code>POST</code> route is disabled, including block submission. To let other people send transactions and mine, run the chain as a public relay behind a tunnel or reverse proxy.</p>
       <pre><code>node src/cli.js start --public --port 28446 --data data/public-relay.json</code></pre>
-      <p class="muted">The relay accepts only validated blocks. <a href="${PROJECT_URL}/blob/main/docs/DEPLOY.md">Deployment guide</a></p>
+      <p class="muted">A public relay accepts validated transactions and blocks with per-client rate limits. <a href="${PROJECT_URL}/blob/main/docs/DEPLOY.md">Deployment guide</a></p>
     </section>` : `
     <section class="callout warn">
       <div class="callout-head">
@@ -971,6 +971,7 @@ export function startServer(node, {
   // Rate limits are per client IP and per minute.  Zero disables a limiter.
   requestRateLimit = 240,
   blockRateLimit = 30,
+  txRateLimit = 60,
   onChange = () => {},
 } = {}) {
   if (readOnly && publicMode) throw new Error('read-only and public relay modes are mutually exclusive');
@@ -978,6 +979,7 @@ export function startServer(node, {
   const mode = readOnly ? 'read-only' : publicMode ? 'public' : 'writable';
   const requestLimiter = publicMode ? createRateLimiter(requestRateLimit) : null;
   const blockLimiter = publicMode ? createRateLimiter(blockRateLimit) : null;
+  const txLimiter = publicMode ? createRateLimiter(txRateLimit) : null;
   const broadcast = async (path, body) => Promise.allSettled(
     peerList.map((peer) => fetch(`${peer}${path}`, {
       method: 'POST',
@@ -1199,9 +1201,16 @@ export function startServer(node, {
           return tooManyRequests(response, requestLimit.retryAfter, 'request rate limit exceeded');
         }
         if (request.method === 'POST') {
-          const limit = blockLimiter?.(client);
-          if (limit && !limit.allowed) {
-            return tooManyRequests(response, limit.retryAfter, 'block submission rate limit exceeded');
+          if (path === '/blocks') {
+            const limit = blockLimiter?.(client);
+            if (limit && !limit.allowed) {
+              return tooManyRequests(response, limit.retryAfter, 'block submission rate limit exceeded');
+            }
+          } else if (path === '/transactions') {
+            const limit = txLimiter?.(client);
+            if (limit && !limit.allowed) {
+              return tooManyRequests(response, limit.retryAfter, 'transaction submission rate limit exceeded');
+            }
           }
         }
       }
@@ -1421,20 +1430,17 @@ export function startServer(node, {
 
       if (request.method === 'POST') {
         if (readOnly) return json(response, 403, { error: 'this explorer is read-only' });
-        if (publicMode && path !== '/blocks') {
+        if (publicMode) {
           if (path === '/mine') {
             return json(response, 403, {
               error: 'mining is local-only on a public relay; run the miner with --node <relay>',
             });
           }
-          if (path === '/transactions') {
+          if (path !== '/blocks' && path !== '/transactions') {
             return json(response, 403, {
-              error: 'transaction submission is disabled on this public block relay',
+              error: 'this public node accepts only transaction and block submissions at POST /transactions and POST /blocks',
             });
           }
-          return json(response, 403, {
-            error: 'this public node accepts only block submissions at POST /blocks',
-          });
         }
       }
       if (request.method === 'POST' && path === '/transactions') {

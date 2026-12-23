@@ -3,7 +3,7 @@
 Copy-paste text for the repository page. Everything here is written to be
 accurate about what exists today: a real C++/JavaScript proof-of-work chain, a
 rebuilt Qt desktop wallet, a local explorer, peer sync in both implementations,
-encrypted and HD wallets, a public block relay, and a remote miner. It states
+encrypted and HD wallets, a public relay, and a remote miner. It states
 plainly that RVC has no exchange listing or reliable market price yet.
 
 ## Repository name
@@ -17,7 +17,7 @@ revocoin
 GitHub allows 350 characters. Use:
 
 ```text
-An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, live public block relay, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.
+An independent, fair-launch proof-of-work currency: C++20 node, JavaScript reference, Qt desktop wallet, live public relay, explorer, and peer sync. No premine. No exchange listing or reliable market price yet.
 ```
 
 Shorter alternative (fits in one line):
@@ -102,57 +102,63 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.4
+## Latest release: v0.7.5
 
 Release title:
 
 ```text
-v0.7.4 - Responsive Qt wallet, cancellable mining, and faster chain replay
+v0.7.5 - Choose a Send node and public relay transactions
 ```
 
-Release notes: use [`docs/releases/v0.7.4.md`](releases/v0.7.4.md). The publisher
+Release notes: use [`docs/releases/v0.7.5.md`](releases/v0.7.5.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.4 fixes the Qt wallet freezing ("Not Responding") during startup,
-peer sync, and mining: chain loading, wallet loading, demo preparation, peer
-sync, and mining now run on background worker threads, with live mining
-progress and a Stop mining button. The C++ core replays coinbase-only blocks
-without copying the whole UTXO set per block and skips empty-mempool pruning.
-The chain, genesis, consensus rules, address format, wire protocol, and
-wallet/chain file formats are unchanged.
+RevoCoin v0.7.5 lets public relays accept validated, signed transactions and adds
+a Node selector to the Qt wallet's Send page. A payment can now be sent through a
+public relay without mining a block first, and only the node selected on Send
+receives the transaction. Remote mining also stops failing when a stale local
+pending payment conflicts with the relay's chain: the invalid payment is skipped
+and reported, and removed from the local mempool only when an accepted block
+replaces the local chain. The chain, genesis, consensus rules, address format,
+wallet, and chain-file formats are unchanged.
 
 ## Highlights
 
-- The Qt window opens immediately with loading placeholders while startup loads
-  the chain and wallet and prepares the demo chain on a worker thread.
-- Peer sync runs per-peer on background workers using paginated GET /blocks
-  suffix pages plus /mempool, with /chain fallback; stale results are discarded.
-- Mining runs on a worker thread with live progress (block N of M, hashes tried,
-  hash rate, peer) and a Stop mining button. Closing mid-mining saves blocks
-  that were already accepted.
-- Blockchain::mine and mine_remote_block accept optional cancel and progress
-  arguments; Blockchain::connect_block has a coinbase-only fast path and
-  prune_mempool returns early when empty (30k-block replay measured 16.9 s to
-  0.35 s on the maintainer PC).
+- Public relays in both implementations validate POST /transactions: a valid
+  transaction returns 201, enters the mempool, and is broadcast to peers;
+  invalid or duplicate transactions return 400. POST /mine stays local-only (403),
+  and read-only explorers still reject every POST.
+- A separate per-client transaction rate limit (--tx-rate-limit /
+  REVOCOIN_TX_RATE_LIMIT, default 60/min) returns 429 with Retry-After,
+  independent of the request (240/min) and block (30/min) buckets.
+- The Qt Send page's Node selector lists every peer with its mode (writable node,
+  public relay accepting transactions, or read-only) and broadcasts only to the
+  selected node. An explicit selection is kept across refreshes and sends.
+- Remote mining skips and reports local pending payments that are invalid on the
+  relay's chain instead of aborting with "Mining failed ... pending
+  transaction ... input is missing or already spent"; the Qt result lists each
+  dropped txid and reason.
 
 ## Compatibility
 
-- No chain, wallet, address, wire-protocol, or configuration migration is
-  required.
+- No chain, consensus, address, wire-protocol, wallet, or chain-file migration
+  is required.
 - Existing Qt profiles keep their wallet, chain, address book, and preferences.
-- Relay, explorer, and static site behavior is unchanged from v0.7.3.
+- POST /blocks keeps the v0.7.3 active-chain response header behavior and the
+  v0.7.4 remote-mining retry behavior.
 
 ## Limitations
 
 - RVC has no exchange listing, market maker, or reliable market price today.
 - The software has not been audited. Proof-of-work is intentionally easy compared
   with Bitcoin and is not a store of value.
-- At the current mainnet difficulty the single-threaded C++ miner can take
-  months to find one block; the wallet now shows honest progress and a working
-  Stop button, and demo mode mines instantly for testing.
-- Public relays accept finished blocks, not raw transactions. Pay-by-mining is
-  the documented workaround.
+- A transaction accepted by a public relay waits in its mempool until a miner
+  includes it; there is no replacement policy, fee market, or inclusion
+  guarantee.
+- Older public relays (v0.7.4 and earlier) still reject POST /transactions. A
+  v0.7.5 wallet can select them, but the payment stays in the local mempool with
+  a clear rejection message until the relay is upgraded.
 ```
 
 ## One-command publish
@@ -169,7 +175,7 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.4.md` for the
+the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.5.md` for the
 current version),
 uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
@@ -221,7 +227,7 @@ It has:
   issuance, fees, and coinbase maturity
 - a rebuilt Qt desktop wallet with payment requests, contacts, HD address
   rotation, mining, peer sync, and CSV export
-- a built-in block explorer with read-only and public block-relay modes
+- a built-in block explorer with read-only and public relay modes
 - peer sync in both implementations: chain pull, block and transaction gossip,
   cumulative-work fork choice, and reorganization
 - encrypted and HD wallets in both implementations
@@ -254,7 +260,7 @@ Items marked automated are handled by `npm run publish:github`.
       GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
       the REST or GraphQL API; upload it manually while signed in to GitHub under
       **Settings → Social preview**.
-- [x] Releases → tag `v0.7.4` published (previous releases: `v0.7.0`–`v0.7.3`).
+- [x] Releases → tag `v0.7.5` published (previous releases: `v0.7.0`–`v0.7.4`).
       (automated)
 - [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)

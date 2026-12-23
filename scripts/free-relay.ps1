@@ -6,7 +6,8 @@
 #   .\scripts\free-relay.ps1 -Funnel -NoStart
 #   .\scripts\free-relay.ps1 -Peer http://127.0.0.1:28444
 #
-# The relay accepts only finished blocks. It holds no wallet and must stay on
+# The relay validates signed transactions and finished blocks with per-client
+# rate limits; /mine stays local-only. It holds no wallet and must stay on
 # loopback. See docs/FREE.md.
 
 [CmdletBinding()]
@@ -70,7 +71,7 @@ Write-Host 'RevoCoin free public relay' -ForegroundColor Cyan
 Write-Host "  data:  $chain"
 Write-Host "  local: http://127.0.0.1:$Port"
 if ($Peer) { Write-Host "  peer:  $Peer" }
-Write-Host '  mode:  public block relay (no wallet, no /mine, no /transactions)'
+Write-Host '  mode:  public relay (no wallet, no /mine; validated /transactions and /blocks rate limited per client)'
 Write-Host ''
 
 $funnelConfigured = $false

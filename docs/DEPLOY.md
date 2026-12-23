@@ -7,12 +7,13 @@ and transaction submission. Public deployments should use one of two policies:
 | Policy | Use it for | Mutation endpoints |
 | --- | --- | --- |
 | Read-only | A pure explorer or demo | All `POST` routes return `403` |
-| Public block relay | Letting other people mine | Only `POST /blocks` is accepted |
+| Public relay | Letting other people send transactions and mine | Validated `POST /transactions` and `POST /blocks`; `POST /mine` returns `403` |
 | Writable | Local wallet and mining | All routes are open; never expose it |
 
-Read-only mode is the safest choice when nobody needs to submit blocks. Public
-relay mode is the safe way to run a real seed node: it holds no wallet, does not
-mine for other people, and rejects `POST /mine` and `POST /transactions`.
+Read-only mode is the safest choice when nobody needs to submit transactions or
+blocks. Public relay mode is the safe way to run a real seed node: it holds no
+wallet, does not mine for other people, rejects `POST /mine`, and validates
+`POST /transactions` and `POST /blocks` with separate per-client rate limits.
 
 ## Static website (GitHub Pages)
 
@@ -81,7 +82,7 @@ C++ equivalent:
 .\build\Release\revocoin.exe start --host 0.0.0.0 --port 28447 --read-only --data data/public.dat
 ```
 
-## Public block relay
+## Public relay
 
 Run the relay on loopback and publish it through an outbound tunnel or a VPS
 reverse proxy. Do not forward a router port to your home machine.
@@ -90,21 +91,30 @@ reverse proxy. Do not forward a router port to your home machine.
 node src/cli.js start --public --host 127.0.0.1 --port 28446 --data data/public-relay.json
 ```
 
-`--public` allows `GET` routes and `POST /blocks`, rejects `POST /mine` and
-`POST /transactions`, and applies per-client-IP token buckets. The defaults are
-240 requests/minute and 30 block submissions/minute:
+`--public` allows `GET` routes, validates signed transactions at
+`POST /transactions`, validates finished blocks at `POST /blocks`, rejects
+`POST /mine`, and applies per-client-IP token buckets. The defaults are 240
+requests/minute, 30 block submissions/minute, and 60 transaction
+submissions/minute:
 
 ```text
 REVOCOIN_PUBLIC=1
 REVOCOIN_RATE_LIMIT=240
 REVOCOIN_BLOCK_RATE_LIMIT=30
+REVOCOIN_TX_RATE_LIMIT=60
 ```
 
-Set either limit to `0` to disable it. When a trusted proxy is the only path to
+Set any limit to `0` to disable it. When a trusted proxy is the only path to
 the origin, add `--trust-proxy` (or `REVOCOIN_TRUST_PROXY=1`) so limits use
 `CF-Connecting-IP` or the first `X-Forwarded-For` entry. Never enable it on an
 origin that clients can reach directly; they could spoof the header. Do not
 enable it for Tailscale Funnel, which is not a Cloudflare proxy.
+
+A valid `POST /transactions` returns `201` with `txId` and `txIdDisplay`, adds
+the transaction to the mempool, and broadcasts it to peers. Invalid or duplicate
+transactions return `400`. Exceeding the transaction limit returns `429` with
+`Retry-After`. `POST /mine` returns `403`: mining stays local, and a miner still
+submits only the finished block.
 
 Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
 responses. That lets a static explorer on another origin read `/status`,
@@ -174,9 +184,10 @@ docker run --rm -p 8080:8080 `
   revocoin-explorer
 ```
 
-The container has no wallet. `POST /mine` and `POST /transactions` stay disabled.
-Put TLS and any additional rate limiting in front of it; do not publish the
-container port directly to the internet on a home connection.
+The container has no wallet. `POST /mine` stays local-only (`403`), while
+`POST /transactions` and `POST /blocks` are validated and rate limited. Put TLS
+and any additional rate limiting in front of it; do not publish the container
+port directly to the internet on a home connection.
 
 ## Render
 
@@ -221,7 +232,7 @@ forwarding. This is the recommended home setup.
 Copy-Item data/revocoin-node.json data/public.json
 node src/cli.js start --port 28446 --read-only --data data/public.json
 
-# Or a public block relay on loopback.
+# Or a public relay on loopback.
 node src/cli.js start --public --trust-proxy --port 28447 --data data/public-relay.json
 
 # In another terminal, with cloudflared installed.  Point the tunnel at the
@@ -246,7 +257,9 @@ Do **not** tunnel the writable node: its `POST /mine`, `/transactions`, and
 - [ ] The node is bound to `127.0.0.1` behind the tunnel/proxy, or firewalled.
 - [ ] TLS terminates at a reverse proxy or tunnel.
 - [ ] `REVOCOIN_READ_ONLY=1` or `REVOCOIN_PUBLIC=1` is set.
-- [ ] If public, `POST /mine` and `POST /transactions` return `403`.
+- [ ] If public, `POST /mine` returns `403` while `POST /transactions` and
+      `POST /blocks` are validated and rate limited; a read-only explorer rejects
+      every `POST`.
 - [ ] `REVOCOIN_TRUST_PROXY=1` is set only when the origin is unreachable directly.
 - [ ] Rate limits are enabled and the proxy has its own abuse controls.
 - [ ] Wallet files and private keys are never copied into the image or repo.

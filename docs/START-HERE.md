@@ -4,7 +4,7 @@ RevoCoin (RVC) is an independent, fair-launch proof-of-work currency. It has its
 own genesis block, address format, ports, and data files, and it never connects
 to Bitcoin. The whole stack is readable and runnable: a C++20 node, a JavaScript
 reference implementation, a Qt desktop wallet, a built-in explorer, and a public
-block relay.
+relay.
 
 > **Read this first.** RVC has no exchange listing and no reliable market price.
 > The software is unaudited and the proof-of-work target is intentionally easy,
@@ -18,9 +18,9 @@ block relay.
 | Public relay | `https://desktop-b5l3vi2.tail1fad98.ts.net` |
 | Live panel | `https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net` |
 | Public explorer | `https://desktop-b5l3vi2.tail1fad98.ts.net:8443/` — read-only HTML and JSON; every POST is rejected |
-| Mode | Public block relay: reads plus `POST /blocks`. No wallet, no `/mine`, no `/transactions`. |
-| Height at writing | 372 blocks |
-| Supply at writing | 18,600 RVC (372 paying blocks × 50 RVC subsidy; block 0 pays nothing) |
+| Mode | Public relay: reads plus validated `POST /transactions` and `POST /blocks`; `/mine` stays local-only. No wallet. |
+| Height at writing | 32,730 blocks (2026-12-23) |
+| Supply at writing | 1,636,500 RVC (all mined, no premine) |
 | Genesis | `00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0` |
 
 Check the current values yourself:
@@ -138,8 +138,9 @@ The `revocoin.exe` in the current release is built without TLS, so its
 above for the public relay, or point the C++ miner at a local `http://` node.
 
 Because the relay is published through a tunnel, every client shares one
-rate-limit bucket: the defaults are 240 requests and 30 block submissions per
-minute. For continuous mining, run your own node or relay; see [`FREE.md`](FREE.md).
+rate-limit bucket: the defaults are 240 requests, 30 block submissions, and 60
+transaction submissions per minute. For continuous mining or transaction-heavy
+use, run your own node or relay; see [`FREE.md`](FREE.md).
 
 Useful variations:
 
@@ -162,24 +163,33 @@ An OTC trade is not an exchange price and does not create a market.
 
 ### Pay someone when the relay is your only peer
 
-The public relay accepts finished blocks, not raw transactions. If it is your
-only peer, a payment waits in your local mempool until you mine it into a block:
+The public relay accepts signed transactions, but it does not mine. A payment
+accepted by the relay waits in its mempool until a miner includes it in a block.
+In the desktop wallet, open **Send**, choose the public relay in the **Node**
+selector, and send: only that selected peer receives the signed transaction. To
+confirm it yourself, click **Mine 1 block** on the **Network** page; the wallet
+mines against the relay's tip, carries valid local pending payments into the
+block, and warns about any pending payment that is no longer valid on the
+relay's chain.
+
+The CLI can do the same through a local chain file:
 
 ```powershell
-# Sender, after a synced `mine --node ...` run has written data/miner.json.
+# Sender: the transaction enters the local mempool and is saved to data/miner.json.
 node src/cli.js send --wallet my-wallet.json --to RECIPIENT_ADDRESS --amount 5 --fee 0.01 --data data/miner.json
+
+# Mine on the relay's tip, include the pending payment, submit the finished
+# block, and save the updated local chain.
 node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 1 --data data/miner.json
 ```
 
-The second command fetches and validates the relay's chain, carries your
-mempool, mines the payment, and submits the finished block. The recipient syncs
-and can spend the output immediately; only coinbase rewards have the 100-block
-maturity. The fee goes to you because you mined the block.
-
-In the desktop wallet the same rule applies: **Send**, then **Mine 1 block** on
-the **Network** page. This is a workaround for a small network, not a substitute for
-transaction relay between nodes. For ordinary propagation, connect two writable
-nodes with `--peer`; see [`MINING.md`](MINING.md).
+The second command fetches and validates the relay's chain, carries valid
+pending transactions into the block it mines, and submits the finished block. A
+pending transaction that already conflicts with the relay's chain is skipped
+and reported instead of blocking mining. The recipient syncs and can spend the
+output immediately; only coinbase rewards have the 100-block maturity. The fee
+goes to the miner. For ordinary mempool propagation without mining yourself,
+connect a writable node and the public relay; see [`MINING.md`](MINING.md).
 
 ## 5. Verify the chain yourself
 

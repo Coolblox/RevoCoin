@@ -18,9 +18,10 @@ A RevoCoin node is one process with one chain file. It can:
 - validate and store blocks mined anywhere;
 - sync from peers with `--peer`.
 
-A **relay** is a node in `--public` mode. It also accepts finished blocks over
-`POST /blocks`, but it rejects `POST /mine` and `POST /transactions`, holds no
-wallet, and never receives a private key.
+A **relay** is a node in `--public` mode. It also accepts validated signed
+transactions over `POST /transactions` and finished blocks over `POST /blocks`,
+with separate per-client rate limits. It rejects `POST /mine`, holds no wallet,
+and never receives a private key.
 
 Three honest ways to run one:
 
@@ -92,7 +93,8 @@ A healthy public relay reports:
 - `"mode":"public"`;
 - `"genesisDisplay":"00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0"`;
 - a `height` close to other nodes (small differences are normal while blocks are in flight);
-- `POST /mine` and `POST /transactions` both return `403`.
+- `POST /mine` returns `403`; `POST /transactions` and `POST /blocks` validate
+  submissions and apply per-client rate limits.
 
 Then check it from outside, through the tunnel:
 

@@ -12,6 +12,9 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Status (2026-12-23):** the next weekly log is due around 2026-12-24 and has
+not been posted yet. Refresh `/status` and `/chain` before writing it.
+
 **Correction (2026-12-21):** in the 2026-12-17 log, `aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm`
 is the maintainer's address, while `a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG` is not a
 confirmed maintainer address and its owner is unverified. The original log

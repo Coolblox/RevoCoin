@@ -617,6 +617,7 @@ void public_relay_mode() {
     options.public_relay = true;
     options.request_rate_limit = 0;
     options.block_rate_limit = 0;
+    options.transaction_rate_limit = 0;
     p2p::Server server(chain, options);
     std::string error;
     require(server.start(&error), "public relay failed to start: " + error);
@@ -630,7 +631,8 @@ void public_relay_mode() {
     const auto mined = client.Post("/mine", "{\"address\":\"" + bob.address() + "\"}", "application/json");
     require(mined && mined->status == 403, "public relay accepted POST /mine");
     const auto transaction = client.Post("/transactions", "{}", "application/json");
-    require(transaction && transaction->status == 403, "public relay accepted POST /transactions");
+    require(transaction && transaction->status == 400, "public relay did not validate POST /transactions");
+    require(chain.mempool().empty(), "invalid transaction entered the public mempool");
     require(chain.height() == 0, "public relay mutated its chain through a rejected route");
 
     Blockchain source;
@@ -748,6 +750,68 @@ void public_relay_mode() {
     require(different_client && different_client->status == 400,
             "trusted proxy clients did not receive separate rate-limit buckets");
     limited.stop();
+}
+
+void public_relay_accepts_transactions() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(alice.address());
+    const auto transaction = create_transaction(chain, alice, {{bob.address(), 10 * COIN}}, COIN / 1000);
+    const auto encoded = p2p::encode_transaction(transaction);
+
+    p2p::Server::Options options;
+    options.port = 0;
+    options.auto_sync = false;
+    options.public_relay = true;
+    options.trust_proxy = true;
+    options.request_rate_limit = 0;
+    options.block_rate_limit = 1;
+    options.transaction_rate_limit = 6; // burst 3: invalid, valid and duplicate fit
+    p2p::Server server(chain, options);
+    std::string error;
+    require(server.start(&error), "public transaction relay failed to start: " + error);
+    const auto port = server.port();
+    const auto post = [port](const std::string& path, const std::string& body, const std::string& client_ip) {
+        httplib::Client client("http://127.0.0.1:" + std::to_string(port));
+        client.set_connection_timeout(5);
+        client.set_read_timeout(5);
+        httplib::Headers headers{{"X-Forwarded-For", client_ip}};
+        return client.Post(path, headers, body, "application/json");
+    };
+
+    const auto rejected = post("/transactions", "{}", "203.0.113.10");
+    require(rejected && rejected->status == 400, "invalid transaction was not rejected with 400");
+    require(chain.mempool().empty(), "invalid transaction entered the public mempool");
+
+    const auto accepted = post("/transactions", encoded, "203.0.113.10");
+    require(accepted && accepted->status == 201, "public relay rejected a valid transaction");
+    require(accepted->body.find(hash_to_string(transaction.id())) != std::string::npos,
+            "public transaction response is missing the transaction id");
+    require(chain.mempool().size() == 1 && chain.mempool().count(transaction.id()) == 1,
+            "public relay did not keep the accepted transaction");
+
+    const auto duplicate = post("/transactions", encoded, "203.0.113.10");
+    require(duplicate && duplicate->status == 400, "public relay accepted a duplicate transaction");
+
+    // Transaction submissions have their own per-client bucket; block
+    // submissions do not consume it and a fresh client starts with a full bucket.
+    const auto limited = post("/transactions", encoded, "203.0.113.10");
+    require(limited && limited->status == 429, "public relay did not rate limit transaction submissions");
+    require(limited->has_header("Retry-After"), "rate-limited transaction response has no Retry-After header");
+    require(limited->body.find("transaction submission rate limit exceeded") != std::string::npos,
+            "transaction rate limit error does not explain the limit");
+    const auto block_other_client = post("/blocks", "{}", "203.0.113.11");
+    require(block_other_client && block_other_client->status == 400,
+            "trusted proxy clients did not receive separate block rate-limit buckets");
+    const auto block_same_client = post("/blocks", "{}", "203.0.113.10");
+    require(block_same_client && block_same_client->status == 400,
+            "transaction submissions consumed the block submission rate limit");
+
+    const auto mined = post("/mine", "{\"address\":\"" + bob.address() + "\"}", "203.0.113.12");
+    require(mined && mined->status == 403, "public relay accepted POST /mine");
+    server.stop();
 }
 
 void payment_request_roundtrip() {
@@ -1054,8 +1118,9 @@ void remote_mining_keeps_pending_payment() {
     require(local_retry.height() == base.height() && local_retry.mempool().contains(payment_id),
             "exhausted mining lost the local pending payment");
 
-    // 4) A pending payment that conflicts with the peer's chain aborts before
-    // mining or submitting anything.
+    // 4) A pending payment that conflicts with the peer's chain is reported as
+    // dropped from the candidate while mining continues.  The caller's local
+    // chain keeps its mempool until it applies the accepted candidate.
     Blockchain conflict_relay = base;
     const auto conflicting = create_transaction(base, alice, {{bob.address(), 10 * COIN}}, 1000);
     require(conflict_relay.submit_transaction(conflicting, &error), "conflicting tx rejected: " + error);
@@ -1074,12 +1139,22 @@ void remote_mining_keeps_pending_payment() {
     };
     const auto conflict_result = mine_remote_block(local_conflict, alice.address(), conflict_fetch,
                                                   conflict_submit, 2, {});
-    require(!conflict_result.accepted, "conflicting pending payment was silently dropped");
-    require(conflict_submits == 0, "a block was submitted even though the pending payment could not be included");
-    require(conflict_result.error.find("pending transaction") != std::string::npos,
-            "conflicting pending payment had an unclear error: " + conflict_result.error);
+    require(conflict_result.accepted, "conflicting pending payment blocked mining: " + conflict_result.error);
+    require(conflict_submits == 1, "mining did not submit the block after dropping the conflicting payment");
+    require(conflict_result.pending_total == 1 && conflict_result.pending_dropped == 1 &&
+                conflict_result.dropped.size() == 1,
+            "conflicting pending payment was not reported as dropped");
+    require(conflict_result.dropped[0].id == pending_conflict.id(),
+            "dropped pending payment has the wrong transaction id");
+    require(conflict_result.dropped[0].reason.find("already spent") != std::string::npos,
+            "dropped pending payment had an unclear reason: " + conflict_result.dropped[0].reason);
+    require(conflict_result.candidate.mempool().empty() &&
+                !conflict_result.candidate.has_confirmed_transaction(pending_conflict.id()),
+            "dropped pending payment remained in the candidate mempool");
+    require(conflict_result.candidate.height() == conflict_relay.height() + 1,
+            "accepted candidate did not extend the peer chain");
     require(local_conflict.mempool().contains(pending_conflict.id()),
-            "conflicting pending payment was removed from the local chain");
+            "remote mining mutated the caller's local chain");
 }
 
 void cancellable_mining() {
@@ -1297,6 +1372,7 @@ int main() {
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);
     run("public relay mode", public_relay_mode);
+    run("public relay accepts transactions", public_relay_accepts_transactions);
     if (failures != 0) {
         std::cout << failures << " test(s) failed\n";
         return 1;

@@ -133,8 +133,8 @@ private:
     void adopt_node_chain();
     void queue_broadcast_blocks(const std::vector<revocoin::Block>& blocks);
     void broadcast_next_queued_block();
-    void broadcast_transaction(const revocoin::SignedTransaction& transaction,
-                               std::function<void(int accepted, int total)> done = {});
+    void broadcast_transaction(const revocoin::SignedTransaction& transaction, const QString& peer,
+                               std::function<void(bool accepted, int http_status, const QString& error)> done = {});
     void apply_sync_result(SyncJob* job);
     void finish_sync();
     void set_sync_busy(bool busy);
@@ -155,6 +155,7 @@ private:
     void show_activity_details(int row);
     void export_activity();
     void filter_activity();
+    void refresh_send_nodes();
     void update_send_summary();
     void update_receive_uri();
     void apply_balance_and_price();
@@ -191,6 +192,7 @@ private:
     bool price_in_flight_{};
     QHash<QString, QString> peer_states_;
     QHash<QString, QString> peer_modes_;
+    QHash<QString, QString> peer_policies_;
     QHash<QString, quint32> peer_heights_;
 
     QStringList peers_;
@@ -254,6 +256,8 @@ private:
     QLineEdit* send_amount_{};
     QLineEdit* send_fee_{};
     QComboBox* send_book_{};
+    QComboBox* send_node_{};
+    bool send_node_touched_{};
     QLabel* send_summary_{};
     QLabel* send_status_{};
     QLabel* send_available_{};

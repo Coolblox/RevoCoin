@@ -1,6 +1,6 @@
 # RevoCoin: A Peer-to-Peer Electronic Cash System
 
-**Version 0.7.0 — December 2026**
+**Version 0.7.5 — December 2026**
 
 > RevoCoin is an independent, experimental peer-to-peer currency inspired by the
 > design of Bitcoin. It is not Bitcoin, does not connect to the Bitcoin network,
@@ -140,12 +140,14 @@ Peers are static bootstrap addresses supplied with `--peer`; there is no
 automatic peer discovery, NAT traversal, or authentication. The transport is
 local-development software, not a public internet protocol.
 
-A public relay can expose the read routes and accept only finished blocks at
-`POST /blocks`, while refusing `POST /mine` and `POST /transactions`. It is a
-convenience seed and block relay, not a trusted service: miners fetch the chain,
-validate it locally, and submit a block only after doing their own proof-of-work.
-The relay host holds no wallet or private key. Rate limits are an abuse brake, not
-a complete denial-of-service defense.
+A public relay can expose the read routes, validate signed transactions at
+`POST /transactions`, and accept finished blocks at `POST /blocks`, while
+refusing `POST /mine` so mining stays local. It is a convenience seed and
+transaction/block relay, not a trusted service: wallets and miners validate the
+chain they download, and miners submit a block only after doing their own
+proof-of-work. The relay host holds no wallet or private key. Separate per-client
+rate limits cover all requests, transaction submissions, and block submissions;
+they are an abuse brake, not a complete denial-of-service defense.
 
 The C++ node and the JavaScript node use the same route names and the same block
 and transaction JSON, so they can sync with each other directly. The Qt wallet

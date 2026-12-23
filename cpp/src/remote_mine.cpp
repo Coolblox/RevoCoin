@@ -51,9 +51,12 @@ RemoteMineResult mine_remote_block(const Blockchain& local,
         // Carry every local pending transaction over to the candidate.  An
         // incremental fetch already copied the local mempool; a full-chain
         // fetch starts with the peer's mempool.  A pending transaction that is
-        // neither confirmed nor valid in the candidate means the peer is on a
-        // different branch, so stop before touching anything.
+        // already confirmed on the peer is counted.  One that is invalid on
+        // the peer's chain (for example a conflicting spend was confirmed) is
+        // reported and skipped so it cannot block the block; it leaves the
+        // local mempool only when the caller applies the accepted candidate.
         std::set<Hash256> confirmed_before;
+        std::vector<DroppedPending> dropped;
         for (std::size_t index = 0; index < pending_transactions.size(); ++index) {
             if (is_cancelled()) return stop_cancelled();
             const auto& transaction = pending_transactions[index];
@@ -69,11 +72,7 @@ RemoteMineResult mine_remote_block(const Blockchain& local,
                     confirmed_before.insert(txid);
                     continue;
                 }
-                result.error = "pending transaction " + hash_to_string(txid) +
-                               " cannot be included on the peer's chain: " +
-                               (reason.empty() ? "rejected" : reason);
-                result.status = 0;
-                return result;
+                dropped.push_back(DroppedPending{txid, reason.empty() ? "rejected" : reason});
             }
         }
 
@@ -105,6 +104,8 @@ RemoteMineResult mine_remote_block(const Blockchain& local,
             result.candidate = std::move(candidate);
             result.pending_in_block = confirmed_in_block;
             result.pending_already_confirmed = already_confirmed;
+            result.pending_dropped = static_cast<int>(dropped.size());
+            result.dropped = std::move(dropped);
             result.error.clear();
             return result;
         }

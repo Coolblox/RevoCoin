@@ -4,6 +4,70 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-23
+
+### Added
+
+- Public relays accept validated signed transactions at `POST /transactions`
+  in both the C++ and JavaScript implementations. A valid transaction returns
+  `201` with `txId` and `txIdDisplay`, enters the mempool, and is broadcast to
+  peers; invalid or duplicate transactions return `400`.
+- A separate per-client transaction rate limiter on public relays:
+  `--tx-rate-limit` / `REVOCOIN_TX_RATE_LIMIT` (default `60` per minute),
+  returning `429` with `Retry-After`. The request (`240/min`) and block
+  (`30/min`) buckets remain independent.
+- A **Node** selector on the Qt wallet's Send page. The selected peer is the
+  only recipient of the signed transaction; the list labels writable nodes and
+  public relays as accepting transactions and read-only nodes as unable to.
+- `RemoteMineResult::pending_dropped` and `RemoteMineResult::dropped` list local
+  pending transactions that are invalid on the relay's chain and were left out
+  of the accepted candidate.
+
+### Changed
+
+- Public relays now validate `POST /transactions` instead of returning `403`;
+  `POST /mine` remains local-only (`403`), and read-only explorers still reject
+  every `POST`.
+- The Qt Send page no longer says "Public relays do not accept raw transactions."
+  or tells users to mine a block to confirm a payment. Public relays are labeled
+  as accepting transactions, and a payment waits in the selected relay's mempool
+  until a miner includes it.
+- Before the user picks a Send node, the wallet prefers a writable node, then a
+  public relay, then another non-read-only node. An explicit selection is kept
+  across refreshes and sends.
+- Remote mining skips and reports stale or conflicting local pending payments
+  instead of aborting with "Mining failed ... pending transaction ... input is
+  missing or already spent". The accepted candidate drops those payments from
+  the local mempool only after the relay accepts the block; failed or cancelled
+  attempts leave the local chain untouched.
+- Qt mining results warn which pending txids were dropped and why.
+- Version bumped to 0.7.5 in `CMakeLists.txt`, `package.json`, and the Qt
+  version strings.
+
+### Fixed
+
+- The C++ CLI help banner now reports the release version (`0.7.5`) instead
+  of the stale `0.5.0` literal.
+- Mining against a relay no longer fails because a local pending payment became
+  invalid on the relay's chain (for example, after a conflicting spend was
+  confirmed elsewhere).
+- Sending from Qt no longer broadcasts a transaction to every configured peer;
+  only the selected node receives it.
+
+### Tests
+
+- C++ `core_tests.cpp` covers public `POST /transactions` validation,
+  `201`/`400`/`429`, independent rate-limit buckets, `/mine` rejection, and
+  remote mining dropping a conflicting pending transaction while leaving the
+  caller's local chain untouched.
+- JavaScript `test/public.test.js` covers public transaction validation and
+  rate limits, the public banner wording, C++ relay transaction broadcast to a
+  JavaScript peer, and confirmation plus remote mining afterward.
+- Verified with Windows UI Automation: the default writable node sent only to
+  the writable node; an explicitly selected public relay sent only to the public
+  relay; both were labeled as accepting transactions; no stale blocks-only or
+  mine-to-confirm text remained.
+
 ## [0.7.4] - 2026-12-22
 
 ### Added

@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-15",
   "genesis": "00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0",
-  "note": "Community RevoCoin relays. A relay is a node in --public mode: it serves chain data and accepts finished blocks. It is not an authority, a wallet, or a price feed. Verify every entry with node scripts/check-relays.mjs.",
+  "note": "Community RevoCoin relays. A relay is a node in --public mode: it serves chain data and accepts validated signed transactions and finished blocks with per-client rate limits. It is not an authority, a wallet, or a price feed. Verify every entry with node scripts/check-relays.mjs.",
   "relays": [
     {
       "name": "Main relay",

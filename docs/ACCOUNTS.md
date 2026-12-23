@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-22. This file records public account information only. Passwords,
+Status on 2026-12-23. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -183,6 +183,15 @@ intentionally easy proof-of-work, experimental currency and not an investment.
   published yet and the relay is still the single maintainer relay. The peer
   test is an independent community relay arrangement, not a partnership,
   endorsement, funding, or listing/price claim.
+- **Second-relay peer test (2026-12-22 email):** `GriZZtheBiRd`
+  (Christoph Gergen) emailed the planned HTTPS `--peer` address to the project
+  address with the relay still offline and asked that the URL stay private
+  until the operator brings it online, verifies HTTPS from outside, and sends a
+  go-ahead. The operator configured RevoCoin v0.7.3 on Linux in wallet-free
+  `--public` mode on loopback + Tailscale Funnel, where `POST /transactions`
+  returns `403`; our v0.7.5 validates signed transactions (`201`/`400`) and
+  keeps `POST /mine` at `403`. Registry stays at 1 relay and the URL stays
+  private until the peer is live and verified.
 - **v0.7.2 (2026-12-19):** two standalone X posts and a Bitcoin Talk reply.
   - X posts from `@RevoCoinRVC` — each carries the maintainer disclosure and
     the full limits line, so the second does not depend on the first being read

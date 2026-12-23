@@ -78,7 +78,7 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.4"
+#define REVOCOIN_VERSION "0.7.5"
 #endif
 
 namespace {
@@ -204,6 +204,34 @@ void set_pill(QLabel* widget, const QString& text, const QString& tone) {
 bool loopback_host(const QString& host) {
     return host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 ||
            host == QStringLiteral("127.0.0.1") || host == QStringLiteral("::1");
+}
+
+QString peer_policy_from_status(const QJsonObject& object) {
+    const auto mode = object.value(QStringLiteral("mode")).toString().trimmed().toLower();
+    if (mode == QStringLiteral("writable") || mode == QStringLiteral("public") ||
+        mode == QStringLiteral("read-only"))
+        return mode;
+    if (object.value(QStringLiteral("public")).toBool()) return QStringLiteral("public");
+    if (object.value(QStringLiteral("readOnly")).toBool()) return QStringLiteral("read-only");
+    if (object.contains(QStringLiteral("height"))) return QStringLiteral("writable");
+    return {};
+}
+
+QString peer_mode_text(const QString& policy, bool loopback) {
+    if (policy == QStringLiteral("writable")) return QStringLiteral("Writable node");
+    if (policy == QStringLiteral("public")) return QStringLiteral("Public relay");
+    if (policy == QStringLiteral("read-only")) return QStringLiteral("Read-only");
+    return loopback ? QStringLiteral("Local node") : QStringLiteral("Relay");
+}
+
+QString send_node_text(const QString& peer, const QString& policy) {
+    if (policy == QStringLiteral("writable"))
+        return peer + QStringLiteral("  (writable node: accepts transactions)");
+    if (policy == QStringLiteral("public"))
+        return peer + QStringLiteral("  (public relay: accepts transactions)");
+    if (policy == QStringLiteral("read-only"))
+        return peer + QStringLiteral("  (read-only: cannot accept transactions)");
+    return peer;
 }
 
 bool normalize_peer_url(const QString& text, QString* normalized, QString* error) {
@@ -709,6 +737,7 @@ public:
         bool protocol_error{};
         bool updated{}; // at least one block or transaction was accepted
         QString error;
+        QString peer_mode; // writable, public, or read-only from /status
         quint32 peer_height{};
         int imported_blocks{};
         // Peer's chain merged onto the local snapshot (keeps local mempool and
@@ -732,6 +761,20 @@ protected:
         try {
             QNetworkAccessManager manager;
             auto merged = *local_;
+
+            // Learn whether this peer accepts transactions so the Send
+            // page can label it accurately. A missing /status is not fatal.
+            const auto status_response =
+                http_get(manager, QUrl(peer_ + QStringLiteral("/status")), 15'000, cancel_.get());
+            if (status_response.cancelled || cancelled()) {
+                result.cancelled = true;
+                return;
+            }
+            if (status_response.status == 200) {
+                const auto status_document = QJsonDocument::fromJson(status_response.body);
+                if (status_document.isObject())
+                    result.peer_mode = peer_policy_from_status(status_document.object());
+            }
 
             // Fast path: pull only blocks after the local tip in bounded pages.
             // It is complete only when the pages reach the peer's reported tip,
@@ -877,6 +920,8 @@ public:
         int pending_in_block{};
         int pending_already_confirmed{};
         int pending_total{};
+        int pending_dropped{};
+        QStringList pending_dropped_lines;
         std::uint32_t height{};
         QString peer;
         QString error;
@@ -995,12 +1040,21 @@ protected:
                             continue;
                         }
                         // The accepted candidate already contains the peer's
-                        // freshest chain, the carried pending transactions, and
-                        // the new block.
+                        // freshest chain, the carried valid pending
+                        // transactions, and the new block.  Pending transactions
+                        // the peer chain invalidated are dropped from it and
+                        // reported to the user below.
                         result.chain = std::move(mined_block.candidate);
                         result.pending_total = mined_block.pending_total;
                         result.pending_in_block += mined_block.pending_in_block;
                         result.pending_already_confirmed += mined_block.pending_already_confirmed;
+                        result.pending_dropped += mined_block.pending_dropped;
+                        for (const auto& dropped : mined_block.dropped) {
+                            result.pending_dropped_lines.append(
+                                QStringLiteral("%1 (%2)")
+                                    .arg(QString::fromStdString(revocoin::hash_to_string(dropped.id)),
+                                         QString::fromStdString(dropped.reason)));
+                        }
                         result.height = result.chain.height();
                         result.peer = peer;
                         ++completed;
@@ -1491,6 +1545,13 @@ QWidget* MainWindow::build_send_page() {
     form_body->addWidget(label(QStringLiteral("Network fee"), QStringLiteral("muted")));
     send_fee_ = new QLineEdit(QString::fromStdString(revocoin::format_amount(DEFAULT_FEE)));
     form_body->addWidget(send_fee_);
+    form_body->addWidget(label(QStringLiteral("Node"), QStringLiteral("muted")));
+    send_node_ = new QComboBox;
+    send_node_->setObjectName(QStringLiteral("sendNode"));
+    send_node_->setToolTip(QStringLiteral("The peer that receives this transaction. Writable nodes and public "
+                                          "relays accept signed transactions; read-only explorers cannot. "
+                                          "Sending never requires mining."));
+    form_body->addWidget(send_node_);
     send_available_ = label(QStringLiteral("Available: —"), QStringLiteral("fine"));
     form_body->addWidget(send_available_);
     form_body->addSpacing(4);
@@ -1522,7 +1583,7 @@ QWidget* MainWindow::build_send_page() {
     summary_body->addSpacing(8);
     summary_body->addWidget(wrapping_label(
         QStringLiteral("Your wallet signs with the key on this computer. The transaction enters the local "
-                       "mempool and is broadcast to configured peers."),
+                       "mempool and is broadcast only to the node selected above."),
         QStringLiteral("fine")));
     summary_body->addStretch();
     columns->addWidget(summary, 2);
@@ -1531,6 +1592,11 @@ QWidget* MainWindow::build_send_page() {
     connect(send_to_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
     connect(send_amount_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
     connect(send_fee_, &QLineEdit::textChanged, this, [this] { update_send_summary(); });
+    connect(send_node_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
+        if (index < 0 || send_node_->itemData(index).toString().isEmpty()) return;
+        send_node_touched_ = true;
+        update_send_summary();
+    });
     connect(send_button_, &QPushButton::clicked, this, [this] { send_payment(); });
     connect(max_button, &QPushButton::clicked, this, [this] {
         if (!wallet_ready()) return;
@@ -1807,8 +1873,8 @@ QWidget* MainWindow::build_network_page() {
     peer_actions->addStretch();
     peers_body->addLayout(peer_actions);
     peers_body->addWidget(wrapping_label(
-        QStringLiteral("Public relays accept finished blocks and serve chain data; they do not accept "
-                       "transactions or expose mining."),
+        QStringLiteral("Public relays accept signed transactions and finished blocks and serve chain data; they "
+                       "never hold a wallet or mine on your behalf."),
         QStringLiteral("fine")));
     columns->addWidget(peers_card, 3);
 
@@ -2873,7 +2939,7 @@ void MainWindow::refresh() {
         refresh_contacts();
         refresh_settings();
         refresh_market_labels();
-        update_send_summary();
+        refresh_send_nodes();
         return;
     }
     refresh_activity();
@@ -2985,7 +3051,7 @@ void MainWindow::refresh() {
     refresh_contacts();
     refresh_settings();
     refresh_market_labels();
-    update_send_summary();
+    refresh_send_nodes();
 }
 
 void MainWindow::apply_balance_and_price() {
@@ -3105,6 +3171,50 @@ void MainWindow::refresh_market_labels() {
     apply_balance_and_price();
 }
 
+void MainWindow::refresh_send_nodes() {
+    if (send_node_ == nullptr) return;
+    const QSignalBlocker blocker(send_node_);
+    const auto previous = send_node_->currentData().toString();
+    send_node_->clear();
+    if (demo_) {
+        send_node_->addItem(QStringLiteral("Demo mode — no network nodes"), QString());
+        send_node_->setEnabled(false);
+    } else if (peers_.isEmpty()) {
+        send_node_->addItem(QStringLiteral("No nodes configured — add one on Network"), QString());
+        send_node_->setEnabled(false);
+    } else {
+        send_node_->setEnabled(true);
+        for (const auto& peer : peers_)
+            send_node_->addItem(send_node_text(peer, peer_policies_.value(peer)), peer);
+        QString selected;
+        if (send_node_touched_ && peers_.contains(previous)) {
+            selected = previous;
+        } else {
+            // Until the user picks a node explicitly, prefer one that accepts
+            // transactions (writable first, then public relay, then any other
+            // node that is not read-only). Never switch away from an explicit
+            // choice.
+            int best_rank = 4;
+            for (const auto& peer : peers_) {
+                const auto policy = peer_policies_.value(peer);
+                const int rank = policy == QStringLiteral("writable")   ? 0
+                                 : policy == QStringLiteral("public")   ? 1
+                                 : policy == QStringLiteral("read-only") ? 3
+                                                                        : 2;
+                if (rank < best_rank) {
+                    best_rank = rank;
+                    selected = peer;
+                }
+            }
+            if (selected.isEmpty() && peers_.contains(previous)) selected = previous;
+            if (selected.isEmpty()) selected = peers_.first();
+        }
+        const auto index = send_node_->findData(selected);
+        if (index >= 0) send_node_->setCurrentIndex(index);
+    }
+    update_send_summary();
+}
+
 void MainWindow::update_send_summary() {
     if (send_summary_ == nullptr) return;
     if (startup_busy_ || sync_in_flight_) {
@@ -3179,12 +3289,31 @@ void MainWindow::update_send_summary() {
     QString fee_text_display = fee_ok ? rvc(fee) : QStringLiteral("Invalid fee");
     QString total_text = (amount_ok && fee_ok) ? rvc(total) : QStringLiteral("—");
     if (!enough) total_text += QStringLiteral(" · exceeds spendable");
+    QString node_display = QStringLiteral("No node configured");
+    if (demo_) {
+        node_display = QStringLiteral("Demo mode (local chain only)");
+    } else if (send_node_ != nullptr) {
+        const auto selected_node = send_node_->currentData().toString();
+        if (!selected_node.isEmpty()) {
+            const auto policy = peer_policies_.value(selected_node);
+            node_display = short_text(selected_node, 36);
+            if (policy == QStringLiteral("writable"))
+                node_display += QStringLiteral(" · accepts transactions");
+            else if (policy == QStringLiteral("public"))
+                node_display += QStringLiteral(" · public relay: accepts transactions");
+            else if (policy == QStringLiteral("read-only"))
+                node_display += QStringLiteral(" · read-only: cannot send");
+        }
+    }
+    destination = destination.toHtmlEscaped();
+    node_display = node_display.toHtmlEscaped();
     send_summary_->setText(QStringLiteral(
                                "<div style='%1'>Destination</div><div style='font-size:15px;color:#e7eefc;'>%2</div>"
                                "<div style='%1;margin-top:8px;'>Amount</div><div style='font-size:15px;color:#e7eefc;'>%3</div>"
                                "<div style='%1;margin-top:8px;'>Fee</div><div style='font-size:15px;color:#e7eefc;'>%4</div>"
-                               "<div style='%1;margin-top:8px;'>Total</div><div style='font-size:18px;color:#ffb347;font-weight:bold;'>%5</div>")
-                               .arg(muted, destination, amount_text_display, fee_text_display, total_text));
+                               "<div style='%1;margin-top:8px;'>Total</div><div style='font-size:18px;color:#ffb347;font-weight:bold;'>%5</div>"
+                               "<div style='%1;margin-top:8px;'>Node</div><div style='font-size:14px;color:#e7eefc;'>%6</div>")
+                               .arg(muted, destination, amount_text_display, fee_text_display, total_text, node_display));
 }
 
 void MainWindow::update_receive_uri() {
@@ -3478,6 +3607,8 @@ void MainWindow::finish_mining(MineJob* job) {
     QString error = outcome.error;
     const int pending_in_block = outcome.pending_in_block;
     const int pending_already_confirmed = outcome.pending_already_confirmed;
+    const int pending_dropped = outcome.pending_dropped;
+    const QStringList pending_dropped_lines = outcome.pending_dropped_lines;
     const std::uint32_t height = outcome.height;
     auto mined_chain = std::move(outcome.chain);
     job->deleteLater();
@@ -3498,8 +3629,7 @@ void MainWindow::finish_mining(MineJob* job) {
             node_source_ = peer;
             peer_heights_[peer] = chain_.height();
             peer_states_[peer] = QStringLiteral("Online");
-            peer_modes_[peer] = loopback_host(QUrl(peer).host()) ? QStringLiteral("Local node")
-                                                                 : QStringLiteral("Relay");
+            peer_modes_[peer] = peer_mode_text(peer_policies_.value(peer), loopback_host(QUrl(peer).host()));
             last_sync_text_ = QDateTime::currentDateTime().toString(QStringLiteral("MMM d, h:mm AP"));
             outbound_blocks_.clear();
         }
@@ -3529,7 +3659,14 @@ void MainWindow::finish_mining(MineJob* job) {
                     .arg(peer)
                     .arg(chain_.height()),
                 7000);
-            if (pending_in_block > 0) {
+            if (pending_dropped > 0) {
+                send_status_->setText(
+                    QStringLiteral("%1 pending payment(s) could not be included on %2's chain and were removed "
+                                   "from the local mempool: %3")
+                        .arg(pending_dropped)
+                        .arg(peer, pending_dropped_lines.join(QStringLiteral("; "))));
+                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+            } else if (pending_in_block > 0) {
                 send_status_->setText(
                     QStringLiteral("%1 pending payment(s) confirmed in block #%2 accepted by %3.")
                         .arg(pending_in_block)
@@ -3546,23 +3683,37 @@ void MainWindow::finish_mining(MineJob* job) {
             }
         }
 
+        const auto dropped_summary = QStringLiteral("%1 pending payment(s) could not be included on %2's chain "
+                                                    "and were removed from the local mempool:\n%3")
+                                         .arg(pending_dropped)
+                                         .arg(peer, pending_dropped_lines.join(QStringLiteral("\n")));
         if (!all) {
+            const auto pending_note =
+                pending_dropped > 0
+                    ? dropped_summary +
+                          QStringLiteral("\n\nOther pending payments that were not confirmed remain in your local "
+                                         "mempool.")
+                    : QStringLiteral("Pending payments that were not confirmed remain in your local mempool.");
             report_error(QStringLiteral("Mining stopped"),
-                         QStringLiteral("Mined %1 of %2 block(s) before stopping: %3\n\nPending payments that "
-                                        "were not confirmed remain in your local mempool.")
+                         QStringLiteral("Mined %1 of %2 block(s) before stopping: %3\n\n%4")
                              .arg(accepted)
                              .arg(requested)
-                             .arg(error.isEmpty() ? QStringLiteral("cancelled") : error));
+                             .arg(error.isEmpty() ? QStringLiteral("cancelled") : error, pending_note));
         } else if (!error.isEmpty()) {
             report_error(QStringLiteral("Could not save the wallet"), error);
-        } else if (requested == 1) {
-            QString detail = QStringLiteral(
-                "The block reward needs %1 confirmations before it is spendable. Mine more blocks or wait for the "
-                "network to extend the chain.")
-                                 .arg(revocoin::COINBASE_MATURITY);
+        } else if (requested == 1 || pending_dropped > 0) {
+            QString detail =
+                requested == 1
+                    ? QStringLiteral(
+                          "The block reward needs %1 confirmations before it is spendable. Mine more blocks or "
+                          "wait for the network to extend the chain.")
+                          .arg(revocoin::COINBASE_MATURITY)
+                    : QStringLiteral("Mined %1 block(s) to height %2.").arg(accepted).arg(chain_.height());
             if (!local_mode) {
                 QString accepted_text = QStringLiteral("Block #%1 was accepted by %2.").arg(height).arg(peer);
-                if (pending_in_block > 0)
+                if (pending_dropped > 0)
+                    accepted_text += QStringLiteral("\n\n") + dropped_summary;
+                else if (pending_in_block > 0)
                     accepted_text += QStringLiteral("\n%1 pending payment(s) were confirmed in this block.")
                                          .arg(pending_in_block);
                 else if (pending_already_confirmed > 0)
@@ -3570,7 +3721,7 @@ void MainWindow::finish_mining(MineJob* job) {
                                          .arg(peer);
                 detail = accepted_text + QStringLiteral("\n\n") + detail;
             }
-            show_info(QStringLiteral("Block mined"), detail);
+            show_info(requested == 1 ? QStringLiteral("Block mined") : QStringLiteral("Mining complete"), detail);
         }
 
         if (!local_mode) {
@@ -3643,10 +3794,18 @@ void MainWindow::send_payment() {
         }
 
         const auto destination = QString::fromStdString(request->address);
+        const auto selected_node = send_node_ != nullptr ? send_node_->currentData().toString() : QString();
+        QString node_line;
+        if (!selected_node.isEmpty())
+            node_line = send_node_text(selected_node, peer_policies_.value(selected_node));
+        else if (demo_)
+            node_line = QStringLiteral("Demo mode (local test chain only)");
+        else
+            node_line = QStringLiteral("No node selected — payment stays in your local mempool");
         if (QMessageBox::question(
                 this, QStringLiteral("Send payment"),
-                QStringLiteral("Send %1 to\n%2\n\nNetwork fee: %3\nTotal: %4\n\nThis cannot be reversed.")
-                    .arg(rvc(amount), destination, rvc(fee), rvc(total))) != QMessageBox::Yes)
+                QStringLiteral("Send %1 to\n%2\n\nNetwork fee: %3\nTotal: %4\nNode: %5\n\nThis cannot be reversed.")
+                    .arg(rvc(amount), destination, rvc(fee), rvc(total), node_line)) != QMessageBox::Yes)
             return;
 
         revocoin::SignedTransaction transaction;
@@ -3675,27 +3834,44 @@ void MainWindow::send_payment() {
         send_amount_->clear();
         send_to_->clear();
         update_send_summary();
-        statusBar()->showMessage(QStringLiteral("Broadcasting transaction to %1 peer(s)...").arg(peers_.size()), 5000);
-        broadcast_transaction(transaction, [this](int accepted, int total) {
-            if (total == 0) {
-                send_status_->setText(QStringLiteral(
-                    "Payment is in your local mempool. No relay is configured."));
-                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
-                statusBar()->showMessage(QStringLiteral("No relay configured; the payment stays in the local mempool"), 8000);
+        if (selected_node.isEmpty()) {
+            send_status_->setText(demo_ ? QStringLiteral("Payment is in your local mempool. Demo mode has no network nodes.")
+                                        : QStringLiteral("Payment is in your local mempool. No node is configured."));
+            send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+            statusBar()->showMessage(QStringLiteral("No node configured; the payment stays in the local mempool"), 8000);
+            return;
+        }
+        statusBar()->showMessage(QStringLiteral("Broadcasting transaction to %1…").arg(selected_node), 5000);
+        broadcast_transaction(transaction, selected_node,
+                              [this, selected_node](bool accepted, int http_status, const QString& error) {
+            if (closing_) return;
+            if (accepted) {
+                send_status_->setText(QStringLiteral("Payment broadcast to %1. It confirms when a block includes it.")
+                                          .arg(selected_node));
+                send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
+                statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1").arg(selected_node), 5000);
                 return;
             }
-            if (accepted == 0) {
-                send_status_->setText(QStringLiteral(
-                    "Payment is in your local mempool. Public relays do not accept raw transactions."));
-                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
-                statusBar()->showMessage(QStringLiteral("No peer accepted the transaction; the payment stays in the local mempool"), 8000);
-                return;
+            const auto policy = peer_policies_.value(selected_node);
+            const auto lower_error = error.toLower();
+            QString message;
+            if (http_status <= 0) {
+                message = QStringLiteral("Could not reach %1 (%2). Payment is in your local mempool; it was not broadcast.")
+                              .arg(selected_node, error.isEmpty() ? QStringLiteral("no response") : error);
+            } else if (policy == QStringLiteral("read-only") ||
+                       lower_error.contains(QStringLiteral("read-only"))) {
+                message = QStringLiteral("Payment is in your local mempool. %1 is read-only and does not accept transactions.")
+                              .arg(selected_node);
+            } else {
+                message = QStringLiteral("Payment is in your local mempool. %1 rejected it: %2")
+                              .arg(selected_node, error.isEmpty() ? QStringLiteral("unknown error") : error);
             }
-            send_status_->setText(QStringLiteral(
-                "Payment broadcast to %1 of %2 peer(s). It confirms when a block includes it.")
-                                      .arg(accepted).arg(total));
-            send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
-            statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1 of %2 peer(s)").arg(accepted).arg(total), 5000);
+            send_status_->setText(message);
+            send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+            statusBar()->showMessage(
+                QStringLiteral("Transaction was not accepted by %1; the payment stays in the local mempool")
+                    .arg(selected_node),
+                8000);
         });
     } catch (const std::exception& error) {
         send_status_->setText(QStringLiteral("Payment failed: ") + QString::fromUtf8(error.what()));
@@ -3771,8 +3947,8 @@ void MainWindow::apply_sync_result(SyncJob* job) {
     if (closing_) return;
 
     const auto peer = result.peer;
-    const auto mode = loopback_host(QUrl(peer).host()) ? QStringLiteral("Local node")
-                                                       : QStringLiteral("Relay");
+    if (!result.peer_mode.isEmpty()) peer_policies_[peer] = result.peer_mode;
+    const auto mode = peer_mode_text(peer_policies_.value(peer), loopback_host(QUrl(peer).host()));
 
     if (!result.cancelled && !sync_interrupted_ && !result.protocol_error && result.ok) {
         peer_states_[peer] = QStringLiteral("Online");
@@ -3978,21 +4154,36 @@ void MainWindow::check_peers() {
     auto remaining = QSharedPointer<int>::create(static_cast<int>(peers_.size()));
     statusBar()->showMessage(QStringLiteral("Checking peers…"));
     for (const auto& peer : peers_) {
-        QNetworkRequest request{QUrl(peer)};
+        QNetworkRequest request{QUrl(peer + QStringLiteral("/status"))};
         request.setTransferTimeout(20'000);
-        request.setRawHeader("Accept", "text/html,application/json");
+        request.setRawHeader("Accept", "application/json");
         auto* reply = network_->get(request);
         reply->setProperty("peer", peer);
         connect(reply, &QNetworkReply::finished, this, [this, reply, remaining] {
             const auto peer = reply->property("peer").toString();
             const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const auto ok = reply->error() == QNetworkReply::NoError && status > 0 && status < 500;
+            const auto ok = reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
+            if (ok) {
+                const auto document = QJsonDocument::fromJson(reply->readAll());
+                if (document.isObject()) {
+                    const auto object = document.object();
+                    const auto policy = peer_policy_from_status(object);
+                    if (policy.isEmpty())
+                        peer_policies_.remove(peer);
+                    else
+                        peer_policies_[peer] = policy;
+                    if (object.value(QStringLiteral("height")).isDouble())
+                        peer_heights_[peer] = static_cast<quint32>(object.value(QStringLiteral("height")).toDouble());
+                } else {
+                    peer_policies_.remove(peer);
+                }
+            }
             peer_states_[peer] = ok ? QStringLiteral("Online") : QStringLiteral("Offline");
-            peer_modes_[peer] = loopback_host(QUrl(peer).host()) ? QStringLiteral("Local node")
-                                                                 : QStringLiteral("Relay");
+            peer_modes_[peer] = peer_mode_text(peer_policies_.value(peer), loopback_host(QUrl(peer).host()));
             reply->deleteLater();
             if (--(*remaining) <= 0) {
                 refresh_network();
+                refresh_send_nodes();
                 const auto online = std::count_if(peer_states_.begin(), peer_states_.end(),
                                                   [](const QString& state) {
                                                       return state == QStringLiteral("Online");
@@ -4020,6 +4211,7 @@ void MainWindow::add_peer() {
     peer_input_->clear();
     refresh();
     statusBar()->showMessage(QStringLiteral("Peer added"), 3000);
+    if (!demo_) check_peers();
 }
 
 void MainWindow::remove_peer() {
@@ -4032,6 +4224,7 @@ void MainWindow::remove_peer() {
     peers_.removeAt(row);
     peer_states_.remove(peer);
     peer_modes_.remove(peer);
+    peer_policies_.remove(peer);
     peer_heights_.remove(peer);
     if (peers_.isEmpty()) {
         // Without any peer there is no node chain to compare against.
@@ -4109,32 +4302,34 @@ void MainWindow::broadcast_next_queued_block() {
     }
 }
 
-void MainWindow::broadcast_transaction(const revocoin::SignedTransaction& transaction,
-                                       std::function<void(int, int)> done) {
-    if (peers_.isEmpty()) {
-        if (done) done(0, 0);
+void MainWindow::broadcast_transaction(const revocoin::SignedTransaction& transaction, const QString& peer,
+                                       std::function<void(bool accepted, int http_status, const QString& error)> done) {
+    if (peer.isEmpty()) {
+        if (done) done(false, 0, QStringLiteral("no node selected"));
         return;
     }
     const auto body = QByteArray::fromStdString(revocoin::p2p::encode_transaction(transaction));
-    const int total = peers_.size();
-    auto remaining = std::make_shared<int>(total);
-    auto accepted = std::make_shared<int>(0);
-    for (const auto& peer : peers_) {
-        QNetworkRequest request{QUrl(peer + QStringLiteral("/transactions"))};
-        request.setTransferTimeout(10'000);
-        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-        auto* reply = network_->post(request, body);
-        connect(reply, &QNetworkReply::finished, this,
-                [this, reply, remaining, accepted, total, done] {
-                    if (reply->error() == QNetworkReply::NoError) {
-                        ++*accepted;
-                    } else {
-                        ++sync_broadcasts_;
-                    }
-                    reply->deleteLater();
-                    if (--*remaining == 0 && done) done(*accepted, total);
-                });
-    }
+    QNetworkRequest request{QUrl(peer + QStringLiteral("/transactions"))};
+    request.setTransferTimeout(10'000);
+    request.setRawHeader("Accept", "application/json");
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    auto* reply = network_->post(request, body);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, done = std::move(done)] {
+                const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const auto ok = reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
+                QString error;
+                if (!ok) {
+                    ++sync_broadcasts_;
+                    const auto document = QJsonDocument::fromJson(reply->readAll());
+                    if (document.isObject())
+                        error = document.object().value(QStringLiteral("error")).toString().trimmed();
+                    if (error.isEmpty() && status > 0) error = QStringLiteral("HTTP %1").arg(status);
+                    if (error.isEmpty()) error = reply->errorString();
+                }
+                reply->deleteLater();
+                if (done) done(ok, status, error);
+            });
 }
 
 void MainWindow::refresh_price() {

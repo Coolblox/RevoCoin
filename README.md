@@ -29,7 +29,7 @@ documentation links.
 **Live network**
 
 - **Block explorer:** https://desktop-b5l3vi2.tail1fad98.ts.net:8443/ — read-only HTML; every POST route is rejected
-- **Public relay:** https://desktop-b5l3vi2.tail1fad98.ts.net — JSON API; accepts finished blocks only
+- **Public relay:** https://desktop-b5l3vi2.tail1fad98.ts.net — JSON API; accepts validated signed transactions and finished blocks with per-client rate limits
 - **Live status panel:** https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
 
 The relay is a wallet-free convenience seed run on maintainer hardware. It starts
@@ -110,7 +110,10 @@ The Qt 6 wallet is a full local client, not a mockup:
   a real HTTPS JSON quote; the wallet never invents a price.
 
 Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
-a payment and mine a block to confirm it. You can set a passphrase when creating
+a payment and wait for a miner to include it. The Send page has a **Node**
+selector that broadcasts the signed transaction only to the chosen peer; public
+relays accept transactions into their mempool. **Mine 1 block** on the Network
+page stays available as a mining tool. You can set a passphrase when creating
 the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
 stores state under Qt's per-user `AppDataLocation` (typically
 `%APPDATA%\RevoCoin\RevoCoin`). Pass `--demo` for an isolated test profile or
@@ -130,8 +133,8 @@ block hash, and balances. It touches no persisted wallet or chain file.
 
 ### Mine through a public relay
 
-A public block relay serves the chain and accepts finished blocks without holding
-a wallet or exposing mining and transaction endpoints:
+A public relay serves the chain, accepts validated signed transactions, and
+accepts finished blocks without holding a wallet or mining for anyone:
 
 ```powershell
 # On the relay host (behind an outbound tunnel).
@@ -178,8 +181,10 @@ cmake --build build-qt --config Release
 .\build-qt\Release\revocoin-qt.exe
 ```
 
-`Mine 100` matures the first coinbase rewards. `Mine block` confirms a payment
-that is waiting in the mempool. Releases include a portable Windows ZIP built
+`Mine 100 blocks` matures the first coinbase rewards. The Send page's **Node**
+selector sends a signed transaction only to the chosen peer, including a public
+relay; **Mine 1 block** on Network remains available to include pending
+payments when you mine yourself. Releases include a portable Windows ZIP built
 with `windeployqt`, so the desktop wallet runs without a separate Qt install.
 
 ## Explorer and node
@@ -214,7 +219,8 @@ JSON endpoints:
 - `GET /api/block/:id`, `GET /api/tx/:id`, `GET /api/address/:address`
 - `GET /api/peers`
 - `POST /transactions`, `POST /blocks`, `POST /mine` (writable only; a public
-  relay accepts only `POST /blocks`)
+  relay accepts validated `POST /transactions` and `POST /blocks` with per-client
+  rate limits and rejects `POST /mine`)
 
 For a public explorer, run with `--read-only` (or `REVOCOIN_READ_ONLY=1`),
 which disables every POST endpoint:
@@ -223,9 +229,9 @@ which disables every POST endpoint:
 node src/cli.js start --host 0.0.0.0 --port 8080 --read-only --data data/public.json
 ```
 
-To let other people mine against your node, use public relay mode instead. It
-keeps `POST /mine` and `POST /transactions` disabled but accepts validated
-finished blocks at `POST /blocks`:
+To let other people send transactions and mine against your node, use public
+relay mode instead. It keeps `POST /mine` local-only but validates signed
+transactions at `POST /transactions` and finished blocks at `POST /blocks`:
 
 ```powershell
 node src/cli.js start --public --host 127.0.0.1 --port 28446 --data data/public-relay.json
@@ -236,6 +242,15 @@ trusts proxy headers when `--trust-proxy` is enabled. Bind it to loopback and
 publish it through an outbound Cloudflare Tunnel or a VPS reverse proxy; never
 expose the writable node. See [docs/DEPLOY.md](docs/DEPLOY.md) and
 [docs/MINING.md](docs/MINING.md).
+
+Valid `POST /transactions` submissions return `201` with `txId` and
+`txIdDisplay`, enter the relay's mempool, and are broadcast to peers. Invalid or
+duplicate transactions return `400`; public relays apply a separate per-client
+transaction limit (`--tx-rate-limit` / `REVOCOIN_TX_RATE_LIMIT`, default `60`
+per minute) and return `429` with `Retry-After` when exceeded. The request limit
+(default `240/min`) and block-submission limit (default `30/min`) are separate
+buckets. `POST /mine` returns `403`: mining stays local, and a miner still
+submits only the finished block.
 
 `POST /blocks` only accepts the next block on the relay's active tip. A block
 that names another parent is stale and gets `409 Conflict` with `"block does
@@ -337,12 +352,13 @@ import, and verifies that a block mined on the C++ node is accepted by the
 JavaScript node.
 
 Peers are static; there is no automatic discovery, NAT traversal, TLS,
-authentication, or public-network hardening. A public block relay is a
-convenience seed and block-submission endpoint, not a trusted service: miners
-fetch and validate the chain locally, then submit only their finished block. The
-Qt wallet can pull `/chain` from the same peers, import the best-work branch, and
-broadcast locally signed transactions and blocks. It only makes outbound
-requests.
+authentication, or public-network hardening. A public relay is a convenience
+seed and transaction/block submission endpoint, not a trusted service: wallets
+validate the chain they download, and miners fetch and validate the chain
+locally before submitting only their finished block. The Qt wallet can pull
+`/chain` from the same peers, import the best-work branch, and broadcast locally
+signed transactions and blocks to the node selected on Send. It only makes
+outbound requests.
 
 One relay is a single machine that can be switched off. More independent
 operators are the only real fix, and a paid VPS is not required:
@@ -406,7 +422,7 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 # Serve the node, optionally pulling from one or more peers.
 .\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
 
-# Public block relay: read routes plus validated POST /blocks, no /mine or /transactions.
+# Public relay: read routes plus validated POST /transactions and POST /blocks; /mine stays local-only.
 .\build\Release\revocoin.exe start --public --host 127.0.0.1 --port 28447 --data data/public-relay.dat
 
 # Mine locally, then submit the finished block to a relay over HTTP.
@@ -438,9 +454,11 @@ Other commands:
 - `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address`,
   `/utxos/:address`, and `/api/peers`, plus `POST /transactions`, `/blocks`, and
   `/mine`. It binds to `127.0.0.1` by default; use `--read-only` to disable every
-  mutation, or `--public` to accept only finished blocks from remote miners.
+  mutation, or `--public` to accept validated transactions and finished blocks
+  with per-client rate limits while keeping `/mine` local-only.
   `--trust-proxy` enables `CF-Connecting-IP`/`X-Forwarded-For` rate-limit keys;
-  `--rate-limit` and `--block-rate-limit` tune the public limits.
+  `--rate-limit`, `--block-rate-limit`, and `--tx-rate-limit` tune the public
+  request, block, and transaction limits.
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
@@ -482,8 +500,9 @@ node src/cli.js start --public --port 28446 --data data/public-relay.json
 `mine --node URL` fetches and validates the relay's chain, mines locally, and
 submits only the finished block. `--blocks 0` mines until interrupted, and
 `--interval S` pauses between blocks. If `--data FILE` is supplied, the miner also
-carries that local chain file's pending transactions onto the relay's tip and
-saves the resulting chain after acceptance.
+carries that local chain file's valid pending transactions onto the relay's tip,
+skips and reports any that are invalid on the relay chain, and saves the
+resulting chain after acceptance.
 
 HD wallets use a domain-separated BIP32-style scheme with coin type `82`:
 
@@ -648,12 +667,12 @@ This is experimental currency software, not an audited payment network:
 - No independent security audit, fuzzing, or formal verification.
 - No hardware signing or mnemonic backup flow. Both implementations support
   passphrase encryption; HD backups are seed files.
-- No automatic peer discovery, block relay incentives, eclipse/DoS defenses, or
-  public-network hardening. Peers are supplied explicitly with `--peer`.
+- No automatic peer discovery, block submission incentives, eclipse/DoS
+  defenses, or public-network hardening. Peers are supplied explicitly with
+  `--peer`.
 - Both HTTP nodes are local development transports with no authentication or TLS.
-  Publish a read-only explorer or a block-only public relay behind a reverse
-  proxy. Public mode rate limits are per process and are not a complete DoS
-  defense.
+  Publish a read-only explorer or a public relay behind a reverse proxy. Public
+  mode rate limits are per process and are not a complete DoS defense.
 - Proof-of-work is intentionally easy. The supply schedule is fixed, but there is
   no market, liquidity, or price guarantee.
 - Only compressed single-key P2PKH-style ownership is implemented. There is no

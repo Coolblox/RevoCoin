@@ -1,6 +1,6 @@
 # Launch, listing, and liquidity execution plan
 
-This is the operator-facing checklist for turning the v0.7.4 release into real
+This is the operator-facing checklist for turning the v0.7.5 release into real
 usage and, eventually, a real market price. It contains no promises and no
 growth hacks. Every step below can be done honestly, and every template is
 written to be safe to send as-is.
@@ -23,11 +23,12 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [x] v0.7.4 is tagged and published with Windows binaries, the portable Qt ZIP,
-      and SHA-256 checksums (responsive Qt wallet with background startup, peer
-      sync, and mining; live mining progress and Stop mining; accepted blocks
-      saved on close; cancellable core mining API; faster chain replay). Earlier
-      patch releases: v0.7.0–v0.7.3.
+- [x] v0.7.5 is tagged and published with Windows binaries, the portable Qt ZIP,
+      and SHA-256 checksums (public relays validate signed transactions at
+      `POST /transactions` with a separate rate limit; Qt Send page **Node**
+      selector broadcasts only to the chosen peer; remote mining skips and
+      reports stale/conflicting pending payments instead of failing). Earlier
+      patch releases: v0.7.0–v0.7.4.
 - [ ] The portable Qt ZIP has been smoke-tested on a clean Windows machine. It
       has been verified on the maintainer PC only.
 - [x] GitHub description, topics, and homepage are set
@@ -38,15 +39,16 @@ regulators and scammers. The order matters.
       GitHub's generated OpenGraph card.
 - [x] `https://coolblox.github.io/RevoCoin/` is live and `npm run check:site`
       passes.
-- [x] A **stable public block relay** is reachable over HTTPS. This is the
-      first real infrastructure gap: the site's live panel needs one URL, and
-      miners need a seed. The $0 route is
-      [`FREE.md`](FREE.md): Tailscale Funnel on a machine you already own.
-      Live: `https://desktop-b5l3vi2.tail1fad98.ts.net`.
+- [x] A **stable public relay** is reachable over HTTPS. This is the first real
+      infrastructure gap: the site's live panel needs one URL, and wallets and
+      miners need a seed. The $0 route is [`FREE.md`](FREE.md): Tailscale Funnel
+      on a machine you already own. Live:
+      `https://desktop-b5l3vi2.tail1fad98.ts.net`.
 - [x] The relay is deployed per [`MINING.md`](MINING.md) and [`DEPLOY.md`](DEPLOY.md):
       public mode, bound to `127.0.0.1`, behind a TLS reverse proxy or named
-      outbound tunnel, no wallet files, `POST /mine` and `POST /transactions`
-      return `403`.
+      outbound tunnel, no wallet files; validated `POST /transactions` and
+      `POST /blocks` with separate per-client rate limits, and `POST /mine`
+      returns `403`.
 - [x] The Funnel URL is shared as a `?relay=` link or in the launch post. The
       committed `site/config.js` keeps an empty `relay`; never bake a personal
       tunnel hostname into the public site.
@@ -83,8 +85,8 @@ ticker.
    https://github.com/Coolblox/RevoCoin/discussions/4 — indexed in
    [`STATUS.md`](STATUS.md).
 4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
-   small patch releases (v0.7.2, v0.7.3, v0.7.4, …) rather than sitting on
-   fixes.
+   small patch releases (v0.7.2, v0.7.3, v0.7.4, v0.7.5, …) rather than sitting
+   on fixes.
 5. **Reach small merchant experiments.** Ask someone who already sells a small
    service or digital product to quote it in fiat and accept RVC at the day's
    reference rate. A real invoice is worth more than a logo wall.
@@ -92,20 +94,24 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-22:** v0.7.4 is live with release notes, Windows binaries,
+**Status on 2026-12-23:** v0.7.5 is live with release notes, Windows binaries,
 the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
-v0.7.4 with the Send-page wording change and the shipping snapshot (31,163
-blocks, 1,558,150 RVC, mempool 0). The X update posts have not been published
-yet because the in-app browser is signed out of `@RevoCoinRVC`; the account
-owner needs to sign in before posting the draft in the short announcement
-thread below. A Bitcoin Talk update reply is pending because the login requires
-the account owner to complete the human hCaptcha check. The second-relay peer
-test with independent operator `GriZZtheBiRd` is waiting on the HTTPS base URL,
-uptime wording, operator handle, and test windows; the registry still lists
-only the single maintainer relay. The Reddit community and launch post remain
-deferred until `u/RevoCoinRVC` is old enough - do not retry in a loop. An
-inbound directory pitch (Chainquiry, issue #1) was answered 2026-12-17: no
-paid listing or sponsored package; the issue was closed. For usage numbers read
+v0.7.5 with the Send-page Node selector, public-relay transaction acceptance,
+and the shipping snapshot (32,730 blocks, 1,636,500 RVC, mempool 0; refresh
+`/status` before quoting). The X update posts have not been published yet
+because the in-app browser is signed out of `@RevoCoinRVC`; the account owner
+needs to sign in before posting the draft in the short announcement thread
+below. A Bitcoin Talk update reply is pending because the login requires the
+account owner to complete the human hCaptcha check. The second-relay peer test
+with independent operator `GriZZtheBiRd` received the operator's planned HTTPS
+address by email on 2026-12-22; the URL stays private, the relay is offline until
+the operator's go-ahead, and the registry still lists only the single maintainer
+relay. The operator configured v0.7.3 where `POST /transactions` returns `403`,
+while v0.7.5 validates signed transactions (`201`/`400`) and keeps `POST /mine`
+at `403`. The Reddit community and launch post remain deferred until
+`u/RevoCoinRVC` is old enough - do not retry in a loop. An inbound directory
+pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid listing or
+sponsored package; the issue was closed. For usage numbers read
 [`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the last
 weekly log (2026-12-17, height 311) showed 1 relay,
 `aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm` as the confirmed maintainer payout address,
@@ -265,9 +271,10 @@ What exists today:
 - C++20 node and a byte-compatible JavaScript reference implementation
 - Qt 6 desktop wallet (Windows portable ZIP): payment requests, HD address
   rotation, contacts, mining, peer sync, CSV export, optional market feed
-- Built-in block explorer with read-only and block-only public relay modes
-- Public block relay: <URL> (GET explorer/API, POST /blocks only)
-- 23 C++ tests, 68 JS tests including C++/JS parity and live node sync
+- Built-in block explorer with read-only and public relay modes
+- Public relay: <URL> (GET explorer/API; validated POST /transactions and
+  POST /blocks with per-client rate limits; POST /mine stays local-only)
+- C++ and JavaScript test suites, including C++/JS parity and live node sync
 
 Honest limits: experimental, unaudited, no exchange listing, no market maker,
 no reliable market price today. Proof-of-work is intentionally easy. Treat RVC
@@ -283,10 +290,11 @@ also run your own node and submit blocks. Feedback and bug reports welcome.
 ### 3. X / short announcement thread
 
 ```text
-Maintainer post: RevoCoin v0.7.4 is out - the Qt wallet no longer freezes:
-startup, peer sync, and mining run in the background with live progress and a
-Stop mining button, closing mid-mining keeps accepted blocks, and chain replay
-is much faster. No premine, no token sale; every coin is mined.
+Maintainer post: RevoCoin v0.7.5 is out - public relays now accept validated
+signed transactions, and the Qt Send page has a Node selector so a payment goes
+only to the chosen node. Remote mining skips and reports stale or conflicting
+pending payments instead of failing. No premine, no token sale; every coin is
+mined.
 
 No exchange listing, no reliable price, unaudited software, intentionally easy
 proof-of-work, experimental currency, not an investment.

@@ -20,6 +20,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef REVOCOIN_VERSION
+#define REVOCOIN_VERSION "0.7.5"
+#endif
+
 namespace {
 
 using namespace revocoin;
@@ -354,12 +358,12 @@ void run_compat(const std::vector<std::string>& args) {
 
 void usage() {
     std::cout <<
-        "RevoCoin 0.5.0 - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
+        "RevoCoin " REVOCOIN_VERSION " - a Bitcoin-whitepaper style peer-to-peer electronic cash chain\n\n"
         "Usage:\n"
         "  revocoin selftest [--data FILE]\n"
         "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
         "  revocoin init [--data FILE]\n"
-        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--data FILE]\n"
+        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE] [--passphrase TEXT] [--hd] [--seed HEX]\n"
@@ -373,7 +377,8 @@ void usage() {
         "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
         "HD wallets derive m/44'/82'/0'/0/index and rotate receive addresses.\n"
         "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n"
-        "Public relays accept only POST /blocks; mining and transaction submission stay local.\n";
+        "Public relays accept validated POST /transactions and POST /blocks with per-client rate limits.\n"
+        "Mining stays local or uses the remote miner with --node.\n";
 }
 
 } // namespace
@@ -420,6 +425,8 @@ int main(int argc, char** argv) {
                 rate_option(args, "--rate-limit", "REVOCOIN_RATE_LIMIT", 240);
             server_options.block_rate_limit =
                 rate_option(args, "--block-rate-limit", "REVOCOIN_BLOCK_RATE_LIMIT", 30);
+            server_options.transaction_rate_limit =
+                rate_option(args, "--tx-rate-limit", "REVOCOIN_TX_RATE_LIMIT", 60);
             server_options.on_change = [&chain, &data_path] { chain.save(data_path); };
 
             p2p::Server server(chain, std::move(server_options));
@@ -428,11 +435,11 @@ int main(int argc, char** argv) {
             const auto display_host = host == "0.0.0.0" ? "127.0.0.1" : host;
             std::cout << "RevoCoin node listening on http://" << display_host << ":" << server.port();
             if (read_only) std::cout << " (read-only)";
-            else if (public_relay) std::cout << " (public block relay)";
+            else if (public_relay) std::cout << " (public relay)";
             std::cout << "\n";
             if (host == "0.0.0.0" && public_relay)
-                std::cout << "Warning: public relay bound to all interfaces; POST /mine and "
-                             "POST /transactions are disabled. Use TLS and a rate-limiting proxy.\n";
+                std::cout << "Warning: public relay bound to all interfaces; POST /transactions and "
+                             "POST /blocks are rate limited per client. Use TLS and a rate-limiting proxy.\n";
             else if (host == "0.0.0.0" && read_only)
                 std::cout << "Warning: bound to all interfaces in read-only mode; use a firewall "
                              "or reverse proxy.\n";

@@ -352,8 +352,10 @@ if (command === 'init') {
   const trustProxy = args.includes('--trust-proxy') || envFlag('REVOCOIN_TRUST_PROXY');
   const requestRateLimit = Number(option('--rate-limit', process.env.REVOCOIN_RATE_LIMIT ?? '240'));
   const blockRateLimit = Number(option('--block-rate-limit', process.env.REVOCOIN_BLOCK_RATE_LIMIT ?? '30'));
+  const txRateLimit = Number(option('--tx-rate-limit', process.env.REVOCOIN_TX_RATE_LIMIT ?? '60'));
   if (!Number.isFinite(requestRateLimit) || requestRateLimit < 0) throw new Error('--rate-limit must be zero or a positive number');
   if (!Number.isFinite(blockRateLimit) || blockRateLimit < 0) throw new Error('--block-rate-limit must be zero or a positive number');
+  if (!Number.isFinite(txRateLimit) || txRateLimit < 0) throw new Error('--tx-rate-limit must be zero or a positive number');
   const saver = createBatchedSaver(dataFile, node);
   const shutdown = () => {
     saver.flush();
@@ -371,12 +373,13 @@ if (command === 'init') {
     trustProxy,
     requestRateLimit,
     blockRateLimit,
+    txRateLimit,
     onChange: () => saver.schedule(),
   });
-  const mode = readOnly ? ' (read-only)' : publicMode ? ' (public block relay)' : '';
+  const mode = readOnly ? ' (read-only)' : publicMode ? ' (public relay)' : '';
   console.log(`RevoCoin node listening on http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${mode}`);
   if (host === '0.0.0.0' && publicMode) {
-    console.log('Public relay bound to all interfaces: POST /mine and POST /transactions are disabled; use TLS and a rate-limiting proxy.');
+    console.log('Public relay bound to all interfaces: POST /mine is disabled; POST /transactions and POST /blocks are rate limited per client. Use TLS and a rate-limiting proxy.');
   } else if (host === '0.0.0.0' && readOnly) {
     console.log('Bound to all interfaces in read-only mode; use a firewall or reverse proxy in front of it.');
   } else if (host === '0.0.0.0') {
@@ -394,6 +397,6 @@ if (command === 'init') {
   console.log('  mine --address ADDR [--blocks N]');
   console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
-  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N]');
+  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N]');
   process.exitCode = 1;
 }

@@ -2,22 +2,23 @@
 
 RevoCoin has two public-facing modes:
 
-| Mode | GET explorer/API | `POST /blocks` | `POST /mine` | `POST /transactions` |
+| Mode | GET explorer/API | `POST /transactions` | `POST /blocks` | `POST /mine` |
 | --- | --- | --- | --- | --- |
 | Writable (default, local) | yes | yes | yes | yes |
 | Read-only explorer | yes | no | no | no |
-| Public block relay | yes | yes | no | no |
+| Public relay | yes | validated | validated | no |
 
-A **public block relay** is the safe way to give other people a stable seed and a
-place to submit mined blocks. It does not hold a wallet, does not mine for other
-people, and does not accept unsigned transactions or private keys. Miners fetch
+A **public relay** is the safe way to give other people a stable seed, a place
+to send signed transactions, and a place to submit mined blocks. It does not
+hold a wallet, does not mine for other people, and never accepts private keys or
+unsigned transactions. Wallets validate the chain they download; miners fetch
 the chain, validate it themselves, mine locally, and submit only the finished
-block.
+block. Both submission routes are validated and rate limited per client.
 
 Read-only mode is stricter and is still the right choice when you only want an
-explorer. Public mode exists because a chain where nobody can submit a block is
-not a network. The live project runs both: a public relay on 443 and a separate
-read-only explorer on 8443, synced from that relay.
+explorer. Public mode exists because a chain where nobody can submit a block or
+a transaction is not a network. The live project runs both: a public relay on
+443 and a separate read-only explorer on 8443, synced from that relay.
 
 The HTML explorer is the **JavaScript** node. The C++ binary serves the JSON API
 routes listed above; it does not render pages.
@@ -96,6 +97,7 @@ REVOCOIN_PUBLIC=1
 REVOCOIN_TRUST_PROXY=1
 REVOCOIN_RATE_LIMIT=240
 REVOCOIN_BLOCK_RATE_LIMIT=30
+REVOCOIN_TX_RATE_LIMIT=60
 ```
 
 `REVOCOIN_READ_ONLY=1` and `REVOCOIN_PUBLIC=1` are mutually exclusive. If both are
@@ -162,49 +164,69 @@ spend the reward until 100 more blocks have been added.
 
 ## Sending a transaction on a public-relay network
 
-Public mode deliberately refuses `POST /transactions`, so the relay's mempool
-cannot be filled by anonymous spam. To send a payment, keep a local writable
-chain and let the remote miner carry its pending transactions into the block it
-submits:
+Public relays accept signed transactions at `POST /transactions`. A valid
+transaction enters the relay's mempool, is broadcast to peers, and waits there
+until a miner includes it in a block. The relay still refuses `POST /mine` and
+never receives your private key or an unsigned transaction.
+
+The Qt wallet's **Send** page has a **Node** selector. With a public relay
+selected, the payment is broadcast only to that relay; the summary, confirmation
+dialog, and status line show which node was used. The wallet accepts transactions
+on writable nodes and public relays and marks read-only explorers as unable to
+accept them. Selecting a node does not mine; the payment is confirmed when a
+miner includes it. **Mine 1 block** on the Network page remains available if you
+want to mine that block yourself.
+
+The CLI and a local writable node can also carry pending transactions into a
+block:
 
 ```powershell
 # Create the transaction in a local chain file.
 node src/cli.js send --wallet data/miner.json --to RECIPIENT --amount 1 --data data/local.json
 
-# Mine on the public relay's tip, include the local pending payment, submit the
-# finished block, and save the updated local chain.
+# Mine on the public relay's tip, include valid local pending payments, submit
+# the finished block, and save the updated local chain.
 node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --data data/local.json
 ```
 
 The miner fetches and validates the relay's chain, loads the local chain file,
-adds only pending local transactions that are still valid on the relay's tip,
-mines a full block, submits it, and saves the resulting chain back to the local
-file. The public host never receives a private key or an unsigned transaction
-endpoint.
+adds pending local transactions that are still valid on the relay's tip, mines a
+full block, submits it, and saves the resulting chain back to the local file. If
+a local pending transaction is already invalid on the relay's chain (for
+example, a conflicting spend was confirmed), the miner skips it and reports its
+txid and reason instead of aborting; the local file changes only when the relay
+accepts the block.
 
 A local writable node with `--peer https://your-relay.example.com` can also follow
 the public tip. Its own `POST /mine` endpoint mines locally and broadcasts the
 finished block to the relay through `POST /blocks`.
 
-This is intentionally less convenient than a custodial web wallet. The public
-host has no keys to steal and no wallet RPC to abuse.
+The public host still has no keys to steal and no wallet RPC to abuse, and
+transactions wait for a miner just as they do on any node. There is no mempool
+replacement policy or fee market yet, and relay rate limits apply per client.
 
 ## Rate limits and abuse controls
 
-Public mode enables two in-memory token buckets per client IP:
+Public mode enables three in-memory token buckets per client IP:
 
 - `--rate-limit N` (default `240` requests/minute) covers all requests.
-- `--block-rate-limit N` (default `30` block submissions/minute) covers `POST`.
+- `--block-rate-limit N` (default `30` block submissions/minute) covers
+  `POST /blocks`.
+- `--tx-rate-limit N` (default `60` transaction submissions/minute) covers
+  `POST /transactions`.
 
-Set either to `0` to disable that limiter. Rate-limit state is per process and is
-lost on restart; it is an abuse brake, not a distributed denial-of-service
-defense. Put Cloudflare, a VPS firewall, or another proxy in front of a serious
+Set any limiter to `0` to disable it. A rate-limited transaction or block gets
+`429` with a `Retry-After` header. Rate-limit state is per process and is lost
+on restart; it is an abuse brake, not a distributed denial-of-service defense.
+Put Cloudflare, a VPS firewall, or another proxy in front of a serious
 deployment.
 
 The relay also bounds request bodies at 8 MB, sets request and keep-alive
 timeouts, sends security headers, and treats a repeated known block as success
-instead of an error. `POST /mine` and `POST /transactions` return `403`; unknown POST routes on
-the JavaScript relay also return `403`.
+instead of an error. `POST /mine` returns `403`; unknown POST routes on the
+JavaScript public relay also return `403`. Invalid or duplicate transactions on
+`POST /transactions` return `400`; a valid transaction returns `201` with
+`txId` and `txIdDisplay`, enters the mempool, and is broadcast to peers.
 
 `POST /blocks` only accepts the next block on the active tip. Every chain
 decision carries a `RevoCoin-Active-Chain` response header: `true` on `201
@@ -234,7 +256,7 @@ peer chain import can still change the active chain, so on `409` fetch
 - No automatic peer discovery. Miners need the relay URL; relays need explicit
   `--peer` URLs if they follow another node.
 - No SPV or header-only sync. The miner downloads and validates the full chain.
-- No authentication or accounts. The relay is a public read service plus a
-  block-submission endpoint.
+- No authentication or accounts. The relay is a public read service plus
+  validated transaction and block submission with per-client rate limits.
 - No formal audit, fuzzing, or production hardening. Treat this as an
   experimental network, not a place to custody value you cannot afford to lose.

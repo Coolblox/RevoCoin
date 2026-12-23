@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   COINBASE_MATURITY, GENESIS_HASH, INITIAL_SUBSIDY, blockHash, createWallet,
-  hashToDisplay, signTransaction,
+  hashToDisplay, signTransaction, txIdDisplay,
 } from '../src/core.js';
 import { mineRemote } from '../src/miner.js';
 import { RevoNode } from '../src/node.js';
@@ -75,7 +75,7 @@ async function run(command, arguments_, options = {}) {
   return { code, stdout, stderr };
 }
 
-test('a public relay accepts blocks but not mining or transaction submission', async (t) => {
+test('a public relay accepts blocks and validates transactions but not mining', async (t) => {
   const alice = createWallet();
   const node = new RevoNode();
   const server = await startServer(node, {
@@ -83,6 +83,7 @@ test('a public relay accepts blocks but not mining or transaction submission', a
     publicMode: true,
     requestRateLimit: 0,
     blockRateLimit: 0,
+    txRateLimit: 0,
   });
   t.after(() => close(server));
   const base = baseUrl(server);
@@ -97,16 +98,24 @@ test('a public relay accepts blocks but not mining or transaction submission', a
   assert.equal(response.headers.get('access-control-allow-origin'), '*');
   assert.equal(response.headers.get('cache-control'), 'no-store');
 
-  for (const [route, body, pattern] of [
-    ['/mine', { address: alice.address }, /local-only/],
-    ['/transactions', {}, /disabled/],
-  ]) {
-    response = await postJson(`${base}${route}`, body);
-    assert.equal(response.status, 403, `${route} should be disabled`);
-    assert.equal(response.headers.get('access-control-allow-origin'), null,
-      'mutations must not expose a cross-origin read');
-    assert.match((await response.json()).error, pattern);
-  }
+  response = await postJson(`${base}/mine`, { address: alice.address });
+  assert.equal(response.status, 403, 'mining should stay local to the miner');
+  assert.equal(response.headers.get('access-control-allow-origin'), null,
+    'mutations must not expose a cross-origin read');
+  assert.match((await response.json()).error, /local-only/);
+
+  // Transactions are accepted, so an invalid one is validated and rejected
+  // with 400 instead of being disabled at the route.
+  response = await postJson(`${base}/transactions`, {});
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get('access-control-allow-origin'), null,
+    'mutations must not expose a cross-origin read');
+  assert.equal(node.mempool.size, 0);
+
+  const home = await (await fetch(`${base}/`)).text();
+  assert.match(home, /Public relay/);
+  assert.match(home, /POST \/transactions/);
+  assert.doesNotMatch(home, /Public block relay|The only mutation|only validated blocks/);
 
   // A miner builds the block locally.  The relay only sees the finished block.
   const source = new RevoNode();
@@ -155,6 +164,73 @@ test('a public relay accepts blocks but not mining or transaction submission', a
   assert.equal(response.headers.get('revocoin-active-chain'), 'true');
   assert.equal((await response.json()).known, true);
   assert.equal(node.height, 2);
+});
+
+test('a public relay accepts signed transactions with a separate rate limit', async (t) => {
+  const alice = createWallet();
+  const bob = createWallet();
+  const node = new RevoNode();
+  for (let height = 0; height <= COINBASE_MATURITY; height += 1) node.mine(alice.address);
+
+  const coin = node.getUtxos(alice.address).find((candidate) => {
+    const spendHeight = node.height + 1;
+    return !candidate.coinbase || (spendHeight >= candidate.height &&
+      spendHeight - candidate.height >= COINBASE_MATURITY);
+  });
+  assert.ok(coin, 'mature coin not found');
+  const transaction = signTransaction({
+    version: 1,
+    lockTime: 0,
+    inputs: [{
+      txId: coin.txId,
+      outputIndex: coin.outputIndex,
+      publicKey: alice.publicKey,
+      signature: '',
+    }],
+    outputs: [{ address: bob.address, amount: 1_000_000 }],
+  }, alice.privateKey);
+
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    trustProxy: true,
+    requestRateLimit: 0,
+    blockRateLimit: 1,
+    txRateLimit: 6, // burst 3: invalid, valid and duplicate use one each
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+  const client = '203.0.113.10';
+  const submitTx = (body, ip = client) => postJson(`${base}/transactions`, body, { 'x-forwarded-for': ip });
+
+  let response = await submitTx({});
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+
+  response = await submitTx(transaction);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+  const accepted = await response.json();
+  assert.equal(accepted.txIdDisplay, txIdDisplay(transaction));
+  assert.equal(node.mempool.size, 1);
+  assert.equal(node.mempool.has(accepted.txId), true);
+
+  response = await submitTx(transaction);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /already known/);
+
+  response = await submitTx(transaction);
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get('retry-after')) >= 1);
+  assert.match((await response.json()).error, /transaction submission rate limit/);
+
+  // Transaction submissions use their own bucket: a block from the same client
+  // is still validated instead of rate limited, and another client has a full
+  // transaction bucket.
+  response = await postJson(`${base}/blocks`, {}, { 'x-forwarded-for': client });
+  assert.equal(response.status, 400);
+  response = await submitTx({}, '203.0.113.11');
+  assert.equal(response.status, 400);
 });
 
 test('the remote miner fetches the chain, mines locally, and submits blocks', async (t) => {
@@ -312,14 +388,15 @@ test('the CLI remote miner submits a block to a public relay', async (t) => {
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
 });
 
-test('the C++ public relay rejects mining but accepts blocks and remote mining', {
+test('the C++ public relay accepts transactions, blocks, and remote mining', {
   skip: binary ? false : 'C++ binary not built (run cmake --build build --config Release)',
 }, async (t) => {
   const alice = createWallet();
   const bob = createWallet();
   const carol = createWallet();
   const node = new RevoNode();
-  node.mine(alice.address);
+  const baseHeight = COINBASE_MATURITY + 1;
+  for (let height = 0; height < baseHeight; height += 1) node.mine(alice.address);
 
   const javascript = await startServer(node, { port: 0 });
   t.after(() => close(javascript));
@@ -348,7 +425,7 @@ test('the C++ public relay rejects mining but accepts blocks and remote mining',
   const cppUrl = `http://127.0.0.1:${cppPort}`;
   await waitFor(async () => {
     const status = await getJson(`${cppUrl}/status`);
-    return status.height === 1 && status.public === true;
+    return status.height === baseHeight && status.public === true;
   }, `C++ public relay did not sync${stderr ? ` (${stderr.trim()})` : ''}`);
 
   let response = await fetch(`${cppUrl}/status`);
@@ -359,13 +436,43 @@ test('the C++ public relay rejects mining but accepts blocks and remote mining',
   assert.equal(response.status, 403, 'C++ public relay must reject POST /mine');
   assert.equal(response.headers.get('access-control-allow-origin'), null);
   response = await postJson(`${cppUrl}/transactions`, {});
-  assert.equal(response.status, 403, 'C++ public relay must reject POST /transactions');
+  assert.equal(response.status, 400, 'C++ public relay must validate POST /transactions');
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
 
-  const block = node.mine(bob.address);
+  const coin = node.getUtxos(alice.address).find((candidate) => {
+    const spendHeight = node.height + 1;
+    return !candidate.coinbase || (spendHeight >= candidate.height &&
+      spendHeight - candidate.height >= COINBASE_MATURITY);
+  });
+  assert.ok(coin, 'mature coin not found');
+  const transaction = signTransaction({
+    version: 1,
+    lockTime: 0,
+    inputs: [{
+      txId: coin.txId,
+      outputIndex: coin.outputIndex,
+      publicKey: alice.publicKey,
+      signature: '',
+    }],
+    outputs: [{ address: bob.address, amount: 1_000_000 }],
+  }, alice.privateKey);
+  response = await postJson(`${cppUrl}/transactions`, transaction);
+  assert.equal(response.status, 201, 'C++ public relay must accept a valid signed transaction');
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+  const accepted = await response.json();
+  assert.equal(accepted.txIdDisplay, txIdDisplay(transaction));
+  await waitFor(async () => (await getJson(`${cppUrl}/mempool`)).length === 1,
+    'C++ public relay did not keep the accepted transaction');
+  await waitFor(() => node.mempool.size === 1,
+    'JavaScript peer did not receive the transaction broadcast by the C++ relay');
+
+  const block = node.mine(alice.address);
   response = await postJson(`${cppUrl}/blocks`, block);
   assert.equal(response.status, 201);
-  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === 2,
+  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === baseHeight + 1,
     'C++ public relay did not accept the submitted block');
+  assert.equal((await getJson(`${cppUrl}/mempool`)).length, 0);
+  assert.equal(node.balance(bob.address), 1_000_000);
 
   const mined = await run(binary, [
     'mine', '--node', cppUrl, '--address', carol.address, '--blocks', '1',
@@ -373,9 +480,10 @@ test('the C++ public relay rejects mining but accepts blocks and remote mining',
   assert.equal(mined.code, 0, mined.stderr);
   assert.match(mined.stdout, /Accepted 1 block\(s\)/);
 
-  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === 3,
+  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === baseHeight + 2,
     'C++ remote miner did not submit a block');
-  await waitFor(() => node.height === 3, 'JavaScript peer did not receive the C++ block');
+  await waitFor(() => node.height === baseHeight + 2,
+    'JavaScript peer did not receive the C++ block');
   assert.equal(node.balance(carol.address), INITIAL_SUBSIDY);
 });
 

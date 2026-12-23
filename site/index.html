@@ -159,7 +159,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.4 8.4 8 9 4.6-.6 8-4.6 8-9V6l-8-3z"></path><path d="m9 12 2 2 4-4"></path></svg>
           </div>
           <h3>A public relay without a wallet</h3>
-          <p>A relay serves reads and accepts validated finished blocks. Miners validate the chain locally and submit only the block; the relay never receives a private key.</p>
+          <p>A relay serves reads and accepts validated signed transactions and finished blocks with per-client rate limits. It holds no wallet and never receives a private key.</p>
         </article>
       </div>
     </div>
@@ -276,7 +276,7 @@
 cmake --build build --config Release</code></pre>
         </article>
       </div>
-      <p class="section-note">New to RevoCoin? <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md">Start here</a> for the wallet download, the live relay URL, and mining steps. <a href="https://github.com/Coolblox/RevoCoin/releases/latest">Get the portable Windows wallet</a>. The explorer binds to loopback by default. To share it, publish a <code>--read-only</code> explorer or a <code>--public</code> block relay behind an outbound tunnel or reverse proxy. Never expose the writable node. No budget? <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">A $0 Tailscale Funnel path is documented here.</a> The currency needs more than one machine: <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/NODES.md">run a node, not a VPS</a>, and add it to the <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/relays.json">relay registry</a>. <a href="https://github.com/Coolblox/RevoCoin#quick-start">Full build and test instructions</a></p>
+      <p class="section-note">New to RevoCoin? <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md">Start here</a> for the wallet download, the live relay URL, and mining steps. <a href="https://github.com/Coolblox/RevoCoin/releases/latest">Get the portable Windows wallet</a>. The explorer binds to loopback by default. To share it, publish a <code>--read-only</code> explorer or a <code>--public</code> relay behind an outbound tunnel or reverse proxy. Never expose the writable node. No budget? <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/FREE.md">A $0 Tailscale Funnel path is documented here.</a> The currency needs more than one machine: <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/NODES.md">run a node, not a VPS</a>, and add it to the <a href="https://github.com/Coolblox/RevoCoin/blob/main/docs/relays.json">relay registry</a>. <a href="https://github.com/Coolblox/RevoCoin#quick-start">Full build and test instructions</a></p>
     </div>
   </section>
 
@@ -587,7 +587,7 @@ cmake --build build --config Release</code></pre>
         <div class="limit"><h3>Not yet a market</h3><p>There is no exchange listing, market maker, or reliable RVC price today. Treat RVC as experimental, not as an investment.</p></div>
         <div class="limit"><h3>Not production hardened</h3><p>No audit, fuzzing, formal verification, hardware signing, or mnemonic flow. Proof-of-work is intentionally easy.</p></div>
         <div class="limit"><h3>Not a full Bitcoin clone</h3><p>No scripting language, multisig, SegWit, Taproot, SPV wallet, automatic peer discovery, or NAT traversal.</p></div>
-        <div class="limit"><h3>Not a trusted relay</h3><p>A public relay is a convenience seed and block-submission endpoint. Miners validate the full chain locally.</p></div>
+        <div class="limit"><h3>Not a trusted relay</h3><p>A public relay is a convenience seed and transaction/block submission endpoint. Wallets and miners validate the full chain locally.</p></div>
       </div>
     </div>
   </section>

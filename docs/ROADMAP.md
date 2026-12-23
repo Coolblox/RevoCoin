@@ -20,7 +20,7 @@ does not claim a market price, adoption, or an audit.
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
-| Block explorer | Built-in HTML explorer, JSON API, read-only mode, and public block relay mode |
+| Block explorer | Built-in HTML explorer, JSON API, read-only mode, and public relay mode |
 | Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, and reorganization in both C++ and JavaScript |
 | Remote mining | Standalone JavaScript miner and C++ `mine --node`: fetch, validate, mine locally, submit a finished block |
 | Persistence | Binary C++ chain/wallet files; JSON JavaScript chain/wallet files |
@@ -197,6 +197,30 @@ does not claim a market price, adoption, or an audit.
   block" to confirm a payment; after broadcasting it reports only whether the
   payment was broadcast or stays in the local mempool (no relay configured, or
   public relays do not accept raw transactions).
+
+### v0.7.5 — Choose a Send node and public relay transactions
+
+- Public relays in both implementations validate signed transactions at
+  `POST /transactions`: a valid transaction returns `201`, enters the mempool,
+  and is broadcast to peers; invalid or duplicate transactions return `400`.
+  `POST /mine` remains local-only (`403`), and read-only explorers reject every
+  `POST`.
+- A separate per-client transaction rate limiter (`--tx-rate-limit`,
+  `REVOCOIN_TX_RATE_LIMIT`, default `60/min`) returns `429` with `Retry-After`,
+  independent of the request (`240/min`) and block (`30/min`) buckets.
+- The Qt Send page adds a **Node** selector that lists every peer with its mode
+  (writable node, public relay accepting transactions, or read-only). Only the
+  selected node receives the signed transaction; an explicit choice is kept
+  across refreshes and sends, with writable → public → other non-read-only
+  preference before the user chooses. The old "Public relays do not accept raw
+  transactions." message is removed; **Mine 1 block** stays on Network as an
+  optional mining tool.
+- Remote mining skips and reports local pending payments that are invalid on
+  the relay's chain instead of aborting with "Mining failed ... pending
+  transaction ... input is missing or already spent". The accepted candidate
+  drops those payments from the local mempool only after the relay accepts the
+  block; failed or cancelled attempts leave the caller's chain untouched. The
+  Qt mining result lists each dropped txid and reason.
 
 Next up:
 

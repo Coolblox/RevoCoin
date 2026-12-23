@@ -93,7 +93,7 @@ proof-of-work. Current supply is about 15,550 RVC at block 311.
 [*]JavaScript reference implementation with byte-level parity tests
 [*]Portable Qt 6 desktop wallet for Windows x64: HD wallets, encryption, seed
 backup, payment requests, contacts, peer sync, CSV export
-[*]Built-in explorer, read-only mode, and a wallet-free public block relay
+[*]Built-in explorer, read-only mode, and a wallet-free public relay
 [*]Whitepaper, tests, CI, and documentation
 [/list]
 
@@ -101,10 +101,11 @@ backup, payment requests, contacts, peer sync, CSV export
 Public relay: https://desktop-b5l3vi2.tail1fad98.ts.net
 Live panel: https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
 Read-only explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
-The relay serves the chain and accepts finished blocks only. It holds no wallet
-and rejects mining and transaction endpoints. Wallets and miners validate the
-full chain locally. The explorer is a separate read-only node: every POST is
-rejected, and it syncs from the relay.
+The relay serves the chain, validates signed transactions at POST /transactions,
+and validates finished blocks at POST /blocks, with separate per-client rate
+limits. It holds no wallet and rejects POST /mine, so mining stays local.
+Wallets and miners validate the full chain locally. The explorer is a separate
+read-only node: every POST is rejected, and it syncs from the relay.
 
 [b]Get started[/b]
 Wallet and checksums: https://github.com/Coolblox/RevoCoin/releases/latest
@@ -201,9 +202,10 @@ token sale. Every coin is mined.
 
 ```text
 3/ The stack: C++20 node, JavaScript reference with parity tests, portable Qt
-desktop wallet, built-in explorer, and a wallet-free public block relay.
+desktop wallet, built-in explorer, and a wallet-free public relay.
 
-Wallets validate the full chain locally. The relay never sees a private key.
+The relay validates signed transactions and finished blocks. Wallets and miners
+validate the full chain locally, and the relay never sees a private key.
 ```
 
 ```text
@@ -274,8 +276,9 @@ The project now has a stable public relay and a complete newcomer path.
 - Wallet: https://github.com/Coolblox/RevoCoin/releases/latest
 - Guide: [docs/START-HERE.md](docs/START-HERE.md)
 
-The relay is a wallet-free public block relay: it serves chain data and accepts
-finished blocks, and rejects `/mine` and `/transactions`. The explorer is a
+The relay is a wallet-free public relay: it serves chain data, validates signed
+transactions at `POST /transactions` and finished blocks at `POST /blocks` with
+separate per-client rate limits, and rejects `/mine`. The explorer is a
 separate read-only node: every POST route is rejected and it syncs from the
 relay. Both run on hardware the maintainer already owns through Tailscale Funnel,
 so hosting costs $0 and no router port is open.
@@ -303,9 +306,10 @@ Node 22, one command:
 node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address YOUR_ADDRESS --blocks 10 --interval 2
 
 The miner validates the whole chain locally and submits only finished blocks.
-The relay applies rate limits: 240 requests/minute and 30 block submissions per
-minute. Through the Funnel every client shares one bucket, so heavy mining should
-use your own node or relay: docs/FREE.md.
+The relay applies per-client rate limits: 240 requests/minute, 30 block
+submissions per minute, and 60 transaction submissions per minute. Through the
+Funnel every client shares one bucket, so heavy mining should use your own node
+or relay: docs/FREE.md.
 ```
 
 ---

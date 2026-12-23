@@ -454,7 +454,9 @@ public:
           request_limiter_(options_.request_rate_limit,
                             std::max(1.0, std::ceil(options_.request_rate_limit / 2.0))),
           block_limiter_(options_.block_rate_limit,
-                         std::max(1.0, std::ceil(options_.block_rate_limit / 2.0))) {
+                         std::max(1.0, std::ceil(options_.block_rate_limit / 2.0))),
+          transaction_limiter_(options_.transaction_rate_limit,
+                               std::max(1.0, std::ceil(options_.transaction_rate_limit / 2.0))) {
         std::vector<std::string> peers;
         for (auto& peer : options_.peers) {
             auto normalized = normalize_peer(std::move(peer));
@@ -737,11 +739,9 @@ private:
         });
 
         http_.Post("/transactions", [this](const httplib::Request& request, httplib::Response& response) {
-            if (!allow_post(request, response)) return;
+            if (!allow_post(request, response, false)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
-                if (options_.public_relay)
-                    return send_error(response, 403, "transaction submission is disabled on this public block relay");
                 const auto transaction = transaction_from_json(parse_body(request.body));
                 std::string error;
                 {
@@ -761,7 +761,7 @@ private:
         });
 
         http_.Post("/blocks", [this](const httplib::Request& request, httplib::Response& response) {
-            if (!allow_post(request, response)) return;
+            if (!allow_post(request, response, true)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
                 const auto block = block_from_json(parse_body(request.body));
@@ -811,7 +811,7 @@ private:
         });
 
         http_.Post("/mine", [this](const httplib::Request& request, httplib::Response& response) {
-            if (!allow_post(request, response)) return;
+            if (!allow_post(request, response, false)) return;
             try {
                 if (options_.read_only) return send_error(response, 403, "this explorer is read-only");
                 if (options_.public_relay)
@@ -843,7 +843,7 @@ private:
     // Rate-limit a mutation after cpp-httplib has read its body.  Keeping this
     // out of the pre-routing handler avoids closing a socket with unread bytes,
     // which can discard the 429 response.
-    bool allow_post(const httplib::Request& request, httplib::Response& response) {
+    bool allow_post(const httplib::Request& request, httplib::Response& response, bool block_submission) {
         if (!options_.public_relay) return true;
         const auto client = client_ip(request, options_.trust_proxy);
         const auto request_decision = request_limiter_.consume("request:" + client);
@@ -852,10 +852,12 @@ private:
             send_error(response, 429, "request rate limit exceeded");
             return false;
         }
-        const auto block_decision = block_limiter_.consume("block:" + client);
-        if (!block_decision.allowed) {
-            response.set_header("Retry-After", std::to_string(block_decision.retry_after));
-            send_error(response, 429, "block submission rate limit exceeded");
+        const auto decision = block_submission ? block_limiter_.consume("block:" + client)
+                                               : transaction_limiter_.consume("tx:" + client);
+        if (!decision.allowed) {
+            response.set_header("Retry-After", std::to_string(decision.retry_after));
+            send_error(response, 429, block_submission ? "block submission rate limit exceeded"
+                                                       : "transaction submission rate limit exceeded");
             return false;
         }
         return true;
@@ -865,6 +867,7 @@ private:
     Options options_;
     RateLimiter request_limiter_;
     RateLimiter block_limiter_;
+    RateLimiter transaction_limiter_;
     httplib::Server http_;
     std::mutex mutex_;
     mutable std::mutex wake_mutex_;

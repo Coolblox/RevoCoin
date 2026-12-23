@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RevoCoin VERSION 0.7.4 LANGUAGES C CXX)
+project(RevoCoin VERSION 0.7.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +66,7 @@ endif()
 
 add_executable(revocoin cpp/src/main.cpp)
 target_link_libraries(revocoin PRIVATE revocoin_core)
+target_compile_definitions(revocoin PRIVATE REVOCOIN_VERSION="${PROJECT_VERSION}")
 
 enable_testing()
 add_executable(revocoin_tests cpp/tests/core_tests.cpp)

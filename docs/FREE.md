@@ -50,9 +50,9 @@ Or run the node directly:
 .\build\Release\revocoin.exe start --public --host 127.0.0.1 --port 28446 --data data\free-relay\relay-chain.dat
 ```
 
-The relay has no wallet, accepts only finished blocks, and binds to loopback. Do
-not put a wallet file in `data\free-relay`. The launcher refuses to start if it
-finds one.
+The relay has no wallet, accepts validated signed transactions and finished
+blocks, and binds to loopback. Do not put a wallet file in `data\free-relay`.
+The launcher refuses to start if it finds one.
 
 If you already have a C++ chain file, stop the writable node first and copy it to
 `data\free-relay\relay-chain.dat`. The relay can also mirror another node:
@@ -90,7 +90,13 @@ Verify from a different network:
 ```powershell
 curl.exe https://<machine>.<tailnet>.ts.net/status
 curl.exe https://<machine>.<tailnet>.ts.net/health
+curl.exe -i -X POST https://<machine>.<tailnet>.ts.net/transactions -H "content-type: application/json" -d "{}"
+curl.exe -i -X POST https://<machine>.<tailnet>.ts.net/mine -H "content-type: application/json" -d "{}"
 ```
+
+The relay's `POST /transactions` must validate the empty body and return `400`,
+and `POST /mine` must stay local-only and return `403`. A valid signed
+transaction gets `201` and waits in the mempool until a miner includes it.
 
 ### 3. Keep it running
 
@@ -230,7 +236,7 @@ On Linux, use a user service and enable lingering so it starts without a login:
 ```ini
 # ~/.config/systemd/user/revocoin-relay.service
 [Unit]
-Description=RevoCoin public block relay
+Description=RevoCoin public relay
 After=network-online.target
 
 [Service]
@@ -315,7 +321,9 @@ more honest. See [`MARKET.md`](MARKET.md) and [`OUTREACH.md`](OUTREACH.md).
 
 ## $0 checklist
 
-- [ ] Relay runs in public mode on loopback with no wallet.
+- [ ] Relay runs in public mode on loopback with no wallet, accepts validated
+      transactions and blocks, rejects `/mine`, and rate limits both submission
+      routes.
 - [ ] Tailscale Funnel shows a `https://*.ts.net` URL and `/status` responds.
 - [ ] The static site mirror answers on Funnel port 10000 (`HEAD` is 200, `POST` is 405).
 - [ ] The relay restarts automatically after a reboot.
