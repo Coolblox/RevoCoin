@@ -4,6 +4,7 @@
 # whatever is missing.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\relay-watchdog.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\relay-watchdog.ps1 -Peer https://relay.example
 #
 # The relay holds no wallet and binds 127.0.0.1:28446. The explorer is the
 # JavaScript node in read-only mode on 127.0.0.1:28445; every POST route is
@@ -16,7 +17,8 @@ param(
     [int]$Port = 28446,
     [int]$ExplorerPort = 28445,
     [int]$SitePort = 8081,
-    [int]$IntervalSeconds = 30
+    [int]$IntervalSeconds = 30,
+    [string]$Peer = ''
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -66,9 +68,11 @@ function Wait-Port([int]$PortNumber, [int]$TimeoutSeconds) {
 function Ensure-Relay {
     Write-Log 'relay not listening; starting it'
     try {
+        $relayArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+            '-File', "`"$relay`"", '-Funnel')
+        if ($Peer) { $relayArgs += @('-Peer', $Peer) }
         Start-Process -FilePath 'powershell.exe' `
-            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-                '-File', "`"$relay`"", '-Funnel') `
+            -ArgumentList $relayArgs `
             -WindowStyle Hidden
         # Loading the chain now takes longer than the old fixed 20s sleep, so
         # poll for the listener instead of launching a second relay next loop.
