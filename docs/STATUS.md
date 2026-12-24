@@ -13,6 +13,19 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Status (2026-12-24):** The maintainer relay attached the independent operator
+`GriZZtheBiRd`'s planned HTTPS relay as its outbound `--peer` (commit `24adffc`),
+restarted with the peer preserved by the local watchdog task, and confirmed the
+attachment in Discussion #3
+(https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20693230)
+and by email. Because v0.7.5 publishes configured outbound peers at
+`GET /api/peers`, the peer URL is publicly visible there; it is not recorded in
+this repository. Snapshot at posting: height 33,117, mempool 2, wallet-free
+public relay; the second relay was still offline and its hostname did not
+resolve from the maintainer machine, so the registry remains at 1 relay and no
+peer sync had run yet. The peer test is an independent community relay
+arrangement, not a partnership, endorsement, funding, or listing/price claim.
+
 **Status (2026-12-23):** second weekly log posted as
 [Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7) with the
 snapshot 32,740 blocks, 1,637,000 RVC, 15 confirmed non-coinbase transactions,

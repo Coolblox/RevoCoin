@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-23. This file records public account information only. Passwords,
+Status on 2026-12-24. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -165,9 +165,11 @@ intentionally easy proof-of-work, experimental currency and not an investment.
   - A Bitcoin Talk update reply is not posted yet: signing in requires the
     account owner to complete the human hCaptcha check. Do not bypass it.
   - Peer test: the planned HTTPS relay address from `GriZZtheBiRd` arrived by
-    email on 2026-12-22 and stays private; the operator's relay is offline until
-    their go-ahead, so the registry remains at 1 relay. See the peer-test entry
-    below.
+    email on 2026-12-22 and was attached as the maintainer relay's outbound
+    `--peer` on 2026-12-24; v0.7.5 publishes configured outbound peers at
+    `GET /api/peers`, so the URL is now publicly visible there. The operator's
+    relay was still offline at posting, so the registry remains at 1 relay. See
+    the 2026-12-24 peer-test entry below.
 - **v0.7.4 (2026-12-22):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.4 (tag `v0.7.4`,
   commit `d715eca`; assets `revocoin.exe`, `revocoin_tests.exe`,
@@ -195,6 +197,25 @@ intentionally easy proof-of-work, experimental currency and not an investment.
     characters).
   - A Bitcoin Talk update reply is not posted yet: signing in requires the
     account owner to complete the human hCaptcha check. Do not bypass it.
+- **Second-relay peer test (2026-12-24 email + Discussion #3):** attached
+  `GriZZtheBiRd`'s planned HTTPS relay address from their 2026-12-22 email as
+  the maintainer relay's outbound `--peer` and restarted the relay. Commit
+  `24adffc` added optional `-Peer` forwarding to `scripts/relay-watchdog.ps1`;
+  the local scheduled task passes the URL, which is kept out of the repo.
+  Because v0.7.5 publishes configured outbound peers at `GET /api/peers`, the
+  URL is now publicly visible there (it was not posted in Discussion #3 or
+  email). Confirmed without the URL in Discussion #3:
+  https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20693230
+  (2026-12-24 11:32:08 UTC) and by email reply to `GriZZtheBiRd`
+  (`ch.gergen@gmail.com`) around 11:35 UTC. Snapshot at posting: height 33,117,
+  mempool 2, wallet-free `--public` mode; local and public `/api/peers` each
+  list 1 peer; `POST /mine` returns `403` and `POST /transactions` validates
+  signed transactions (`400` on empty JSON). The peer hostname did not resolve
+  from the maintainer machine when probed just before posting, so the relays
+  have not synced yet; the relay retries configured peers automatically. The
+  registry [`relays.json`](relays.json) remains at 1 relay until the second
+  relay is live and verified. The peer test is an independent community relay
+  arrangement, not a partnership, endorsement, funding, or listing/price claim.
 - **Second-relay peer test (2026-12-23 email + Discussion #3):** replied by email
   to `GriZZtheBiRd`'s 2026-12-22 message (URL kept private) and posted a status
   note in Discussion #3:
@@ -206,7 +227,9 @@ intentionally easy proof-of-work, experimental currency and not an investment.
   `POST /transactions` (`201`/`400`/`429`, default 60/min) while `POST /mine`
   stays `403`, and that the operator's v0.7.3 relay returning `403` on
   `POST /transactions` does not block block peering through `POST /blocks`.
-  Registry stays at 1 relay and the URL stays private.
+  Registry stays at 1 relay and the URL stays private. (Superseded on 2026-12-24:
+  the peer address was attached and is now publicly visible at `/api/peers`;
+  the registry remains at 1 relay.)
 - **Second-relay peer test (2026-12-22):** replied to `GriZZtheBiRd`'s
   independent relay offer in Discussion #3:
   https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20622438

@@ -95,7 +95,7 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-23:** v0.7.5 is live with release notes, Windows binaries,
+**Status on 2026-12-24:** v0.7.5 is live with release notes, Windows binaries,
 the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
 v0.7.5 with the Send-page Node selector, public-relay transaction acceptance,
 and the shipping snapshot (32,731 blocks, 1,636,550 RVC, mempool 0; refresh
@@ -106,26 +106,34 @@ because the in-app browser is signed out of `@RevoCoinRVC`; the account owner
 needs to sign in before posting the draft in the short announcement thread
 below. A Bitcoin Talk update reply is pending because the login requires the
 account owner to complete the human hCaptcha check. The second-relay peer test
-with independent operator `GriZZtheBiRd` received the operator's planned HTTPS
-address by email on 2026-12-22; the URL stays private, the relay is offline until
-the operator's go-ahead, and the registry still lists only the single maintainer
-relay. Replied by email and in Discussion #3
-(https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20666626)
-on 2026-12-23: the peer was not attached yet because a v0.7.5 public relay
-publishes configured outbound peers at `GET /api/peers`; waiting for the
-operator's HTTPS verification and go-ahead (or an explicit OK to show it at
-`/api/peers` sooner). The operator configured v0.7.3 where
-`POST /transactions` returns `403`, while v0.7.5 validates signed transactions
-(`201`/`400`/`429`) and keeps `POST /mine` at `403`. The Reddit community and launch post remain deferred until
-`u/RevoCoinRVC` is old enough - do not retry in a loop. An inbound directory
-pitch (Chainquiry, issue #1) was answered 2026-12-17: no paid listing or
-sponsored package; the issue was closed. For usage numbers read
-[`STATUS.md`](STATUS.md) and refresh `/status` before quoting them: the latest
-weekly log (2026-12-23, height 32,740) showed 1 listed relay (0 independent
-relays live), 15 confirmed non-coinbase transactions, and 6 mining payout
-addresses: 1 maintainer (`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm`), 1 publicly
-confirmed independent (`aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT`, `GriZZtheBiRd`,
-confirmed in issue #5 on 2026-12-20), and 4 with unverified/unattributed owners
+with independent operator `GriZZtheBiRd` (Christoph Gergen) moved forward on
+2026-12-24: their planned HTTPS relay address, received by email on 2026-12-22,
+is now attached as the maintainer relay's outbound `--peer`, and the relay was
+restarted. Commit `24adffc` lets `scripts/relay-watchdog.ps1` forward the peer
+without storing the URL in the repo. Because v0.7.5 publishes configured
+outbound peers at `GET /api/peers`, the peer URL is now publicly visible there;
+it was not posted in Discussion #3 or email. Confirmed in Discussion #3
+(https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20693230)
+at 11:32:08 UTC and by email reply to the operator around 11:35 UTC, with a
+snapshot of height 33,117, mempool 2, wallet-free `--public` mode, local and
+public `/api/peers` listing 1 peer, `POST /mine` returning `403`, and `POST
+/transactions` validating signed transactions (`400` on empty JSON). The
+operator's relay was still offline at posting and its hostname did not resolve
+from the maintainer machine, so no peer sync has run yet and the registry still
+lists only the single maintainer relay. The operator configured v0.7.3 where
+`POST /transactions` returns `403`; that does not block block peering through
+`POST /blocks`. The peer test is an independent community relay arrangement, not
+a partnership, endorsement, funding, or listing/price claim. The Reddit
+community and launch post remain deferred until `u/RevoCoinRVC` is old enough -
+do not retry in a loop. An inbound directory pitch (Chainquiry, issue #1) was
+answered 2026-12-17: no paid listing or sponsored package; the issue was closed.
+For usage numbers read [`STATUS.md`](STATUS.md) and refresh `/status` before
+quoting them: the latest weekly log (2026-12-23, height 32,740) showed 1 listed
+relay (0 independent relays live), 15 confirmed non-coinbase transactions, and 6
+mining payout addresses: 1 maintainer
+(`aMXAqyxWH3mGRJJwSpW5aXbhEXNXeReKCm`), 1 publicly confirmed independent
+(`aD8HqWnZdjaRJsY4VQ7dTX9RtSn1ebjbAT`, `GriZZtheBiRd`, confirmed in issue #5 on
+2026-12-20), and 4 with unverified/unattributed owners
 (`a3HaW6PkF462BU1NchJk59g2Vmc4A6TQmt`, `aALiFmRDfcqRYNLxVtWYFboceoER3xXG4g`,
 `aByaHKFVs4wa6CfzmEkSXNnpaFsFqBj3tP`, `a3m7Cb8zcoF7c1rVvvYX5fhnqGUrymPrrG`).
 The next weekly log is due around 2026-12-30. Release update details are in
