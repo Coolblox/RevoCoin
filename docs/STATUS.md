@@ -13,6 +13,20 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Status (2026-12-25):** v0.7.6 is published with pending-locked wallet balances
+and the single-transaction size cap. The maintainer relay and explorer restarted
+on v0.7.6 with the same 15 pending mempool transactions, and relay, explorer,
+and site lookups now report pending-locked coins. Snapshot at writing: height
+34,388, supply 1,719,400 RVC, mempool 15, wallet-free public relay, 1 listed
+relay and 0 independent relays in the registry. The configured peer relay's
+read endpoints answered with the same height and tip but a mempool of 0; formal
+peer checks and the operator's go-ahead are still pending, so the peer URL stays
+out of the repository and the registry stays at 1. The peer test is an
+independent community relay arrangement, not a partnership, endorsement,
+funding, or listing/price claim. RVC has no exchange listing, no reliable price,
+unaudited software, intentionally easy proof-of-work, and is experimental
+currency, not an investment.
+
 **Status (2026-12-24):** The maintainer relay attached the independent operator
 `GriZZtheBiRd`'s planned HTTPS relay as its outbound `--peer` (commit `24adffc`),
 restarted with the peer preserved by the local watchdog task, and confirmed the

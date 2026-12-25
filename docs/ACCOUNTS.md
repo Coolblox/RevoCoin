@@ -1,6 +1,6 @@
 # Official accounts and profile kit
 
-Status on 2026-12-24. This file records public account information only. Passwords,
+Status on 2026-12-25. This file records public account information only. Passwords,
 authenticator secrets, and backup codes are **not** stored in this repository.
 
 ## Created accounts
@@ -149,6 +149,31 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **v0.7.6 (2026-12-25):** GitHub release published:
+  https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6 (tag `v0.7.6`,
+  commit `f5f7684`; assets `revocoin.exe`, `revocoin_tests.exe`,
+  `revocoin-qt-windows-x64.zip`, and `SHA256SUMS.txt`; published 10:14:45 UTC;
+  remote checksums match `dist/SHA256SUMS.txt`). The release covers pending
+  payments locking their inputs out of spendable balance, the 100,000-byte
+  transaction size cap (670 inputs / 33,500 RVC including fee with 50 RVC
+  coinbase outputs), pending-aware relay/explorer/site lookups, clearer Qt
+  Send/Overview/Activity wording, and `--fee 0` in the C++ CLI and Qt. Pinned
+  issue #2 was updated to v0.7.6 (https://github.com/Coolblox/RevoCoin/issues/2)
+  with the shipping snapshot: 34,388 blocks, 1,719,400 RVC, mempool 15. The live
+  relay and explorer restarted on v0.7.6 with the same 15 pending mempool
+  transactions and the configured outbound peer preserved.
+  - No X update posts yet: the in-app browser is signed out of `@RevoCoinRVC`;
+    the account owner needs to sign in before posting. Draft copy is in
+    [`OUTREACH.md`](OUTREACH.md) under the short announcement thread.
+  - A Bitcoin Talk update reply is not posted yet: signing in requires the
+    account owner to complete the human hCaptcha check. Do not bypass it.
+  - Peer test: the configured outbound peer's `/health` and `/status` answered
+    at writing with the same height and tip (34,388, mempool 0) and matching
+    genesis. Formal peer checks and the operator's go-ahead are still pending,
+    so the registry remains at 1 relay. The peer URL is public at
+    `GET /api/peers` and is not recorded in the repo. The peer test is an
+    independent community relay arrangement, not a partnership, endorsement,
+    funding, or listing/price claim.
 - **v0.7.5 (2026-12-23):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.5 (tag `v0.7.5`,
   commit `527bbd3`; assets `revocoin.exe`, `revocoin_tests.exe`,
