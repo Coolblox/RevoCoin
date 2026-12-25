@@ -701,18 +701,30 @@
     const height = Number(statusDoc.height);
     const nextHeight = height + 1;
     const balance = Number(balanceDoc.balance);
+    const relayNumber = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+    const relaySpendable = relayNumber(balanceDoc.spendable);
+    const relayPending = relayNumber(balanceDoc.pendingLocked);
+    const relayImmature = relayNumber(balanceDoc.immature);
     const coins = utxosDoc.filter((coin) => coin
       && typeof coin.amount === 'number'
       && typeof coin.height === 'number');
-    let spendable = 0;
+    let maturitySpendable = 0;
+    let pendingFromCoins = 0;
     const entries = coins.map((coin) => {
+      const pending = coin.pendingSpent === true;
       const mature = !coin.coinbase || nextHeight - coin.height >= COINBASE_MATURITY;
-      if (mature) spendable += coin.amount;
-      return { ...coin, mature, maturesAt: coin.height + COINBASE_MATURITY };
+      if (pending) pendingFromCoins += coin.amount;
+      else if (mature) maturitySpendable += coin.amount;
+      return { ...coin, pending, mature, maturesAt: coin.height + COINBASE_MATURITY };
     }).sort((left, right) => right.height - left.height || right.amount - left.amount);
-    const immature = Math.max(0, balance - spendable);
+    const pendingLocked = relayPending ?? pendingFromCoins;
+    // Current relays report the pending lock directly.  Older relays only know
+    // coinbase maturity, so fall back to computing spendable from the UTXO list.
+    const spendable = relaySpendable ?? maturitySpendable;
+    const immature = relayImmature ?? Math.max(0, balance - maturitySpendable - pendingFromCoins);
     setText('lookup-balance', `${formatRvc(balance)} RVC`);
     setText('lookup-spendable', `${formatRvc(spendable)} RVC`);
+    setText('lookup-pending', `${formatRvc(pendingLocked)} RVC`);
     setText('lookup-immature', `${formatRvc(immature)} RVC`);
     setText('lookup-utxos', formatCount(entries.length));
 
@@ -742,7 +754,10 @@
         typeCell.textContent = coin.coinbase ? 'coinbase' : 'regular';
         const statusCell = document.createElement('td');
         const pill = document.createElement('span');
-        if (coin.mature) {
+        if (coin.pending) {
+          pill.className = 'pill pending';
+          pill.textContent = 'pending spend · locked';
+        } else if (coin.mature) {
           pill.className = `pill ${coin.coinbase ? 'mature' : 'spendable'}`;
           pill.textContent = coin.coinbase ? 'mature' : 'spendable';
         } else {

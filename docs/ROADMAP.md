@@ -222,6 +222,27 @@ does not claim a market price, adoption, or an audit.
   block; failed or cancelled attempts leave the caller's chain untouched. The
   Qt mining result lists each dropped txid and reason.
 
+### v0.7.6 — Pending-locked balances and transaction size cap
+
+- C++ and JavaScript wallets exclude coins spent by mempool transactions from
+  `spendable` balance and coin selection, alongside immature coinbase rewards.
+  Confirmed balances stay unchanged until a block includes the pending payment.
+- Coin selection budgets 149 bytes per signed input under the 100,000-byte
+  transaction limit, so one payment output plus change fits at most 670 inputs
+  (33,500 RVC including fee when spending 50 RVC coinbase outputs). Insufficient
+  spendable balance and too-large payments report distinct messages.
+- The Qt Send page shows `Spendable`, `Locked`, and `Max one payment (incl.
+  fee)`; **Max** and send prechecks respect the size cap; pending status says it
+  confirms only when a block includes it, and Overview/Activity label locked
+  inputs.
+- Relay and explorer reads report pending locks: `GET /balance` and
+  `/balance/:address` return `balance`, `spendable`, `pendingLocked`, and
+  `immature`; `GET /utxos/:address` marks each coin with `pendingSpent`;
+  `GET /api/address/:address` returns the same summary and annotated UTXOs. The
+  static site lookup adds **Locked by pending** and a `pending spend · locked`
+  pill, with a maturity-only fallback for older relays.
+- C++ CLI and Qt accept `--fee 0` or an omitted fee through `parse_fee`.
+
 Next up:
 
 - Better mempool policy: minimum fee, replacement rules, eviction.

@@ -103,18 +103,26 @@ The Qt 6 wallet is a full local client, not a mockup:
 - Payment requests (`revocoin:<address>?amount=…&label=…`) that the Send page
   parses directly.
 - Contacts, payment confirmation, fee control, and spendable-balance checks that
-  explain coinbase maturity.
+  explain coinbase maturity and pending-payment locks.
 - Local mining, peer sync, block and transaction broadcast over HTTP, and
   activity export to CSV.
+- Size-capped coin selection: one payment fits in a single transaction, and the
+  Send page shows `Spendable`, `Locked`, and `Max one payment (incl. fee)`.
 - An optional market feed. It is off by default and shows `—` until you configure
   a real HTTPS JSON quote; the wallet never invents a price.
 
 Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
 a payment and wait for a miner to include it. The Send page has a **Node**
 selector that broadcasts the signed transaction only to the chosen peer; public
-relays accept transactions into their mempool. **Mine 1 block** on the Network
-page stays available as a mining tool. You can set a passphrase when creating
-the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
+relays accept transactions into their mempool. A pending payment locks the coins
+it spends: they are subtracted from `Spendable` and listed under `Locked` until a
+block includes the payment, while the confirmed balance stays the same. Coin
+selection is capped to fit the 100,000-byte transaction limit, so `Max one
+payment (incl. fee)` can be less than `Spendable`; with 50 RVC coinbase outputs
+one transaction carries at most 670 inputs, or 33,500 RVC including fee. Send
+blocks an amount over either limit before broadcast. **Mine 1 block** on the
+Network page stays available as a mining tool. You can set a passphrase when
+creating the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
 stores state under Qt's per-user `AppDataLocation` (typically
 `%APPDATA%\RevoCoin\RevoCoin`). Pass `--demo` for an isolated test profile or
 `--data-dir PATH` to choose a profile directory.
@@ -209,13 +217,15 @@ HTML pages:
 - `/` and `/explorer` — dashboard, latest blocks, mempool
 - `/block/:height` or `/block/:hash` — block detail
 - `/tx/:txid` — transaction detail, inputs, outputs, fee
-- `/address/:address` — balance, spendable balance, UTXOs, activity
+- `/address/:address` — balance, spendable balance, pending lock, immature
+  value, UTXOs, activity
 - `/search?q=...` — block, transaction, or address search
 
 JSON endpoints:
 
 - `GET /status`, `GET /chain`, `GET /mempool`, `GET /health`
-- `GET /balance/:address`, `GET /utxos/:address`
+- `GET /balance/:address` — `balance`, `spendable`, `pendingLocked`, `immature`
+- `GET /utxos/:address` — confirmed coins, each with `pendingSpent`
 - `GET /api/block/:id`, `GET /api/tx/:id`, `GET /api/address/:address`
 - `GET /api/peers`
 - `POST /transactions`, `POST /blocks`, `POST /mine` (writable only; a public
@@ -282,10 +292,14 @@ deployment includes a branded 404 page, a sitemap, a web manifest, and a
 
 The page is static by design: GitHub Pages cannot host a node. To show live
 network data without baking a personal hostname into the repository, append
-`?relay=https://your-relay.example.com` to the URL. The live panel only calls
-`GET /status`. The committed [`site/config.js`](site/config.js) keeps an empty
-`relay`; use a named tunnel such as Tailscale Funnel or a stable VPS relay for the
-permanent link. See [docs/FREE.md](docs/FREE.md) for the $0 relay path.
+`?relay=https://your-relay.example.com` to the URL. The live panel calls
+`GET /status`; the optional address lookup calls `GET /balance/<address>` and
+`GET /utxos/<address>` and shows the pending lock as a **Locked by pending**
+stat and a `pending spend · locked` pill. Against an older relay without the
+pending fields it falls back to maturity-only spendable. The committed
+[`site/config.js`](site/config.js) keeps an empty `relay`; use a named tunnel
+such as Tailscale Funnel or a stable VPS relay for the permanent link. See
+[docs/FREE.md](docs/FREE.md) for the $0 relay path.
 
 To regenerate the social card and the README screenshot after editing the site,
 run `npm run assets`. It uses a locally installed Edge or Chrome in headless
@@ -448,13 +462,21 @@ from any derived address and sends change to the next receive address, so the
 wallet advances its receive index after every payment. `wallet seed` prints the
 32-byte seed that restores the whole chain; treat it like the wallet itself.
 
+Spending uses only mature coins that are not already locked by a pending
+payment. Coin selection is capped so the signed transaction fits the
+100,000-byte limit: 670 inputs with one payment output plus change (33,500 RVC
+including fee when spending 50 RVC coinbase outputs). `wallet info` and
+`balance` print `Spendable` and `Max single payment (incl. fee)`; `--fee` may be
+omitted or set to `0`.
+
 Other commands:
 
 - `selftest` runs crypto, mining, maturity, spending, and persistence checks.
-- `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address`,
-  `/utxos/:address`, and `/api/peers`, plus `POST /transactions`, `/blocks`, and
-  `/mine`. It binds to `127.0.0.1` by default; use `--read-only` to disable every
-  mutation, or `--public` to accept validated transactions and finished blocks
+- `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address` (with
+  `spendable`, `pendingLocked`, and `immature`), `/utxos/:address` (with
+  `pendingSpent` per coin), and `/api/peers`, plus `POST /transactions`,
+  `/blocks`, and `/mine`. It binds to `127.0.0.1` by default; use `--read-only`
+  to disable every mutation, or `--public` to accept validated transactions and finished blocks
   with per-client rate limits while keeping `/mine` local-only.
   `--trust-proxy` enables `CF-Connecting-IP`/`X-Forwarded-For` rate-limit keys;
   `--rate-limit`, `--block-rate-limit`, and `--tx-rate-limit` tune the public
@@ -496,6 +518,9 @@ node src/cli.js start --public --port 28446 --data data/public-relay.json
 
 `--peer URL` may be repeated when starting a node. `--passphrase` (or
 `REVOCOIN_PASSPHRASE`) encrypts a wallet with scrypt and AES-256-GCM.
+`send` uses the same pending-aware, size-capped coin selection as C++:
+pending payments lock their inputs out of `spendable`, and `wallet info` prints
+`Spendable` and `Max single payment (incl. fee)` for single-key and HD wallets.
 
 `mine --node URL` fetches and validates the relay's chain, mines locally, and
 submits only the finished block. `--blocks 0` mines until interrupted, and

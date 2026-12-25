@@ -445,6 +445,7 @@ cmake --build build --config Release</code></pre>
           <div class="lookup-cards">
             <div class="lookup-stat"><span class="lookup-stat-label">Confirmed balance</span><strong id="lookup-balance">—</strong></div>
             <div class="lookup-stat"><span class="lookup-stat-label">Spendable now</span><strong id="lookup-spendable">—</strong></div>
+            <div class="lookup-stat"><span class="lookup-stat-label">Locked by pending</span><strong id="lookup-pending">—</strong></div>
             <div class="lookup-stat"><span class="lookup-stat-label">Immature</span><strong id="lookup-immature">—</strong></div>
             <div class="lookup-stat"><span class="lookup-stat-label">UTXOs</span><strong id="lookup-utxos">—</strong></div>
           </div>
@@ -454,7 +455,7 @@ cmake --build build --config Release</code></pre>
               <tbody id="lookup-utxo-body"></tbody>
             </table>
           </div>
-          <p class="lookup-note">Spendable uses the node's coinbase maturity rule: a coinbase output can be spent when <code>height + 1 − output height ≥ 100</code>. Confirmed balances exclude mempool spends until a block confirms them.</p>
+          <p class="lookup-note">Spendable now excludes immature coinbase rewards and inputs locked by pending payments. A coinbase output can be spent when <code>height + 1 − output height ≥ 100</code>. Pending spends stay locked and confirmed balances stay unchanged until a block includes them; relays that do not report pending locks show spendable by maturity only.</p>
         </div>
         <p class="lookup-note">No relay yet? Append <code>?relay=https://relay.example.com</code> to this page or use the live link above. Address validation still works offline.</p>
       </div>

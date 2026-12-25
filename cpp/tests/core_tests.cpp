@@ -96,6 +96,8 @@ void amount_roundtrip() {
     require(parse_amount("0.00000001") == 1, "one atomic unit");
     require(parse_amount("21000000") == MAX_MONEY, "maximum amount");
     require(format_amount(parse_amount("12.34567890")) == "12.34567890", "amount formatting");
+    require(parse_fee("0") == 0 && parse_fee("0.0") == 0 && parse_fee("  ") == 0, "zero fee");
+    require(parse_fee("0.001") == parse_amount("0.001"), "positive fee");
     bool rejected = false;
     try {
         parse_amount("-1");
@@ -511,6 +513,201 @@ void hd_payment_across_addresses() {
     require(chain.validate_chain(&error), "chain invalid after HD payment: " + error);
 }
 
+void expect_error(auto&& action, const std::string& expected) {
+    bool rejected = false;
+    std::string message;
+    try {
+        action();
+    } catch (const std::exception& exception) {
+        rejected = true;
+        message = exception.what();
+    }
+    require(rejected, "expected rejection: " + expected);
+    require(message == expected, "unexpected error: " + message);
+}
+
+void pending_spends_leave_spendable() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(alice.address());
+    require(chain.balance(alice.address()) == 101 * INITIAL_SUBSIDY, "wrong starting balance");
+    require(chain.spendable_balance(alice.address()) == 2 * INITIAL_SUBSIDY, "wrong starting spendable balance");
+    require(chain.spendable_coins(alice.address()).size() == 2, "expected two mature coinbase coins");
+
+    const auto first = create_transaction(chain, alice, {{bob.address(), 10 * COIN}}, 100'000);
+    std::string error;
+    require(chain.submit_transaction(first, &error), "first pending payment rejected: " + error);
+    require(first.inputs.size() == 1, "first payment should use one coin");
+    require(chain.balance(alice.address()) == 101 * INITIAL_SUBSIDY, "pending spend changed confirmed balance");
+    require(chain.spendable_balance(alice.address()) == INITIAL_SUBSIDY, "pending spend did not lock its input");
+    require(chain.spendable_coins(alice.address()).size() == 1, "pending input stayed in coin selection");
+    require(!(chain.spendable_coins(alice.address()).front().first == first.inputs.front().previous_output),
+            "pending output was offered for selection again");
+
+    expect_error([&] {
+        (void)create_transaction(chain, alice, {{bob.address(), 60 * COIN}}, 100'000);
+    }, "not enough spendable balance: 50.00000000 RVC is spendable (coinbase rewards mature after 100 "
+       "blocks and pending payments lock their inputs)");
+
+    const auto second = create_transaction(chain, alice, {{bob.address(), 20 * COIN}}, 200'000);
+    require(second.inputs.size() == 1, "second payment should use the remaining coin");
+    require(!(second.inputs.front().previous_output == first.inputs.front().previous_output),
+            "second payment reused the pending input");
+    require(chain.submit_transaction(second, &error), "second pending payment rejected: " + error);
+    require(chain.spendable_balance(alice.address()) == 0, "pending spends left spendable coins");
+    require(chain.spendable_coins(alice.address()).empty(), "pending spends left selectable coins");
+    expect_error([&] {
+        (void)create_transaction(chain, alice, {{bob.address(), COIN}}, 0);
+    }, "not enough spendable balance: 0.00000000 RVC is spendable (coinbase rewards mature after 100 "
+       "blocks and pending payments lock their inputs)");
+
+    const auto block = chain.mine(alice.address());
+    require(block.transactions.size() == 3, "mined block did not include both pending payments");
+    require(chain.mempool().empty(), "confirmed payments stayed in the mempool");
+    require(chain.balance(bob.address()) == 30 * COIN, "payments did not reach the destination");
+    require(chain.balance(alice.address()) == 5070 * COIN, "wallet balance after confirmation is wrong");
+    require(chain.spendable_balance(alice.address()) == 11'999'700'000LL,
+            "spendable balance after confirmation is wrong");
+    require(chain.validate_chain(&error), "chain invalid after pending spends confirmed: " + error);
+}
+
+void transaction_selection_respects_size_limit() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(alice.address());
+    require(max_transaction_inputs(2) == 670, "unexpected input cap for two outputs");
+    require(max_transaction_inputs(MAX_TX_OUTPUTS + 1) == 0, "too many outputs should leave no room for inputs");
+
+    std::vector<Payment> split;
+    split.reserve(671);
+    for (int i = 0; i < 671; ++i) split.push_back({alice.address(), COIN / 100});
+    const auto split_transaction = create_transaction(chain, alice, split, 1000);
+    require(split_transaction.outputs.size() == 672, "split transaction outputs are wrong");
+    require(split_transaction.serialized_size() <= MAX_TX_BYTES, "split transaction exceeds the byte limit");
+    std::string error;
+    require(chain.submit_transaction(split_transaction, &error), "split transaction rejected: " + error);
+    chain.mine(alice.address());
+
+    require(chain.spendable_balance(alice.address()) == 14'999'999'000LL, "wrong spendable total after split");
+    require(chain.spendable_coins(alice.address()).size() == 674, "wrong coin count after split");
+    require(max_single_transaction_value(chain, alice.address()) == 14'995'999'000LL,
+            "wrong size-capped single payment maximum");
+
+    expect_error([&] {
+        (void)create_transaction(chain, alice, {{bob.address(), parse_amount("149.96")}}, 1000);
+    }, "transaction is too large: this payment needs more coins than fit in one transaction (maximum "
+       "149.95999000 RVC including fee; send a smaller amount)");
+    expect_error([&] {
+        (void)create_transaction(chain, alice, {{bob.address(), parse_amount("150")}}, 1000);
+    }, "not enough spendable balance: 149.99999000 RVC is spendable (coinbase rewards mature after 100 "
+       "blocks and pending payments lock their inputs)");
+
+    const auto maximum = create_transaction(chain, alice, {{bob.address(), parse_amount("149.95998")}}, 1000);
+    require(maximum.inputs.size() == 670, "maximum payment did not use the full input budget");
+    require(maximum.outputs.size() == 1, "maximum payment should not need change");
+    require(maximum.serialized_size() <= MAX_TX_BYTES, "maximum transaction exceeds the byte limit");
+    require(chain.submit_transaction(maximum, &error), "maximum payment rejected: " + error);
+    require(chain.mempool().size() == 1, "maximum payment did not enter the mempool");
+}
+
+void hd_pending_spends_leave_spendable() {
+    auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    const auto receive = wallet.address(0);
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(receive);
+    require(wallet.balance(chain) == 101 * INITIAL_SUBSIDY, "wrong HD starting balance");
+    require(wallet.spendable_balance(chain) == 2 * INITIAL_SUBSIDY, "wrong HD starting spendable balance");
+
+    std::uint32_t next = wallet.next_index();
+    const auto first = create_hd_transaction(chain, wallet, {{bob.address(), 10 * COIN}}, 100'000, &next);
+    require(next == 1, "HD change did not advance the receive index");
+    std::string error;
+    require(chain.submit_transaction(first, &error), "first pending HD payment rejected: " + error);
+    wallet.set_next_index(next);
+    require(wallet.balance(chain) == 101 * INITIAL_SUBSIDY, "pending HD spend changed confirmed balance");
+    require(wallet.spendable_balance(chain) == INITIAL_SUBSIDY, "pending HD spend did not lock its input");
+    require(max_single_transaction_value(chain, wallet) == INITIAL_SUBSIDY,
+            "HD single-payment maximum ignored the pending lock");
+
+    expect_error([&] {
+        (void)create_hd_transaction(chain, wallet, {{bob.address(), 60 * COIN}}, 100'000, &next);
+    }, "not enough spendable balance: 50.00000000 RVC is spendable (coinbase rewards mature after 100 "
+       "blocks and pending payments lock their inputs)");
+
+    const auto second = create_hd_transaction(chain, wallet, {{bob.address(), 20 * COIN}}, 200'000, &next);
+    require(next == 2, "second HD change did not advance the receive index");
+    require(first.inputs.size() == 1 && second.inputs.size() == 1, "HD payments should use one coin each");
+    require(!(second.inputs.front().previous_output == first.inputs.front().previous_output),
+            "second HD payment reused the pending input");
+    require(chain.submit_transaction(second, &error), "second pending HD payment rejected: " + error);
+    wallet.set_next_index(next);
+    require(wallet.spendable_balance(chain) == 0, "pending HD spends left spendable coins");
+    require(max_single_transaction_value(chain, wallet) == 0, "pending HD spends left a payment maximum");
+
+    const auto block = chain.mine(receive);
+    require(block.transactions.size() == 3, "mined block did not include both HD payments");
+    require(chain.mempool().empty(), "confirmed HD payments stayed in the mempool");
+    require(chain.balance(bob.address()) == 30 * COIN, "HD payments did not reach the destination");
+    require(chain.balance(wallet.address(1)) == 2'999'800'000LL, "HD change did not land on index 1");
+    require(wallet.balance(chain) == 5070 * COIN, "HD wallet balance after confirmation is wrong");
+    require(wallet.spendable_balance(chain) == 11'999'700'000LL,
+            "HD spendable balance after confirmation is wrong");
+    require(max_single_transaction_value(chain, wallet) == 11'999'700'000LL,
+            "HD single-payment maximum after confirmation is wrong");
+    require(chain.validate_chain(&error), "chain invalid after HD payments confirmed: " + error);
+}
+
+void hd_transaction_selection_respects_size_limit() {
+    auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    const auto receive = wallet.address(0);
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(receive);
+
+    std::vector<Payment> split;
+    split.reserve(671);
+    for (int i = 0; i < 671; ++i) split.push_back({receive, COIN / 100});
+    std::uint32_t next = wallet.next_index();
+    const auto split_transaction = create_hd_transaction(chain, wallet, split, 1000, &next);
+    require(next == 1, "split HD payment did not advance the receive index");
+    require(split_transaction.outputs.size() == 672, "HD split outputs are wrong");
+    require(split_transaction.serialized_size() <= MAX_TX_BYTES, "HD split transaction exceeds the byte limit");
+    std::string error;
+    require(chain.submit_transaction(split_transaction, &error), "HD split transaction rejected: " + error);
+    wallet.set_next_index(next);
+    chain.mine(receive);
+
+    require(wallet.spendable_balance(chain) == 14'999'999'000LL, "wrong HD spendable total after split");
+    require(max_single_transaction_value(chain, wallet) == 14'995'999'000LL,
+            "wrong size-capped HD single payment maximum");
+
+    expect_error([&] {
+        std::uint32_t probe = wallet.next_index();
+        (void)create_hd_transaction(chain, wallet, {{bob.address(), parse_amount("149.96")}}, 1000, &probe);
+    }, "transaction is too large: this payment needs more coins than fit in one transaction (maximum "
+       "149.95999000 RVC including fee; send a smaller amount)");
+    expect_error([&] {
+        std::uint32_t probe = wallet.next_index();
+        (void)create_hd_transaction(chain, wallet, {{bob.address(), parse_amount("150")}}, 1000, &probe);
+    }, "not enough spendable balance: 149.99999000 RVC is spendable (coinbase rewards mature after 100 "
+       "blocks and pending payments lock their inputs)");
+
+    std::uint32_t max_next = wallet.next_index();
+    const auto maximum = create_hd_transaction(
+        chain, wallet, {{bob.address(), parse_amount("149.95998")}}, 1000, &max_next);
+    require(maximum.inputs.size() == 670, "maximum HD payment did not use the full input budget");
+    require(maximum.outputs.size() == 1, "maximum HD payment should not need change");
+    require(max_next == wallet.next_index(), "payment without change advanced the receive index");
+    require(maximum.serialized_size() <= MAX_TX_BYTES, "maximum HD transaction exceeds the byte limit");
+    require(chain.submit_transaction(maximum, &error), "maximum HD payment rejected: " + error);
+    require(chain.mempool().size() == 1, "maximum HD payment did not enter the mempool");
+}
+
 void merkle_commitment() {
     const auto alice = KeyPair::generate();
     Blockchain chain;
@@ -791,6 +988,30 @@ void public_relay_accepts_transactions() {
             "public transaction response is missing the transaction id");
     require(chain.mempool().size() == 1 && chain.mempool().count(transaction.id()) == 1,
             "public relay did not keep the accepted transaction");
+
+    // Read endpoints report pending-spent inputs as locked rather than spendable.
+    httplib::Client reader("http://127.0.0.1:" + std::to_string(port));
+    const auto summary_response = reader.Get("/balance/" + alice.address());
+    require(summary_response && summary_response->status == 200, "relay did not serve /balance/:address");
+    const auto summary = nlohmann::json::parse(summary_response->body);
+    require(summary.at("balance") == 101 * INITIAL_SUBSIDY, "balance summary reported the wrong balance");
+    require(summary.at("spendable") == INITIAL_SUBSIDY, "balance summary counted a pending-spent coin");
+    require(summary.at("pendingLocked") == INITIAL_SUBSIDY, "balance summary missed the pending lock");
+    require(summary.at("immature") == 99 * INITIAL_SUBSIDY, "balance summary reported the wrong immature total");
+    const auto utxos_response = reader.Get("/utxos/" + alice.address());
+    require(utxos_response && utxos_response->status == 200, "relay did not serve /utxos/:address");
+    const auto utxos = nlohmann::json::parse(utxos_response->body);
+    int locked_count = 0;
+    for (const auto& coin : utxos) {
+        require(coin.contains("pendingSpent") && coin.at("pendingSpent").is_boolean(),
+                "relay UTXO is missing pendingSpent");
+        if (!coin.at("pendingSpent").get<bool>()) continue;
+        ++locked_count;
+        require(coin.at("txId") == hex(transaction.inputs.front().previous_output.txid) &&
+                    coin.at("outputIndex") == transaction.inputs.front().previous_output.index,
+                "relay marked the wrong UTXO as pending-spent");
+    }
+    require(utxos.size() == 101 && locked_count == 1, "relay UTXO list has the wrong pending lock");
 
     const auto duplicate = post("/transactions", encoded, "203.0.113.10");
     require(duplicate && duplicate->status == 400, "public relay accepted a duplicate transaction");
@@ -1362,6 +1583,10 @@ int main() {
     run("HD derivation vectors", hd_derivation_vectors);
     run("HD wallet roundtrip", hd_wallet_roundtrip);
     run("HD payment across addresses", hd_payment_across_addresses);
+    run("pending spends leave spendable", pending_spends_leave_spendable);
+    run("transaction selection respects size limit", transaction_selection_respects_size_limit);
+    run("HD pending spends leave spendable", hd_pending_spends_leave_spendable);
+    run("HD transaction selection respects size limit", hd_transaction_selection_respects_size_limit);
     run("payment request URIs", payment_request_roundtrip);
     run("market quote parsing", market_quote_parsing);
     run("chain import", chain_import_roundtrip);

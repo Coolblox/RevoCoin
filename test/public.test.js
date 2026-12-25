@@ -215,6 +215,19 @@ test('a public relay accepts signed transactions with a separate rate limit', as
   assert.equal(node.mempool.size, 1);
   assert.equal(node.mempool.has(accepted.txId), true);
 
+  // The relay reports the pending-spent coin as locked, not spendable.
+  let summary = await getJson(`${base}/balance/${alice.address}`);
+  assert.equal(summary.balance, 101 * INITIAL_SUBSIDY);
+  assert.equal(summary.spendable, INITIAL_SUBSIDY);
+  assert.equal(summary.pendingLocked, coin.amount);
+  assert.equal(summary.immature, 99 * INITIAL_SUBSIDY);
+  const relayUtxos = await getJson(`${base}/utxos/${alice.address}`);
+  assert.equal(relayUtxos.length, 101);
+  const locked = relayUtxos.filter((entry) => entry.pendingSpent);
+  assert.equal(locked.length, 1);
+  assert.equal(locked[0].txId, coin.txId);
+  assert.equal(locked[0].outputIndex, coin.outputIndex);
+
   response = await submitTx(transaction);
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /already known/);
@@ -465,6 +478,19 @@ test('the C++ public relay accepts transactions, blocks, and remote mining', {
     'C++ public relay did not keep the accepted transaction');
   await waitFor(() => node.mempool.size === 1,
     'JavaScript peer did not receive the transaction broadcast by the C++ relay');
+
+  // C++ relay balance and UTXO endpoints report the same pending lock.
+  const cppSummary = await getJson(`${cppUrl}/balance/${alice.address}`);
+  assert.equal(cppSummary.balance, baseHeight * INITIAL_SUBSIDY);
+  assert.equal(cppSummary.spendable, INITIAL_SUBSIDY);
+  assert.equal(cppSummary.pendingLocked, coin.amount);
+  assert.equal(cppSummary.immature, (baseHeight - 2) * INITIAL_SUBSIDY);
+  const cppUtxos = await getJson(`${cppUrl}/utxos/${alice.address}`);
+  assert.equal(cppUtxos.length, baseHeight);
+  const cppLocked = cppUtxos.filter((entry) => entry.pendingSpent);
+  assert.equal(cppLocked.length, 1);
+  assert.equal(cppLocked[0].txId, coin.txId);
+  assert.equal(cppLocked[0].outputIndex, coin.outputIndex);
 
   const block = node.mine(alice.address);
   response = await postJson(`${cppUrl}/blocks`, block);

@@ -253,6 +253,9 @@ test('the explorer serves blocks, transactions, addresses and search', async (t)
   assert.equal(response.status, 200);
   const addressJson = await response.json();
   assert.equal(addressJson.balance, 2 * INITIAL_SUBSIDY);
+  assert.equal(addressJson.spendable, 0);
+  assert.equal(addressJson.pendingLocked, 0);
+  assert.equal(addressJson.immature, 2 * INITIAL_SUBSIDY);
   assert.equal(addressJson.history.length, 2);
   assert.equal(addressJson.utxos.length, 2);
 
@@ -266,7 +269,16 @@ test('the explorer serves blocks, transactions, addresses and search', async (t)
   assert.equal(response.status, 404);
 
   response = await fetch(`${base}/balance/${alice.address}`);
-  assert.deepEqual(await response.json(), { balance: 2 * INITIAL_SUBSIDY });
+  assert.deepEqual(await response.json(), {
+    balance: 2 * INITIAL_SUBSIDY,
+    spendable: 0,
+    pendingLocked: 0,
+    immature: 2 * INITIAL_SUBSIDY,
+  });
+  response = await fetch(`${base}/utxos/${alice.address}`);
+  const utxosJson = await response.json();
+  assert.equal(utxosJson.length, 2);
+  assert.equal(utxosJson.every((coin) => coin.pendingSpent === false), true);
 
   response = await fetch(`${base}/mempool`);
   assert.deepEqual(await response.json(), []);
@@ -484,7 +496,44 @@ test('the explorer renders charts, QR codes, mempool fees, stats, and CSV export
   assert.match(addressPage, /Activity CSV/);
   assert.match(addressPage, /Address JSON/);
   assert.match(addressPage, /immature · matures at #/);
+  assert.match(addressPage, /50 RVC locked by pending/);
+  assert.match(addressPage, /4950 RVC immature/);
+  assert.match(addressPage, /1 locked by pending spends/);
   assert.match(addressPage, new RegExp(paymentId));
+
+  // The pending-spent coin is one of the oldest coinbases, so its row lives
+  // on the second UTXO page.  The JSON summary reports the same locked amount.
+  response = await fetch(`${base}/address/${alice.address}?upage=2`);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /pending spend · locked/);
+  response = await fetch(`${base}/api/address/${alice.address}`);
+  assert.equal(response.status, 200);
+  const pendingAddress = await response.json();
+  assert.equal(pendingAddress.balance, 101 * INITIAL_SUBSIDY);
+  assert.equal(pendingAddress.spendable, INITIAL_SUBSIDY);
+  assert.equal(pendingAddress.pendingLocked, INITIAL_SUBSIDY);
+  assert.equal(pendingAddress.immature, 99 * INITIAL_SUBSIDY);
+  assert.equal(pendingAddress.utxos.length, 101);
+  assert.equal(pendingAddress.utxos.filter((coin) => coin.pendingSpent).length, 1);
+
+  // The relay-style balance and UTXO endpoints expose the same pending lock.
+  response = await fetch(`${base}/balance/${alice.address}`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    balance: 101 * INITIAL_SUBSIDY,
+    spendable: INITIAL_SUBSIDY,
+    pendingLocked: INITIAL_SUBSIDY,
+    immature: 99 * INITIAL_SUBSIDY,
+  });
+  response = await fetch(`${base}/utxos/${alice.address}`);
+  assert.equal(response.status, 200);
+  const pendingUtxos = await response.json();
+  assert.equal(pendingUtxos.length, 101);
+  const lockedCoins = pendingUtxos.filter((coin) => coin.pendingSpent);
+  assert.equal(lockedCoins.length, 1);
+  assert.equal(lockedCoins[0].amount, INITIAL_SUBSIDY);
+  assert.equal(lockedCoins[0].txId, payment.inputs[0].txId);
+  assert.equal(lockedCoins[0].outputIndex, payment.inputs[0].outputIndex);
 
   // CSV exports.
   response = await fetch(`${base}/export/blocks.csv`);
@@ -604,6 +653,10 @@ test('the explorer renders charts, QR codes, mempool fees, stats, and CSV export
 
   response = await fetch(`${base}/api/address/${alice.address}`);
   const fullAddress = await response.json();
+  assert.equal(fullAddress.balance, parseAmount('5090'));
+  assert.equal(fullAddress.spendable, parseAmount('139.999'));
+  assert.equal(fullAddress.pendingLocked, 0);
+  assert.equal(fullAddress.immature, parseAmount('4950.001'));
   assert.equal(fullAddress.utxos.length, 102);
   assert.equal(fullAddress.history.length, 103);
   response = await fetch(`${base}/export/address/${alice.address}.csv`);

@@ -8,7 +8,7 @@ import { INITIAL_SUBSIDY, createWallet, parseAmount } from '../src/core.js';
 import { RevoNode } from '../src/node.js';
 import {
   DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
-  masterNode, parsePath, readHdWallet, receivePath, writeHdWallet,
+  hdWalletSummary, masterNode, parsePath, readHdWallet, receivePath, writeHdWallet,
 } from '../src/hd.js';
 
 test('HD derivation is deterministic and separates receive indexes', () => {
@@ -94,4 +94,62 @@ test('an HD wallet can spend coins received across derived addresses', () => {
   assert.equal(node.balance(receive.address), 102 * INITIAL_SUBSIDY - parseAmount('10'));
   assert.equal(node.validateChain(), true);
   assert.equal(node.height, 102);
+});
+
+test('HD pending spends leave spendable coins and report payment limits', () => {
+  const seed = Buffer.alloc(32, 11);
+  const receive = deriveReceiveWallet(seed, 0);
+  const node = new RevoNode();
+  for (let block = 0; block < 101; block += 1) node.mine(receive.address);
+  assert.equal(node.spendableBalance(receive.address), 2 * INITIAL_SUBSIDY);
+
+  const bob = createWallet();
+  const first = createHdPayment(
+    node, seed, { nextIndex: 0 }, bob.address, parseAmount('10'), parseAmount('0.001'),
+  );
+  assert.equal(first.nextIndex, 1);
+  assert.equal(first.changeAddress, receive.address);
+  node.addTransaction(first.transaction);
+
+  const pending = hdWalletSummary(node, seed, { nextIndex: 1 });
+  assert.equal(pending.balance, 101 * INITIAL_SUBSIDY);
+  assert.equal(pending.spendable, INITIAL_SUBSIDY);
+  assert.equal(pending.maxSingle, INITIAL_SUBSIDY);
+  assert.throws(
+    () => createHdPayment(node, seed, { nextIndex: 1 }, bob.address, parseAmount('60'), parseAmount('0.001')),
+    /not enough spendable balance: 50\.00000000 RVC is spendable/,
+  );
+
+  const second = createHdPayment(
+    node, seed, { nextIndex: 1 }, bob.address, parseAmount('20'), parseAmount('0.002'),
+  );
+  assert.equal(second.nextIndex, 2);
+  assert.equal(second.changeAddress, deriveReceiveWallet(seed, 1).address);
+  assert.equal(first.transaction.inputs.length, 1);
+  assert.equal(second.transaction.inputs.length, 1);
+  assert.notEqual(
+    `${first.transaction.inputs[0].txId}:${first.transaction.inputs[0].outputIndex}`,
+    `${second.transaction.inputs[0].txId}:${second.transaction.inputs[0].outputIndex}`,
+  );
+  node.addTransaction(second.transaction);
+
+  const noCoins = hdWalletSummary(node, seed, { nextIndex: 2 });
+  assert.equal(noCoins.balance, 101 * INITIAL_SUBSIDY);
+  assert.equal(noCoins.spendable, 0);
+  assert.equal(noCoins.maxSingle, 0);
+  assert.throws(
+    () => createHdPayment(node, seed, { nextIndex: 2 }, bob.address, parseAmount('1'), 0),
+    /not enough spendable balance: 0\.00000000 RVC is spendable/,
+  );
+
+  const block = node.mine(receive.address);
+  assert.equal(block.transactions.length, 3);
+  assert.equal(node.mempool.size, 0);
+  assert.equal(node.balance(bob.address), parseAmount('30'));
+  assert.equal(node.balance(deriveReceiveWallet(seed, 1).address), parseAmount('29.998'));
+  const confirmed = hdWalletSummary(node, seed, { nextIndex: 2 });
+  assert.equal(confirmed.balance, parseAmount('5070'));
+  assert.equal(confirmed.spendable, parseAmount('119.997'));
+  assert.equal(confirmed.maxSingle, parseAmount('119.997'));
+  assert.equal(node.validateChain(), true);
 });

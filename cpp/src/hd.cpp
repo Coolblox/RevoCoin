@@ -6,7 +6,6 @@
 #include <array>
 #include <fstream>
 #include <map>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -257,6 +256,29 @@ std::int64_t HdWallet::spendable_balance(const Blockchain& chain) const {
     return total;
 }
 
+std::int64_t max_single_transaction_value(const Blockchain& chain, const HdWallet& wallet,
+                                          std::size_t payment_outputs) {
+    if (payment_outputs == 0) throw std::invalid_argument("at least one payment output is required");
+    const auto max_inputs = max_transaction_inputs(payment_outputs + 1);
+    if (max_inputs == 0) return 0;
+    const auto next = wallet.next_index();
+    if (next > HD_HARDENED - HD_GAP_LIMIT) return 0;
+    std::vector<std::int64_t> amounts;
+    for (std::uint32_t index = 0; index < next + HD_GAP_LIMIT; ++index) {
+        for (const auto& [outpoint, coin] : chain.spendable_coins(wallet.address(index))) {
+            (void)outpoint;
+            amounts.push_back(coin.amount);
+        }
+    }
+    std::sort(amounts.begin(), amounts.end(), [](std::int64_t left, std::int64_t right) {
+        return left > right;
+    });
+    std::int64_t total = 0;
+    for (std::size_t i = 0; i < amounts.size() && i < max_inputs; ++i)
+        total = checked_add(total, amounts[i]);
+    return total;
+}
+
 SignedTransaction create_hd_transaction(const Blockchain& chain, const HdWallet& wallet,
                                         const std::vector<Payment>& payments, std::int64_t fee,
                                         std::uint32_t* next_index) {
@@ -276,25 +298,21 @@ SignedTransaction create_hd_transaction(const Blockchain& chain, const HdWallet&
         destinations.push_back({payment.address, *decoded});
         target = checked_add(target, payment.amount);
     }
+    if (payments.size() >= MAX_TX_OUTPUTS) throw std::invalid_argument("too many transaction outputs");
+
+    const auto max_inputs = max_transaction_inputs(payments.size() + 1);
+    if (max_inputs == 0) throw std::runtime_error("transaction is too large: output limit leaves no room for inputs");
 
     struct KeyEntry {
         KeyPair key;
         std::string address;
     };
     std::vector<KeyEntry> keys;
-    std::map<std::string, std::size_t> by_address;
     keys.reserve(next + HD_GAP_LIMIT);
     for (std::uint32_t index = 0; index < next + HD_GAP_LIMIT; ++index) {
         auto key = wallet.derive(index);
         auto address = key.address();
-        by_address[address] = keys.size();
         keys.push_back({std::move(key), std::move(address)});
-    }
-
-    std::set<OutPoint> spent;
-    for (const auto& [txid, transaction] : chain.mempool()) {
-        (void)txid;
-        for (const auto& input : transaction.inputs) spent.insert(input.previous_output);
     }
 
     struct Candidate {
@@ -303,29 +321,36 @@ SignedTransaction create_hd_transaction(const Blockchain& chain, const HdWallet&
         std::size_t key_index{};
     };
     std::vector<Candidate> candidates;
-    const auto next_height = chain.height() + 1;
+    std::int64_t total_spendable = 0;
     for (std::size_t key_index = 0; key_index < keys.size(); ++key_index) {
-        for (const auto& [outpoint, coin] : chain.coins_for_address(keys[key_index].address)) {
-            if (spent.contains(outpoint)) continue;
-            if (coin.coinbase &&
-                (next_height < coin.height || next_height - coin.height < COINBASE_MATURITY))
-                continue;
+        for (const auto& [outpoint, coin] : chain.spendable_coins(keys[key_index].address)) {
+            total_spendable = checked_add(total_spendable, coin.amount);
             candidates.push_back({outpoint, coin, key_index});
         }
     }
+    if (target > total_spendable)
+        throw std::runtime_error("not enough spendable balance: " + format_amount(total_spendable) +
+                                 " RVC is spendable (coinbase rewards mature after 100 blocks and pending "
+                                 "payments lock their inputs)");
     std::sort(candidates.begin(), candidates.end(), [](const Candidate& left, const Candidate& right) {
         return left.coin.amount > right.coin.amount;
     });
 
     std::vector<Candidate> selected;
     std::int64_t available = 0;
+    std::int64_t max_total = 0;
     for (const auto& candidate : candidates) {
-        selected.push_back(candidate);
-        available = checked_add(available, candidate.coin.amount);
-        if (available >= target) break;
+        if (selected.size() >= max_inputs) break;
+        max_total = checked_add(max_total, candidate.coin.amount);
+        if (available < target) {
+            selected.push_back(candidate);
+            available = checked_add(available, candidate.coin.amount);
+        }
     }
     if (available < target)
-        throw std::runtime_error("not enough spendable balance (coinbase rewards mature after 100 blocks)");
+        throw std::runtime_error("transaction is too large: this payment needs more coins than fit in one "
+                                 "transaction (maximum " + format_amount(max_total) +
+                                 " RVC including fee; send a smaller amount)");
 
     SignedTransaction transaction;
     transaction.version = 1;
@@ -347,6 +372,8 @@ SignedTransaction create_hd_transaction(const Blockchain& chain, const HdWallet&
 
     for (std::size_t i = 0; i < transaction.inputs.size(); ++i)
         transaction.inputs[i].signature = keys[selected[i].key_index].key.sign(transaction.signature_hash(i));
+    if (transaction.serialized_size() > MAX_TX_BYTES)
+        throw std::runtime_error("transaction is too large after signing; send a smaller amount");
 
     if (next_index != nullptr && change > 0) {
         if (next + 1 >= HD_HARDENED) throw std::runtime_error("wallet receive index is exhausted");

@@ -10,6 +10,7 @@ import {
   HALVING_INTERVAL,
   INITIAL_SUBSIDY,
   MAX_MONEY,
+  MAX_TX_OUTPUTS,
   POW_LIMIT_BITS,
   RETARGET_INTERVAL,
   TARGET_TIMESPAN,
@@ -33,6 +34,8 @@ import {
   hashToDisplay,
   isAddress,
   isCoinbase,
+  maxSingleTransactionValue,
+  maxTransactionInputs,
   medianTimePast,
   meetsTarget,
   merkleProof,
@@ -42,6 +45,7 @@ import {
   outpointKey,
   parseAmount,
   publicKeyHash,
+  selectSpendableCoins,
   serializeTransaction,
   sha256,
   signDigest,
@@ -269,6 +273,91 @@ test('coinbase rewards mature after 100 confirmation blocks', () => {
     validateTransaction(transaction, node.utxos, { height: 1 + COINBASE_MATURITY }).fee,
     1_000,
   );
+});
+
+test('pending spends lock their inputs and leave confirmed coins spendable', () => {
+  const alice = createWallet();
+  const bob = createWallet();
+  const node = new RevoNode();
+  for (let block = 0; block < 101; block += 1) node.mine(alice.address);
+  assert.equal(node.balance(alice.address), 101 * INITIAL_SUBSIDY);
+  assert.equal(node.spendableBalance(alice.address), 2 * INITIAL_SUBSIDY);
+  assert.equal(node.spendableUtxos(alice.address).length, 2);
+
+  const pay = (amount, fee) => {
+    const [coin] = node.spendableUtxos(alice.address).sort((left, right) => right.amount - left.amount);
+    const change = coin.amount - amount - fee;
+    const outputs = [{ address: bob.address, amount }];
+    if (change > 0) outputs.push({ address: alice.address, amount: change });
+    return signTransaction({
+      version: 1,
+      lockTime: 0,
+      inputs: [{ txId: coin.txId, outputIndex: coin.outputIndex, publicKey: alice.publicKey, signature: '' }],
+      outputs,
+    }, alice.privateKey);
+  };
+
+  const first = pay(parseAmount('10'), parseAmount('0.001'));
+  node.addTransaction(first);
+  const firstOutpoint = outpointKey(first.inputs[0].txId, first.inputs[0].outputIndex);
+  assert.equal(node.pendingSpentOutpoints().has(firstOutpoint), true);
+  assert.equal(node.balance(alice.address), 101 * INITIAL_SUBSIDY);
+  assert.equal(node.spendableBalance(alice.address), INITIAL_SUBSIDY);
+  assert.equal(node.spendableUtxos(alice.address).length, 1);
+  assert.equal(node.spendableUtxos(alice.address)
+    .some((coin) => outpointKey(coin.txId, coin.outputIndex) === firstOutpoint), false);
+  assert.throws(
+    () => selectSpendableCoins(node.spendableUtxos(alice.address), parseAmount('60') + parseAmount('0.001')),
+    /not enough spendable balance: 50\.00000000 RVC is spendable/,
+  );
+
+  const second = pay(parseAmount('20'), parseAmount('0.002'));
+  const secondOutpoint = outpointKey(second.inputs[0].txId, second.inputs[0].outputIndex);
+  assert.notEqual(secondOutpoint, firstOutpoint);
+  node.addTransaction(second);
+  assert.equal(node.spendableBalance(alice.address), 0);
+  assert.equal(node.spendableUtxos(alice.address).length, 0);
+  assert.equal(node.mempool.size, 2);
+
+  const block = node.mine(alice.address);
+  assert.equal(block.transactions.length, 3);
+  assert.equal(node.mempool.size, 0);
+  assert.equal(node.balance(bob.address), parseAmount('30'));
+  assert.equal(node.balance(alice.address), parseAmount('5070'));
+  assert.equal(node.spendableBalance(alice.address), parseAmount('119.997'));
+  assert.deepEqual(
+    node.spendableUtxos(alice.address).map((coin) => coin.amount).sort((left, right) => left - right),
+    [parseAmount('29.998'), parseAmount('39.999'), INITIAL_SUBSIDY].sort((left, right) => left - right),
+  );
+  assert.equal(node.validateChain(), true);
+});
+
+test('coin selection caps inputs by the transaction size limit and reports clear errors', () => {
+  assert.equal(maxTransactionInputs(2), 670);
+  assert.equal(maxTransactionInputs(MAX_TX_OUTPUTS + 1), 0);
+  const coins = [
+    { amount: 50 * COIN },
+    { amount: 50 * COIN },
+    { amount: parseAmount('43.28999') },
+    ...Array.from({ length: 671 }, () => ({ amount: COIN / 100 })),
+  ];
+  assert.equal(maxSingleTransactionValue(coins), parseAmount('149.95999'));
+  assert.throws(() => maxSingleTransactionValue(coins, 0), /at least one payment output is required/);
+  assert.throws(
+    () => selectSpendableCoins(coins, parseAmount('149.95999') + 1),
+    /transaction is too large: this payment needs more coins than fit in one transaction \(maximum 149\.95999000 RVC including fee; send a smaller amount\)/,
+  );
+  assert.throws(
+    () => selectSpendableCoins(coins, parseAmount('150')),
+    /not enough spendable balance: 149\.99999000 RVC is spendable \(coinbase rewards mature after 100 blocks and pending payments lock their inputs\)/,
+  );
+  const maximum = selectSpendableCoins(coins, parseAmount('149.95999'));
+  assert.equal(maximum.selected.length, 670);
+  assert.equal(maximum.available, parseAmount('149.95999'));
+  assert.equal(maximum.maxTotal, parseAmount('149.95999'));
+  assert.equal(maximum.totalSpendable, parseAmount('149.99999'));
+  assert.equal(maximum.maxInputs, 670);
+  assert.throws(() => selectSpendableCoins(coins, 1, MAX_TX_OUTPUTS), /output limit leaves no room for inputs/);
 });
 
 test('a mined chain reloads from its serialized node state', () => {

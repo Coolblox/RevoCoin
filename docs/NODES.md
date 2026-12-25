@@ -14,7 +14,9 @@ relay is a source, not an authority.
 
 A RevoCoin node is one process with one chain file. It can:
 
-- serve `/status`, `/chain`, `/mempool`, `/balance/:address`, and `/utxos/:address`;
+- serve `/status`, `/chain`, `/mempool`, `/balance/:address` (`balance`,
+  `spendable`, `pendingLocked`, `immature`), and `/utxos/:address` (each coin
+  includes `pendingSpent`);
 - validate and store blocks mined anywhere;
 - sync from peers with `--peer`.
 

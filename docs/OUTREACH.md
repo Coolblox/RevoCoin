@@ -1,6 +1,6 @@
 # Launch, listing, and liquidity execution plan
 
-This is the operator-facing checklist for turning the v0.7.5 release into real
+This is the operator-facing checklist for turning the v0.7.6 release into real
 usage and, eventually, a real market price. It contains no promises and no
 growth hacks. Every step below can be done honestly, and every template is
 written to be safe to send as-is.
@@ -23,12 +23,13 @@ regulators and scammers. The order matters.
 
 ## Phase 0 — what must exist before any outreach (this week)
 
-- [x] v0.7.5 is tagged and published with Windows binaries, the portable Qt ZIP,
-      and SHA-256 checksums (public relays validate signed transactions at
-      `POST /transactions` with a separate rate limit; Qt Send page **Node**
-      selector broadcasts only to the chosen peer; remote mining skips and
-      reports stale/conflicting pending payments instead of failing). Earlier
-      patch releases: v0.7.0–v0.7.4.
+- [x] v0.7.6 is tagged and published with Windows binaries, the portable Qt ZIP,
+      and SHA-256 checksums (pending payments lock their inputs out of
+      spendable balance; coin selection caps a payment at 670 inputs / 33,500
+      RVC with 50 RVC coins including fee; Qt Send shows Spendable, Locked, and
+      Max one payment; relay/explorer/site lookups report pending locks;
+      `--fee 0` works in the C++ CLI and Qt). Earlier patch releases:
+      v0.7.0–v0.7.5.
 - [ ] The portable Qt ZIP has been smoke-tested on a clean Windows machine. It
       has been verified on the maintainer PC only.
 - [x] GitHub description, topics, and homepage are set
@@ -86,8 +87,8 @@ ticker.
    (https://github.com/Coolblox/RevoCoin/discussions/7) - indexed in
    [`STATUS.md`](STATUS.md).
 4. **Fix friction fast.** The first ten users will find onboarding bugs. Ship
-   small patch releases (v0.7.2, v0.7.3, v0.7.4, v0.7.5, …) rather than sitting
-   on fixes.
+   small patch releases (v0.7.2, v0.7.3, v0.7.4, v0.7.5, v0.7.6, …) rather than
+   sitting on fixes.
 5. **Reach small merchant experiments.** Ask someone who already sells a small
    service or digital product to quote it in fiat and accept RVC at the day's
    reference rate. A real invoice is worth more than a logo wall.
@@ -306,11 +307,11 @@ also run your own node and submit blocks. Feedback and bug reports welcome.
 ### 3. X / short announcement thread
 
 ```text
-Maintainer post: RevoCoin v0.7.5 is out - public relays now accept validated
-signed transactions, and the Qt Send page has a Node selector so a payment goes
-only to the chosen node. Remote mining skips and reports stale or conflicting
-pending payments instead of failing. No premine, no token sale; every coin is
-mined.
+Maintainer post: RevoCoin v0.7.6 is out - pending payments now lock their
+inputs out of Spendable, and the Qt Send page shows what is spendable, what is
+locked, and the largest amount one transaction can carry. Relay, explorer, and
+site lookups now report pending-locked coins too. No premine, no token sale;
+every coin is mined.
 
 No exchange listing, no reliable price, unaudited software, intentionally easy
 proof-of-work, experimental currency, not an investment.

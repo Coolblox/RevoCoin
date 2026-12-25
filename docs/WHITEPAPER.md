@@ -1,6 +1,6 @@
 # RevoCoin: A Peer-to-Peer Electronic Cash System
 
-**Version 0.7.5 — December 2026**
+**Version 0.7.6 — December 2026**
 
 > RevoCoin is an independent, experimental peer-to-peer currency inspired by the
 > design of Bitcoin. It is not Bitcoin, does not connect to the Bitcoin network,

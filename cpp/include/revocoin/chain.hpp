@@ -130,7 +130,10 @@ public:
     }
 
     [[nodiscard]] std::int64_t balance(const std::string& address) const;
+    // Mature coins owned by the address that are not spent by a mempool
+    // transaction, sorted from largest to smallest for coin selection.
     [[nodiscard]] std::int64_t spendable_balance(const std::string& address) const;
+    [[nodiscard]] std::vector<std::pair<OutPoint, Coin>> spendable_coins(const std::string& address) const;
     [[nodiscard]] std::vector<std::pair<OutPoint, Coin>> coins_for_address(const std::string& address) const;
     [[nodiscard]] std::int64_t total_unspent() const;
 

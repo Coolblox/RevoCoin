@@ -945,16 +945,33 @@ std::int64_t Blockchain::balance(const std::string& address) const {
     return total;
 }
 
-std::int64_t Blockchain::spendable_balance(const std::string& address) const {
+std::vector<std::pair<OutPoint, Coin>> Blockchain::spendable_coins(const std::string& address) const {
     const auto decoded = decode_address(address);
-    if (!decoded.has_value()) return 0;
+    if (!decoded.has_value()) return {};
+    std::set<OutPoint> pending_spends;
+    for (const auto& [txid, transaction] : mempool_) {
+        (void)txid;
+        for (const auto& input : transaction.inputs) pending_spends.insert(input.previous_output);
+    }
     const auto next_height = height() + 1;
-    std::int64_t total = 0;
+    std::vector<std::pair<OutPoint, Coin>> result;
     for (const auto& [outpoint, coin] : utxos_) {
-        (void)outpoint;
         if (coin.pubkey_hash != *decoded) continue;
+        if (pending_spends.contains(outpoint)) continue;
         if (coin.coinbase && (next_height < coin.height || next_height - coin.height < COINBASE_MATURITY))
             continue;
+        result.push_back({outpoint, coin});
+    }
+    std::sort(result.begin(), result.end(), [](const auto& left, const auto& right) {
+        return left.second.amount > right.second.amount;
+    });
+    return result;
+}
+
+std::int64_t Blockchain::spendable_balance(const std::string& address) const {
+    std::int64_t total = 0;
+    for (const auto& [outpoint, coin] : spendable_coins(address)) {
+        (void)outpoint;
         total += coin.amount;
     }
     return total;

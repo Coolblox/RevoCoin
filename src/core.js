@@ -27,6 +27,69 @@ export const MAX_TX_OUTPUTS = 1_000;
 export const MAX_MEMPOOL_BYTES = 10_000_000;
 export const MAX_MEMPOOL_TRANSACTIONS = 5_000;
 
+// Conservative wire-size budgets for coin selection.  A signed input carries a
+// compressed public key (33 bytes) and a low-S DER signature (at most 71
+// bytes; 72 leaves a byte of headroom), so selection can guarantee a
+// transaction fits MAX_TX_BYTES before any signatures are created.  These
+// match TX_BASE_BYTES / TX_OUTPUT_BYTES / MAX_SIGNED_INPUT_BYTES in wallet.hpp.
+export const TX_BASE_BYTES = 16;
+export const TX_OUTPUT_BYTES = 28;
+export const MAX_SIGNED_INPUT_BYTES = 32 + 4 + 4 + 33 + 4 + 72;
+
+// Maximum inputs that fit in one transaction with the given output count.
+export function maxTransactionInputs(outputCount) {
+  if (!Number.isSafeInteger(outputCount) || outputCount < 0 || outputCount > MAX_TX_OUTPUTS) return 0;
+  const fixed = TX_BASE_BYTES + outputCount * TX_OUTPUT_BYTES;
+  if (fixed >= MAX_TX_BYTES) return 0;
+  return Math.min(MAX_TX_INPUTS, Math.floor((MAX_TX_BYTES - fixed) / MAX_SIGNED_INPUT_BYTES));
+}
+
+// Largest total input value (payment plus fee) that can move in one
+// transaction with `paymentOutputs` recipient outputs and optional change.
+export function maxSingleTransactionValue(coins, paymentOutputs = 1) {
+  if (!Number.isSafeInteger(paymentOutputs) || paymentOutputs < 1) {
+    throw new Error('at least one payment output is required');
+  }
+  const maxInputs = maxTransactionInputs(paymentOutputs + 1);
+  if (maxInputs === 0) return 0;
+  return [...coins]
+    .sort((left, right) => right.amount - left.amount)
+    .slice(0, maxInputs)
+    .reduce((total, coin) => total + coin.amount, 0);
+}
+
+// Largest-first coin selection capped at the number of inputs that fit in one
+// transaction.  Reports insufficient spendable balance separately from a
+// payment that is simply too large for a single transaction.
+export function selectSpendableCoins(coins, target, paymentOutputs = 1) {
+  if (!Number.isSafeInteger(target) || target <= 0) throw new Error('payment is out of range');
+  const maxInputs = maxTransactionInputs(paymentOutputs + 1);
+  if (maxInputs === 0) throw new Error('transaction is too large: output limit leaves no room for inputs');
+  const sorted = [...coins].sort((left, right) => right.amount - left.amount);
+  let totalSpendable = 0;
+  for (const coin of sorted) totalSpendable += coin.amount;
+  if (target > totalSpendable) {
+    throw new Error(`not enough spendable balance: ${formatAmount(totalSpendable)} RVC is spendable `
+      + '(coinbase rewards mature after 100 blocks and pending payments lock their inputs)');
+  }
+  const selected = [];
+  let available = 0;
+  let maxTotal = 0;
+  for (const coin of sorted) {
+    if (selected.length >= maxInputs) break;
+    maxTotal += coin.amount;
+    if (available < target) {
+      selected.push(coin);
+      available += coin.amount;
+    }
+  }
+  if (available < target) {
+    throw new Error('transaction is too large: this payment needs more coins than fit in one transaction '
+      + `(maximum ${formatAmount(maxTotal)} RVC including fee; send a smaller amount)`);
+  }
+  return { selected, available, maxInputs, totalSpendable, maxTotal };
+}
+
 export const ADDRESS_VERSION = 0x52;
 export const GENESIS_TIMESTAMP = 1_735_689_600;
 export const GENESIS_PREVIOUS_HASH = '00'.repeat(32);

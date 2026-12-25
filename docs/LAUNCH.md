@@ -59,12 +59,14 @@ To try the desktop wallet without touching an existing profile:
 
 ## Announcement template
 
-> RevoCoin v0.7.5 is an independent, fair-launch proof-of-work currency built
+> RevoCoin v0.7.6 is an independent, fair-launch proof-of-work currency built
 > from first principles: signed UTXO transactions, SHA-256d proof-of-work,
 > Merkle commitments, halving issuance, fees, a rebuilt Qt desktop wallet, a
 > C++20 node, a JavaScript reference implementation, a built-in explorer,
-> encrypted and HD wallets, peer sync, payment requests, and a wallet-free
-> public relay that accepts validated signed transactions and finished blocks.
+> encrypted and HD wallets, peer sync, payment requests, a wallet-free public
+> relay that accepts validated signed transactions and finished blocks, and
+> pending-aware wallet balances that lock pending payments' inputs until a block
+> includes them.
 >
 > It is a separate chain with its own genesis and address format. It does not
 > connect to Bitcoin. There was no premine: the genesis output is unspendable,

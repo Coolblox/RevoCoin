@@ -21,7 +21,7 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.5"
+#define REVOCOIN_VERSION "0.7.6"
 #endif
 
 namespace {
@@ -495,6 +495,8 @@ int main(int argc, char** argv) {
                         const auto chain = Blockchain::load(data_path);
                         std::cout << "Balance: " << format_amount(wallet.balance(chain)) << " RVC\n";
                         std::cout << "Spendable: " << format_amount(wallet.spendable_balance(chain)) << " RVC\n";
+                        std::cout << "Max single payment (incl. fee): "
+                                  << format_amount(max_single_transaction_value(chain, wallet)) << " RVC\n";
                     } else {
                         std::cout << "Balance: 0.00000000 RVC (no chain file yet)\n";
                     }
@@ -507,6 +509,8 @@ int main(int argc, char** argv) {
                         const auto chain = Blockchain::load(data_path);
                         std::cout << "Balance: " << format_amount(chain.balance(wallet.address())) << " RVC\n";
                         std::cout << "Spendable: " << format_amount(chain.spendable_balance(wallet.address())) << " RVC\n";
+                        std::cout << "Max single payment (incl. fee): "
+                                  << format_amount(max_single_transaction_value(chain, wallet.address())) << " RVC\n";
                     } else {
                         std::cout << "Balance: 0.00000000 RVC (no chain file yet)\n";
                     }
@@ -574,7 +578,7 @@ int main(int argc, char** argv) {
             const auto to = option(args, "--to");
             if (!is_valid_address(to)) throw std::invalid_argument("--to is not a valid RevoCoin address");
             const auto amount = parse_amount(option(args, "--amount"));
-            const auto fee = option(args, "--fee", "0").empty() ? 0 : parse_amount(option(args, "--fee", "0"));
+            const auto fee = parse_fee(option(args, "--fee", "0"));
             auto chain = Blockchain::load(data_path);
             SignedTransaction transaction;
             std::uint32_t next_receive = 0;
@@ -610,6 +614,8 @@ int main(int argc, char** argv) {
             const auto chain = load_or_create(data_path);
             std::cout << "Balance:   " << format_amount(chain.balance(address)) << " RVC\n";
             std::cout << "Spendable: " << format_amount(chain.spendable_balance(address)) << " RVC\n";
+            std::cout << "Max single payment (incl. fee): "
+                      << format_amount(max_single_transaction_value(chain, address)) << " RVC\n";
         } else {
             std::cerr << "Unknown command: " << command << "\n";
             usage();

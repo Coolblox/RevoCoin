@@ -270,15 +270,41 @@ export class RevoNode {
     return total;
   }
 
+  // Outpoints already spent by a transaction waiting in the mempool.  Those
+  // coins stay in the UTXO set until a block confirms the spend, but they must
+  // not be reported as spendable or selected again.
+  pendingSpentOutpoints() {
+    const spent = new Set();
+    for (const transaction of this.mempool.values()) {
+      for (const input of transaction.inputs) spent.add(outpointKey(input.txId, input.outputIndex));
+    }
+    return spent;
+  }
+
   spendableBalance(address) {
     const nextHeight = this.height + 1;
+    const pending = this.pendingSpentOutpoints();
     let total = 0;
-    for (const coin of this.utxos.values()) {
-      if (coin.address !== address) continue;
+    for (const [key, coin] of this.utxos) {
+      if (coin.address !== address || pending.has(key)) continue;
       if (coin.coinbase && (nextHeight < coin.height || nextHeight - coin.height < COINBASE_MATURITY)) continue;
       total += coin.amount;
     }
     return total;
+  }
+
+  // Mature UTXOs owned by the address that are not already spent by a pending
+  // transaction.  Callers sort and size-cap the result for coin selection.
+  spendableUtxos(address) {
+    const nextHeight = this.height + 1;
+    const pending = this.pendingSpentOutpoints();
+    return [...this.utxos.entries()]
+      .filter(([key, coin]) => coin.address === address && !pending.has(key) &&
+        (!coin.coinbase || (nextHeight >= coin.height && nextHeight - coin.height >= COINBASE_MATURITY)))
+      .map(([key, coin]) => {
+        const [id, index] = key.split(':');
+        return { ...coin, txId: id, outputIndex: Number(index) };
+      });
   }
 
   getUtxos(address) {

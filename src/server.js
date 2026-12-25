@@ -6,6 +6,7 @@ import {
   hashToDisplay,
   isAddress,
   isCoinbase,
+  outpointKey,
   serializeBlock,
   serializeTransaction,
   txId,
@@ -364,6 +365,7 @@ const page = (title, content, context = {}) => {
   .qr-card svg { display:block; width:142px; height:142px; }
   .qr-card span { display:block; margin-top:7px; color:#334155; font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
   .pill.mempool { background:var(--blue-soft); color:#9cc7ff; }
+  .pill.pending { background:var(--blue-soft); color:#9cc7ff; }
   .pill.spendable { background:var(--green-soft); color:var(--green); }
   .pill.immature { background:var(--accent-soft); color:#ffc477; }
   .pos { color:var(--green); }
@@ -797,13 +799,43 @@ function renderTransaction(node, identifier, context = {}) {
   `, context);
 }
 
-function renderAddress(node, address, context = {}, params = new URLSearchParams()) {
-  if (!isAddress(address)) return null;
+// Confirmed coins stay in the UTXO set until a block confirms a mempool spend,
+// so balance endpoints report both the locked inputs and what is actually
+// spendable now.  A coin is pending-spent when any mempool transaction uses it.
+function addressBalanceSummary(node, address) {
   const utxos = node.getUtxos(address);
-  const history = node.addressHistory(address);
+  const pendingSpent = node.pendingSpentOutpoints();
+  const entries = utxos.map((coin) => ({
+    ...coin,
+    pendingSpent: pendingSpent.has(outpointKey(coin.txId, coin.outputIndex)),
+  }));
+  let pendingLocked = 0;
+  let pendingCount = 0;
+  for (const coin of entries) {
+    if (!coin.pendingSpent) continue;
+    pendingLocked += coin.amount;
+    pendingCount += 1;
+  }
   const balance = node.balance(address);
   const spendable = node.spendableBalance(address);
-  const immature = balance - spendable;
+  return {
+    balance,
+    spendable,
+    pendingLocked,
+    pendingCount,
+    immature: Math.max(0, balance - spendable - pendingLocked),
+    utxos: entries,
+  };
+}
+
+function renderAddress(node, address, context = {}, params = new URLSearchParams()) {
+  if (!isAddress(address)) return null;
+  const summary = addressBalanceSummary(node, address);
+  const {
+    balance, spendable, pendingLocked, pendingCount, immature, utxos,
+  } = summary;
+  const pendingSpent = node.pendingSpentOutpoints();
+  const history = node.addressHistory(address);
   const nextHeight = node.height + 1;
   const totalReceived = history.reduce((total, entry) => total + entry.received, 0);
   const totalSpent = history.reduce((total, entry) => total + entry.spent, 0);
@@ -871,10 +903,13 @@ function renderAddress(node, address, context = {}, params = new URLSearchParams
     .slice(utxoWindow.start, utxoWindow.end)
     .map((coin) => {
       const matureAt = coin.height + COINBASE_MATURITY;
+      const pending = pendingSpent.has(outpointKey(coin.txId, coin.outputIndex));
       const usable = !coin.coinbase || nextHeight >= matureAt;
-      const state = usable
-        ? (coin.coinbase ? '<span class="pill spendable">mature</span>' : '<span class="pill spendable">spendable</span>')
-        : `<span class="pill immature">immature · matures at #${matureAt}</span>`;
+      const state = pending
+        ? '<span class="pill pending">pending spend · locked</span>'
+        : usable
+          ? (coin.coinbase ? '<span class="pill spendable">mature</span>' : '<span class="pill spendable">spendable</span>')
+          : `<span class="pill immature">immature · matures at #${matureAt}</span>`;
       return `<tr>
         <td class="mono"><a href="/tx/${hashToDisplay(coin.txId)}">${shortHash(hashToDisplay(coin.txId))}</a></td>
         <td>${coin.outputIndex}</td>
@@ -914,8 +949,11 @@ function renderAddress(node, address, context = {}, params = new URLSearchParams
     </div>
     <section class="cards" aria-label="Address summary">
       <div class="card"><div class="label">Balance</div><div class="value">${formatRvc(balance)} RVC</div><div class="sub">${utxos.length} UTXO${utxos.length === 1 ? '' : 's'}</div></div>
-      <div class="card"><div class="label">Spendable</div><div class="value">${formatRvc(spendable)} RVC</div><div class="sub">${immature > 0 ? `${formatRvc(immature)} RVC immature` : 'all coins spendable'}</div></div>
-      <div class="card"><div class="label">UTXOs</div><div class="value">${formatInteger(utxos.length)}</div><div class="sub">unspent outputs</div></div>
+      <div class="card"><div class="label">Spendable</div><div class="value">${formatRvc(spendable)} RVC</div><div class="sub">${[
+        pendingLocked > 0 ? `${formatRvc(pendingLocked)} RVC locked by pending` : '',
+        immature > 0 ? `${formatRvc(immature)} RVC immature` : '',
+      ].filter(Boolean).join(' · ') || 'all coins spendable'}</div></div>
+      <div class="card"><div class="label">UTXOs</div><div class="value">${formatInteger(utxos.length)}</div><div class="sub">${pendingCount > 0 ? `${formatInteger(pendingCount)} locked by pending spends` : 'unspent outputs'}</div></div>
       <div class="card"><div class="label">Received</div><div class="value">${formatRvc(totalReceived)} RVC</div><div class="sub">all time, incl. pending</div></div>
       <div class="card"><div class="label">Spent</div><div class="value">${formatRvc(totalSpent)} RVC</div><div class="sub">all time</div></div>
     </section>
@@ -939,7 +977,7 @@ function renderAddress(node, address, context = {}, params = new URLSearchParams
           </table>
         </div>
         ${historyPager}`}
-    <p class="muted">Activity is derived by scanning the chain and mempool; there is no separate address index yet. Tables page through ${ADDRESS_PAGE_SIZE} rows at a time; the CSV and JSON exports include every entry. Coinbase outputs mature after ${COINBASE_MATURITY} blocks. The QR code encodes this address text only.</p>
+    <p class="muted">Activity is derived by scanning the chain and mempool; there is no separate address index yet. Tables page through ${ADDRESS_PAGE_SIZE} rows at a time; the CSV and JSON exports include every entry. Coinbase outputs mature after ${COINBASE_MATURITY} blocks. Pending payments lock their inputs until a block includes them, so those inputs are not spendable yet. The QR code encodes this address text only.</p>
   `, context);
 }
 
@@ -1365,13 +1403,17 @@ export function startServer(node, {
       }
       if (request.method === 'GET' && path === '/balance') {
         const address = url.searchParams.get('address') ?? '';
-        return json(response, 200, { balance: node.balance(address) });
+        const { balance, spendable, pendingLocked, immature } = addressBalanceSummary(node, address);
+        return json(response, 200, { balance, spendable, pendingLocked, immature });
       }
       if (request.method === 'GET' && path.startsWith('/balance/')) {
-        return json(response, 200, { balance: node.balance(decodeURIComponent(path.slice(9))) });
+        const address = decodeURIComponent(path.slice(9));
+        const { balance, spendable, pendingLocked, immature } = addressBalanceSummary(node, address);
+        return json(response, 200, { balance, spendable, pendingLocked, immature });
       }
       if (request.method === 'GET' && path.startsWith('/utxos/')) {
-        return json(response, 200, node.getUtxos(decodeURIComponent(path.slice(7))));
+        const address = decodeURIComponent(path.slice(7));
+        return json(response, 200, addressBalanceSummary(node, address).utxos);
       }
       if (request.method === 'GET' && path.startsWith('/api/block/')) {
         const block = node.findBlock(decodeURIComponent(path.slice(11)));
@@ -1412,11 +1454,14 @@ export function startServer(node, {
       if (request.method === 'GET' && path.startsWith('/api/address/')) {
         const address = decodeURIComponent(path.slice(13));
         if (!isAddress(address)) return json(response, 400, { error: 'invalid address' });
+        const summary = addressBalanceSummary(node, address);
         return json(response, 200, {
           address,
-          balance: node.balance(address),
-          spendable: node.spendableBalance(address),
-          utxos: node.getUtxos(address),
+          balance: summary.balance,
+          spendable: summary.spendable,
+          pendingLocked: summary.pendingLocked,
+          immature: summary.immature,
+          utxos: summary.utxos,
           history: node.addressHistory(address).map((entry) => ({
             txId: txIdDisplay(entry.transaction),
             height: entry.height,

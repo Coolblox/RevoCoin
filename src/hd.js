@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 import {
-  COINBASE_MATURITY, MAX_MONEY, isAddress, signatureHash, signDigest,
+  MAX_MONEY, MAX_TX_BYTES, isAddress, maxSingleTransactionValue,
+  selectSpendableCoins, serializeTransaction, signatureHash, signDigest,
   CURVE_ORDER, publicKeyFromScalar, walletFromScalar,
 } from './core.js';
 import { decryptText, encryptText } from './wallet.js';
@@ -144,6 +145,34 @@ export function encryptHdData(data, seed, passphrase) {
   return { ...rest, crypto: encryptText(seed.toString('hex'), passphrase, HD_AAD) };
 }
 
+function hdReceiveWallets(seed, nextIndex) {
+  const wallets = [];
+  for (let index = 0; index < nextIndex + 20; index += 1) {
+    wallets.push(deriveReceiveWallet(seed, index));
+  }
+  return wallets;
+}
+
+// Balance, spendable balance, and size-capped single-payment maximum across
+// the same receive-chain window used for spending.  Reports the pending-spend
+// lockout and immature coinbase exclusions from RevoNode.
+export function hdWalletSummary(node, seed, data) {
+  const nextIndex = Math.max(0, Number(data.nextIndex) || 0);
+  const wallets = hdReceiveWallets(seed, nextIndex);
+  const coins = [];
+  let balance = 0;
+  for (const wallet of wallets) {
+    balance += node.balance(wallet.address);
+    for (const coin of node.spendableUtxos(wallet.address)) coins.push(coin);
+  }
+  return {
+    addresses: wallets.length,
+    balance,
+    spendable: coins.reduce((total, coin) => total + coin.amount, 0),
+    maxSingle: maxSingleTransactionValue(coins, 1),
+  };
+}
+
 // Builds and signs a payment from any address in the receive chain.  Each input
 // carries the public key for the address that owns the coin, matching the
 // single-key ownership rule the consensus code already enforces.
@@ -155,38 +184,15 @@ export function createHdPayment(node, seed, data, to, amount, fee) {
   if (!Number.isSafeInteger(target) || target > MAX_MONEY) throw new Error('payment is too large');
 
   const nextIndex = Math.max(0, Number(data.nextIndex) || 0);
-  const wallets = [];
-  const byAddress = new Map();
-  for (let index = 0; index < nextIndex + 20; index += 1) {
-    const wallet = deriveReceiveWallet(seed, index);
-    wallets.push(wallet);
-    byAddress.set(wallet.address, wallet);
-  }
+  const wallets = hdReceiveWallets(seed, nextIndex);
 
-  const spent = new Set();
-  for (const transaction of node.mempool.values()) {
-    for (const input of transaction.inputs) spent.add(`${input.txId}:${input.outputIndex}`);
-  }
-
+  // Pending spends and immature coinbase rewards are excluded by the node, and
+  // selection is capped by the conservative wire-size budget.
   const coins = [];
   for (const wallet of wallets) {
-    for (const coin of node.getUtxos(wallet.address)) {
-      if (coin.coinbase &&
-        (node.height + 1 < coin.height || node.height + 1 - coin.height < COINBASE_MATURITY)) continue;
-      if (spent.has(`${coin.txId}:${coin.outputIndex}`)) continue;
-      coins.push({ ...coin, wallet });
-    }
+    for (const coin of node.spendableUtxos(wallet.address)) coins.push({ ...coin, wallet });
   }
-  coins.sort((left, right) => right.amount - left.amount);
-
-  let available = 0;
-  const selected = [];
-  for (const coin of coins) {
-    selected.push(coin);
-    available += coin.amount;
-    if (available >= target) break;
-  }
-  if (available < target) throw new Error('not enough spendable balance (coinbase rewards mature after 100 blocks)');
+  const { selected, available } = selectSpendableCoins(coins, target, 1);
 
   const change = available - target;
   const changeWallet = deriveReceiveWallet(seed, nextIndex);
@@ -206,6 +212,9 @@ export function createHdPayment(node, seed, data, to, amount, fee) {
   for (let index = 0; index < transaction.inputs.length; index += 1) {
     const digest = signatureHash(transaction, index);
     transaction.inputs[index].signature = signDigest(digest, selected[index].wallet.privateKey).toString('hex');
+  }
+  if (serializeTransaction(transaction).length > MAX_TX_BYTES) {
+    throw new Error('transaction is too large after signing; send a smaller amount');
   }
 
   return {

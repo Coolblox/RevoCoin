@@ -3,8 +3,9 @@ import path from 'node:path';
 import process from 'node:process';
 
 import {
-  COINBASE_MATURITY, MAX_MONEY, blockHashDisplay, createWallet, formatAmount,
-  hashToDisplay, isAddress, parseAmount, signTransaction, txIdDisplay,
+  COINBASE_MATURITY, MAX_MONEY, MAX_TX_BYTES, blockHashDisplay, createWallet, formatAmount,
+  hashToDisplay, isAddress, maxSingleTransactionValue, parseAmount, selectSpendableCoins,
+  serializeTransaction, signTransaction, txIdDisplay,
 } from './core.js';
 import { RevoNode } from './node.js';
 import { mineRemote } from './miner.js';
@@ -13,7 +14,7 @@ import { createBatchedSaver, saveNodeFile } from './saver.js';
 import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
 import {
   DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
-  encryptHdData, isHdWallet, readHdWallet, receivePath, writeHdWallet,
+  encryptHdData, hdWalletSummary, isHdWallet, readHdWallet, receivePath, writeHdWallet,
 } from './hd.js';
 
 const [command, ...args] = process.argv.slice(2);
@@ -64,24 +65,11 @@ function createPayment(node, wallet, to, amount, fee) {
   const target = amount + fee;
   if (!Number.isSafeInteger(target) || target > MAX_MONEY) throw new Error('payment is too large');
 
-  const spent = new Set();
-  for (const transaction of node.mempool.values())
-    for (const input of transaction.inputs) spent.add(`${input.txId}:${input.outputIndex}`);
-
-  const coins = node.getUtxos(wallet.address)
-    .filter((coin) => !coin.coinbase ||
-      (node.height + 1 >= coin.height && node.height + 1 - coin.height >= COINBASE_MATURITY))
-    .filter((coin) => !spent.has(`${coin.txId}:${coin.outputIndex}`))
-    .sort((left, right) => right.amount - left.amount);
-
-  const selected = [];
-  let available = 0;
-  for (const coin of coins) {
-    selected.push(coin);
-    available += coin.amount;
-    if (available >= target) break;
-  }
-  if (available < target) throw new Error('not enough spendable balance (coinbase rewards mature after 100 blocks)');
+  // Pending spends lock their inputs and immature coinbase rewards cannot move
+  // yet; the node's spendableUtxos excludes both.  Selection is capped by the
+  // conservative wire-size budget so the signed transaction always fits.
+  const coins = node.spendableUtxos(wallet.address);
+  const { selected, available } = selectSpendableCoins(coins, target, 1);
 
   const transaction = {
     version: 1,
@@ -96,7 +84,11 @@ function createPayment(node, wallet, to, amount, fee) {
   };
   const change = available - target;
   if (change > 0) transaction.outputs.push({ address: wallet.address, amount: change });
-  return signTransaction(transaction, wallet.privateKey);
+  const signed = signTransaction(transaction, wallet.privateKey);
+  if (serializeTransaction(signed).length > MAX_TX_BYTES) {
+    throw new Error('transaction is too large after signing; send a smaller amount');
+  }
+  return signed;
 }
 
 function printStatus(node) {
@@ -148,12 +140,10 @@ if (command === 'init') {
       console.log(`Encrypted: ${data.crypto ? 'yes' : 'no'}`);
       if (fs.existsSync(dataFile)) {
         const node = loadNode();
-        const count = Math.min(100, Math.max(20, (Number(data.nextIndex) || 0) + 20));
-        let total = 0;
-        for (let index = 0; index < count; index += 1) {
-          total += node.balance(deriveReceiveWallet(seed, index).address);
-        }
-        console.log(`Balance (first ${count} addresses): ${formatAmount(total)} RVC`);
+        const summary = hdWalletSummary(node, seed, data);
+        console.log(`Balance (first ${summary.addresses} addresses): ${formatAmount(summary.balance)} RVC`);
+        console.log(`Spendable (first ${summary.addresses} addresses): ${formatAmount(summary.spendable)} RVC`);
+        console.log(`Max single payment (incl. fee): ${formatAmount(summary.maxSingle)} RVC`);
       } else {
         console.log('Balance: 0.00000000 RVC (no chain file yet)');
       }
@@ -166,6 +156,7 @@ if (command === 'init') {
         const node = loadNode();
         console.log(`Balance: ${formatAmount(node.balance(wallet.address))} RVC`);
         console.log(`Spendable: ${formatAmount(node.spendableBalance(wallet.address))} RVC`);
+        console.log(`Max single payment (incl. fee): ${formatAmount(maxSingleTransactionValue(node.spendableUtxos(wallet.address)))} RVC`);
       } else {
         console.log('Balance: 0.00000000 RVC (no chain file yet)');
       }

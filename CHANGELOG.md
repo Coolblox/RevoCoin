@@ -4,6 +4,85 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-25
+
+### Added
+
+- Pending-aware wallet accounting in the C++ and JavaScript implementations:
+  `spendable` balance now excludes coins already used as inputs by a mempool
+  transaction, in addition to immature coinbase rewards. The confirmed balance
+  and pending transaction are unchanged; the inputs stay locked until a block
+  includes the payment.
+- Conservative transaction size budgeting for coin selection. A signed input is
+  budgeted at 149 bytes (including a 72-byte signature ceiling) under the
+  100,000-byte transaction limit, so one payment output plus change fits at most
+  670 inputs. With 50 RVC coinbase outputs the largest single payment is
+  33,500 RVC including fee. C++ adds `max_transaction_inputs` and
+  `max_single_transaction_value`; JavaScript adds the matching
+  `maxTransactionInputs` and `maxSingleTransactionValue` helpers.
+- Pending-lock fields on relay and explorer JSON: `GET /balance` and
+  `GET /balance/:address` return `balance`, `spendable`, `pendingLocked`, and
+  `immature`; each `GET /utxos/:address` coin includes `pendingSpent`; and
+  `GET /api/address/:address` returns the same summary with annotated UTXOs. The
+  JavaScript explorer address page and the static site lookup display the
+  pending lock.
+- **Locked by pending** stat and `pending spend · locked` pill in the static
+  site's address lookup. The lookup prefers the relay's pending-aware fields and
+  falls back to maturity-only spendable against older relays.
+- C++ `parse_fee` helper: `--fee 0`, `--fee 0.0`, and an omitted `--fee` are
+  accepted as a zero fee in the CLI and Qt Send page, matching the JavaScript
+  CLI. Payment amounts still must be positive.
+
+### Changed
+
+- Coin selection stops at the size-capped input count and reports insufficient
+  `spendable` balance separately from a payment that does not fit in one
+  transaction. Errors name the spendable amount or the maximum single payment
+  (including fee) instead of failing only after signing with a raw size error.
+- The Qt Send page shows `Spendable`, `Max one payment (incl. fee)`, and a
+  `Locked` line for pending payments or immature coinbase rewards. **Max** fills
+  the amount from the size-capped total minus the fee, and the send precheck
+  blocks amounts over either limit before broadcast.
+- Qt Overview and Activity distinguish pending inputs from spendable coins.
+  Pending payment status reads `Pending, not confirmed yet` and explains that
+  the inputs are already deducted from `Spendable`; it confirms only when a
+  miner includes the payment in a block. Transaction details label pending
+  entries as `Pending in mempool — not confirmed; inputs locked out of
+  Spendable`.
+- The C++ CLI `wallet info` and `balance` commands print
+  `Max single payment (incl. fee)`, and the JavaScript CLI's `wallet info`
+  summary prints the same size-capped maximum for single-key and HD wallets.
+- `src/core.js` and `cpp/include/revocoin/wallet.hpp` share the same size budget
+  constants (`TX_BASE_BYTES = 16`, `TX_OUTPUT_BYTES = 28`,
+  `MAX_SIGNED_INPUT_BYTES = 149`).
+
+### Fixed
+
+- Fixed the stuck send state where pending payments' inputs were still counted
+  as spendable, letting a new payment reuse locked coins or try to build a
+  transaction over the 100,000-byte limit.
+- Pending payments no longer produce a misleading spendable balance: the wallet
+  keeps showing the confirmed balance, deducts pending-spent inputs from
+  Spendable, and keeps the payment pending until a block includes it.
+- The C++ CLI no longer rejects an explicit zero fee with
+  `amount is out of range`.
+- Version bumped to 0.7.6 in `CMakeLists.txt`, `package.json`, and the C++/Qt
+  version strings.
+
+### Tests
+
+- C++ `core_tests.cpp` covers pending-spend locking and recovery, HD pending
+  locking, the 670-input/33,500 RVC size cap, exact maximum payments, distinct
+  insufficient-balance and too-large errors, zero-fee parsing, and pending-aware
+  `/balance/:address` and `/utxos/:address` responses from a public relay.
+- JavaScript `test/core.test.js` and `test/hd.test.js` cover pending-spend
+  locking, no reuse of locked inputs, recovery after confirmation, size-capped
+  selection, and HD wallet summaries. `test/server.test.js` and
+  `test/public.test.js` cover pending-lock API fields and endpoint shapes in
+  both the JavaScript and C++ relays.
+- `site/app.js` lookup logic was syntax-checked and `node scripts/check-site.mjs`
+  passes with the fifth lookup stat.
+
 ## [0.7.5] - 2026-12-23
 
 ### Added

@@ -78,7 +78,7 @@
 #include <vector>
 
 #ifndef REVOCOIN_VERSION
-#define REVOCOIN_VERSION "0.7.5"
+#define REVOCOIN_VERSION "0.7.6"
 #endif
 
 namespace {
@@ -1443,8 +1443,8 @@ QWidget* MainWindow::build_overview_page() {
 
     auto* stats = new QHBoxLayout;
     stats->setSpacing(12);
-    stats->addWidget(stat_card(QStringLiteral("SPENDABLE"), &spendable_, QStringLiteral("Mature coins only")));
-    stats->addWidget(stat_card(QStringLiteral("PENDING"), &pending_, QStringLiteral("Wallet mempool entries")));
+    stats->addWidget(stat_card(QStringLiteral("SPENDABLE"), &spendable_, QStringLiteral("Mature coins minus pending spends")));
+    stats->addWidget(stat_card(QStringLiteral("PENDING"), &pending_, QStringLiteral("Pending · inputs locked")));
     stats->addWidget(stat_card(QStringLiteral("CHAIN HEIGHT"), &height_, QStringLiteral("Active tip")));
     stats->addWidget(stat_card(QStringLiteral("PEERS"), &peers_stat_, QStringLiteral("Configured relays")));
     body->addLayout(stats);
@@ -1552,7 +1552,8 @@ QWidget* MainWindow::build_send_page() {
                                           "relays accept signed transactions; read-only explorers cannot. "
                                           "Sending never requires mining."));
     form_body->addWidget(send_node_);
-    send_available_ = label(QStringLiteral("Available: —"), QStringLiteral("fine"));
+    send_available_ = label(QStringLiteral("Spendable: —"), QStringLiteral("fine"));
+    send_available_->setWordWrap(true);
     form_body->addWidget(send_available_);
     form_body->addSpacing(4);
     send_button_ = button(QStringLiteral("Review and send"), QStringLiteral("primary"));
@@ -1564,7 +1565,8 @@ QWidget* MainWindow::build_send_page() {
     warning_layout->setContentsMargins(13, 11, 13, 11);
     warning_layout->addWidget(wrapping_label(
         QStringLiteral("Payments are irreversible. Check the address before signing; a block confirms the "
-                       "transaction and a fee goes to the miner."),
+                       "transaction and a fee goes to the miner. Until a miner includes a payment in a block it "
+                       "stays pending, and its inputs stay locked out of Spendable."),
         QStringLiteral("fine")));
     form_body->addWidget(warning);
     send_status_ = wrapping_label(QStringLiteral("No payment sent yet."), QStringLiteral("muted"));
@@ -1583,7 +1585,8 @@ QWidget* MainWindow::build_send_page() {
     summary_body->addSpacing(8);
     summary_body->addWidget(wrapping_label(
         QStringLiteral("Your wallet signs with the key on this computer. The transaction enters the local "
-                       "mempool and is broadcast only to the node selected above."),
+                       "mempool and is broadcast only to the node selected above. One payment can move at most "
+                       "the amount shown as Max one payment above, because of the 100,000-byte transaction limit."),
         QStringLiteral("fine")));
     summary_body->addStretch();
     columns->addWidget(summary, 2);
@@ -1605,11 +1608,16 @@ QWidget* MainWindow::build_send_page() {
             return;
         }
         try {
-            const auto fee = send_fee_->text().trimmed().isEmpty()
-                                 ? 0
-                                 : revocoin::parse_amount(send_fee_->text().toStdString());
-            const auto available = spendable_on(view_chain());
-            const auto amount = std::max<std::int64_t>(0, available - fee);
+            const auto fee = revocoin::parse_fee(send_fee_->text().toStdString());
+            const auto max_total = max_transaction_total_on(view_chain());
+            const auto amount = std::max<std::int64_t>(0, max_total - fee);
+            if (amount <= 0) {
+                statusBar()->showMessage(max_total <= 0
+                                             ? QStringLiteral("No spendable RVC available yet")
+                                             : QStringLiteral("The spendable amount does not cover the network fee"),
+                                         5000);
+                return;
+            }
             send_amount_->setText(QString::fromStdString(revocoin::format_amount(amount)));
         } catch (const std::exception&) {
             send_fee_->setFocus();
@@ -2248,6 +2256,13 @@ std::int64_t MainWindow::spendable_on(const revocoin::Blockchain& chain) const {
     return 0;
 }
 
+std::int64_t MainWindow::max_transaction_total_on(const revocoin::Blockchain& chain,
+                                                  std::size_t payment_outputs) const {
+    if (hd_wallet_) return revocoin::max_single_transaction_value(chain, *hd_wallet_, payment_outputs);
+    if (wallet_) return revocoin::max_single_transaction_value(chain, wallet_->address(), payment_outputs);
+    return 0;
+}
+
 QStringList MainWindow::owned_addresses() const {
     QStringList result;
     if (hd_wallet_) {
@@ -2527,7 +2542,7 @@ void MainWindow::show_activity_details(int row) {
     auto* form = new QFormLayout;
     form->setSpacing(10);
     form->addRow(QStringLiteral("Status"),
-                 wrapping_label(entry->pending ? QStringLiteral("Pending in mempool")
+                 wrapping_label(entry->pending ? QStringLiteral("Pending in mempool — not confirmed; inputs locked out of Spendable")
                                                : QStringLiteral("Confirmed"),
                                 QStringLiteral("muted")));
     form->addRow(QStringLiteral("Time"), wrapping_label(entry->time, QStringLiteral("muted")));
@@ -3065,7 +3080,7 @@ void MainWindow::apply_balance_and_price() {
         address_->clear();
         address_->setPlaceholderText(QStringLiteral("Create a wallet to generate an address"));
         copy_address_->setEnabled(false);
-        send_available_->setText(QStringLiteral("Available: create a wallet first"));
+        send_available_->setText(QStringLiteral("Spendable: create a wallet first"));
         if (balance_source_ != nullptr) {
             balance_source_->setText(demo_ ? QStringLiteral("Demo local test chain · not connected to the RVC network")
                                            : QStringLiteral("Local chain · no wallet yet"));
@@ -3078,6 +3093,8 @@ void MainWindow::apply_balance_and_price() {
     const auto& view = view_chain();
     const auto balance = balance_on(view);
     const auto spendable = spendable_on(view);
+    const auto max_total = max_transaction_total_on(view);
+    const auto locked = std::max<std::int64_t>(0, balance - spendable);
     balance_->setText(rvc(balance));
     spendable_->setText(rvc(spendable));
     const auto pending = std::count_if(activity_.begin(), activity_.end(),
@@ -3085,10 +3102,19 @@ void MainWindow::apply_balance_and_price() {
     pending_->setText(QStringLiteral("%1 tx").arg(pending));
     address_->setText(QString::fromStdString(receive_address()));
     copy_address_->setEnabled(true);
-    if (viewing_node)
-        send_available_->setText(QStringLiteral("Available on node chain: %1").arg(rvc(spendable)));
-    else
-        send_available_->setText(QStringLiteral("Available: %1").arg(rvc(spendable)));
+    {
+        // Spendable excludes coins already spent by pending transactions and
+        // immature coinbase rewards.  A single payment is additionally capped
+        // by the number of inputs that fit in the 100,000-byte transaction.
+        QString text = QStringLiteral("Spendable%1: %2 · Max one payment: %3 (incl. fee)")
+                           .arg(viewing_node ? QStringLiteral(" on node chain") : QString(),
+                                rvc(spendable), rvc(max_total));
+        if (locked > 0) {
+            text += QStringLiteral("\nLocked: %1 (pending payments or immature coinbase rewards)")
+                        .arg(rvc(locked));
+        }
+        send_available_->setText(text);
+    }
 
     if (balance_source_ != nullptr) {
         QString source_text;
@@ -3249,6 +3275,7 @@ void MainWindow::update_send_summary() {
     }
     send_summary_->setStyleSheet(QString());
     const auto available = spendable_on(view_chain());
+    const auto max_total = max_transaction_total_on(view_chain());
     const auto destination_text = send_to_->text().trimmed();
     std::string error;
     const auto request = revocoin::parse_payment_request(destination_text.toStdString(), &error);
@@ -3269,16 +3296,15 @@ void MainWindow::update_send_summary() {
     std::int64_t fee = 0;
     bool fee_ok = true;
     try {
-        fee = send_fee_->text().trimmed().isEmpty()
-                  ? 0
-                  : revocoin::parse_amount(send_fee_->text().trimmed().toStdString());
+        fee = revocoin::parse_fee(send_fee_->text().toStdString());
     } catch (const std::exception&) {
         fee_ok = false;
     }
     const auto total = amount + fee;
     const auto valid_destination = request.has_value();
     const auto enough = total <= available;
-    const auto ready = valid_destination && amount_ok && fee_ok && enough && total > 0;
+    const auto fits_size = total <= max_total;
+    const auto ready = valid_destination && amount_ok && fee_ok && enough && fits_size && total > 0;
     send_button_->setEnabled(ready && !mining_in_flight_);
 
     const auto muted = QStringLiteral("color:#8fa0bd;");
@@ -3288,7 +3314,11 @@ void MainWindow::update_send_summary() {
     QString amount_text_display = amount_ok ? rvc(amount) : QStringLiteral("Enter a positive amount");
     QString fee_text_display = fee_ok ? rvc(fee) : QStringLiteral("Invalid fee");
     QString total_text = (amount_ok && fee_ok) ? rvc(total) : QStringLiteral("—");
-    if (!enough) total_text += QStringLiteral(" · exceeds spendable");
+    if (amount_ok && fee_ok && !enough) {
+        total_text += QStringLiteral(" · exceeds spendable");
+    } else if (amount_ok && fee_ok && !fits_size) {
+        total_text += QStringLiteral(" · too large for one transaction (max %1 incl. fee)").arg(rvc(max_total));
+    }
     QString node_display = QStringLiteral("No node configured");
     if (demo_) {
         node_display = QStringLiteral("Demo mode (local chain only)");
@@ -3779,17 +3809,25 @@ void MainWindow::send_payment() {
             report_error(QStringLiteral("Invalid amount"), QStringLiteral("Enter an amount greater than zero."));
             return;
         }
-        const auto fee = send_fee_->text().trimmed().isEmpty()
-                             ? 0
-                             : revocoin::parse_amount(send_fee_->text().trimmed().toStdString());
+        const auto fee = revocoin::parse_fee(send_fee_->text().toStdString());
         const auto total = amount + fee;
         const auto available = spendable_on(chain_);
         if (total > available) {
             report_error(QStringLiteral("Not enough spendable RVC"),
-                         QStringLiteral("The payment plus fee is %1, but only %2 is spendable. Coinbase "
+                         QStringLiteral("The payment plus fee is %1, but only %2 is spendable. Pending "
+                                        "payments lock their inputs until a miner confirms them, and coinbase "
                                         "rewards need %3 confirmations.")
                              .arg(rvc(total), rvc(available))
                              .arg(revocoin::COINBASE_MATURITY));
+            return;
+        }
+        const auto max_total = max_transaction_total_on(chain_);
+        if (total > max_total) {
+            report_error(QStringLiteral("Payment too large for one transaction"),
+                         QStringLiteral("The payment plus fee is %1, but one transaction can move at most %2 "
+                                        "with the current spendable coins (the 100,000-byte transaction limit). "
+                                        "Send a smaller amount.")
+                             .arg(rvc(total), rvc(max_total)));
             return;
         }
 
@@ -3828,15 +3866,19 @@ void MainWindow::send_payment() {
         save_state();
         refresh();
         const auto txid = QString::fromStdString(revocoin::hash_to_string(transaction.id()));
-        send_status_->setText(QStringLiteral("Payment signed locally. Transaction %1 is pending in the mempool.")
+        send_status_->setText(QStringLiteral("Pending: transaction %1 is in the mempool and not confirmed yet. "
+                                             "Its inputs are already locked out of Spendable until a miner "
+                                             "includes it in a block.")
                                   .arg(short_text(txid, 12)));
         send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
         send_amount_->clear();
         send_to_->clear();
         update_send_summary();
         if (selected_node.isEmpty()) {
-            send_status_->setText(demo_ ? QStringLiteral("Payment is in your local mempool. Demo mode has no network nodes.")
-                                        : QStringLiteral("Payment is in your local mempool. No node is configured."));
+            send_status_->setText(demo_ ? QStringLiteral("Pending: payment is in your local mempool (not confirmed). "
+                                                         "Demo mode has no network nodes.")
+                                        : QStringLiteral("Pending: payment is in your local mempool (not confirmed). "
+                                                         "No node is configured."));
             send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
             statusBar()->showMessage(QStringLiteral("No node configured; the payment stays in the local mempool"), 8000);
             return;
@@ -3846,10 +3888,16 @@ void MainWindow::send_payment() {
                               [this, selected_node](bool accepted, int http_status, const QString& error) {
             if (closing_) return;
             if (accepted) {
-                send_status_->setText(QStringLiteral("Payment broadcast to %1. It confirms when a block includes it.")
-                                          .arg(selected_node));
-                send_status_->setStyleSheet(QStringLiteral("color: #5fe0ad;"));
-                statusBar()->showMessage(QStringLiteral("Transaction broadcast to %1").arg(selected_node), 5000);
+                send_status_->setText(
+                    QStringLiteral("Pending, not confirmed yet: %1 accepted the payment and it is waiting in the "
+                                   "mempool. Its inputs are already deducted from Spendable. It becomes Confirmed "
+                                   "only after a miner includes it in a block.")
+                        .arg(selected_node));
+                send_status_->setStyleSheet(QStringLiteral("color: #ffcf7a;"));
+                statusBar()->showMessage(
+                    QStringLiteral("Transaction accepted by %1 — pending until a miner confirms it")
+                        .arg(selected_node),
+                    6000);
                 return;
             }
             const auto policy = peer_policies_.value(selected_node);

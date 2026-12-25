@@ -1,6 +1,6 @@
 {
   "name": "revocoin",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "private": true,
   "description": "An independent, fair-launch proof-of-work currency with a C++20 node, JavaScript reference, Qt desktop wallet, and explorer.",
   "type": "module",

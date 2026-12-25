@@ -191,6 +191,32 @@ output immediately; only coinbase rewards have the 100-block maturity. The fee
 goes to the miner. For ordinary mempool propagation without mining yourself,
 connect a writable node and the public relay; see [`MINING.md`](MINING.md).
 
+### Pending payments lock their inputs
+
+A payment that has been accepted into a mempool is **pending**, not failed. The
+wallet may say "It confirms when a block includes it" or "Pending, not confirmed
+yet": that is a status, not an error. You do not need to resend it, and sending
+it again would only create a second payment from different coins.
+
+While a payment is pending, the coins it spends are locked for new payments:
+
+- **Confirmed balance** stays the same until a block includes the payment.
+- **Spendable** subtracts the pending coins (and immature coinbase rewards), so
+  it is lower than the confirmed balance while payments wait.
+- **Locked** shows that pending or immature value. The explorer and the project
+  site's address lookup also show **Locked by pending** and label those UTXOs
+  `pending spend · locked`.
+
+The Send page also shows **Max one payment (incl. fee)**. A single transaction
+must fit the 100,000-byte limit, and coin selection budgets 149 bytes per signed
+input, so one payment with change can use at most **670 inputs**. With 50 RVC
+coinbase outputs that is **33,500 RVC including fee** in one payment, even if
+`Spendable` is larger because it also includes change still locked by pending
+payments. If Send reports that the payment is too large for one transaction,
+send a smaller amount or wait for a miner to include the pending payments in a
+block. No consensus rule changed, and existing pending transactions need no
+recovery step.
+
 ## 5. Verify the chain yourself
 
 Start with the public read-only explorer:
@@ -239,7 +265,9 @@ the relay, check whether you are behind, not whether the relay is "official".
 | --- | --- |
 | Where can I buy RVC? | Nowhere official. There is no exchange listing. |
 | What is RVC worth? | There is no reliable market price. A price needs real buyers and sellers at a venue. |
-| How do I send RVC through the relay? | Send from the wallet, then mine one block so the payment is included. See [paying with the relay as your only peer](#pay-someone-when-the-relay-is-your-only-peer). |
+| How do I send RVC through the relay? | Send from the wallet, then wait for a miner to include it or mine one block yourself. Until then it is pending and its inputs stay locked. See [paying with the relay as your only peer](#pay-someone-when-the-relay-is-your-only-peer). |
+| Why is it "pending" and why did Spendable drop? | A pending payment's inputs are locked until a block includes it; the confirmed balance does not change. "It confirms when a block includes it" is status, not an error. See [pending payments lock their inputs](#pending-payments-lock-their-inputs). |
+| Why does Send say the payment is too large? | One transaction fits at most 670 inputs (33,500 RVC with 50 RVC coins, including fee). Send a smaller amount or wait for pending payments to confirm. |
 | Is this Bitcoin? | No. Separate genesis, addresses, ports, and files. It never connects to Bitcoin. |
 | Is there a premine or team allocation? | No. Genesis output is zero; all coins are mined. |
 | Why is mining so easy? | The target is intentionally easy for an experimental chain. That also makes it easy to attack. |

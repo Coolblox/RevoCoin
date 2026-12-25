@@ -13,6 +13,7 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
@@ -182,6 +183,34 @@ void send_json(httplib::Response& response, int status, const json& body) {
 
 void send_error(httplib::Response& response, int status, const std::string& message) {
     send_json(response, status, json{{"error", message}});
+}
+
+// A pending transaction's inputs stay in the UTXO set until a block includes
+// the spend, so the HTTP API reports them as locked instead of spendable.
+std::set<OutPoint> pending_spent_outpoints(const Blockchain& chain) {
+    std::set<OutPoint> spent;
+    for (const auto& [txid, transaction] : chain.mempool()) {
+        (void)txid;
+        for (const auto& input : transaction.inputs) spent.insert(input.previous_output);
+    }
+    return spent;
+}
+
+json balance_summary(const Blockchain& chain, const std::string& address, std::set<OutPoint>* pending_out) {
+    auto pending = pending_spent_outpoints(chain);
+    std::int64_t pending_locked = 0;
+    for (const auto& [outpoint, coin] : chain.coins_for_address(address)) {
+        if (pending.contains(outpoint)) pending_locked += coin.amount;
+    }
+    const auto balance = chain.balance(address);
+    const auto spendable = chain.spendable_balance(address);
+    if (pending_out != nullptr) *pending_out = std::move(pending);
+    return json{
+        {"balance", balance},
+        {"spendable", spendable},
+        {"pendingLocked", pending_locked},
+        {"immature", std::max<std::int64_t>(0, balance - spendable - pending_locked)},
+    };
 }
 
 std::string normalize_peer(std::string peer) {
@@ -708,18 +737,20 @@ private:
         http_.Get("/balance", [this](const httplib::Request& request, httplib::Response& response) {
             const auto address = request.get_param_value("address");
             std::lock_guard lock(mutex_);
-            send_json(response, 200, json{{"balance", chain_.balance(address)}});
+            send_json(response, 200, balance_summary(chain_, address, nullptr));
         });
 
         http_.Get(R"(/balance/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
             const auto address = request.matches[1].str();
             std::lock_guard lock(mutex_);
-            send_json(response, 200, json{{"balance", chain_.balance(address)}});
+            send_json(response, 200, balance_summary(chain_, address, nullptr));
         });
 
         http_.Get(R"(/utxos/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
             const auto address = request.matches[1].str();
             std::lock_guard lock(mutex_);
+            std::set<OutPoint> pending;
+            (void)balance_summary(chain_, address, &pending);
             json coins = json::array();
             for (const auto& [outpoint, coin] : chain_.coins_for_address(address)) {
                 coins.push_back({
@@ -729,6 +760,7 @@ private:
                     {"address", encode_address(coin.pubkey_hash)},
                     {"height", coin.height},
                     {"coinbase", coin.coinbase},
+                    {"pendingSpent", pending.contains(outpoint)},
                 });
             }
             send_json(response, 200, coins);

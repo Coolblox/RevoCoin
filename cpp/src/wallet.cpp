@@ -133,6 +133,25 @@ void Wallet::save(const std::filesystem::path& path, const std::string& passphra
     wallet_crypto::write_file(path, stream.str());
 }
 
+std::size_t max_transaction_inputs(std::size_t output_count) {
+    if (output_count > MAX_TX_OUTPUTS) return 0;
+    const std::size_t fixed = TX_BASE_BYTES + output_count * TX_OUTPUT_BYTES;
+    if (fixed >= MAX_TX_BYTES) return 0;
+    return std::min<std::size_t>(MAX_TX_INPUTS, (MAX_TX_BYTES - fixed) / MAX_SIGNED_INPUT_BYTES);
+}
+
+std::int64_t max_single_transaction_value(const Blockchain& chain, const std::string& address,
+                                          std::size_t payment_outputs) {
+    if (payment_outputs == 0) throw std::invalid_argument("at least one payment output is required");
+    const auto max_inputs = max_transaction_inputs(payment_outputs + 1);
+    if (max_inputs == 0) return 0;
+    const auto coins = chain.spendable_coins(address);
+    std::int64_t total = 0;
+    for (std::size_t i = 0; i < coins.size() && i < max_inputs; ++i)
+        total = checked_add(total, coins[i].second.amount);
+    return total;
+}
+
 SignedTransaction create_transaction(const Blockchain& chain, const KeyPair& wallet,
                                      const std::vector<Payment>& payments, std::int64_t fee) {
     if (payments.empty()) throw std::invalid_argument("at least one payment is required");
@@ -148,38 +167,35 @@ SignedTransaction create_transaction(const Blockchain& chain, const KeyPair& wal
         destinations.push_back({payment.address, *decoded});
         target = checked_add(target, payment.amount);
     }
+    if (payments.size() >= MAX_TX_OUTPUTS) throw std::invalid_argument("too many transaction outputs");
 
-    const auto next_height = chain.height() + 1;
-    auto coins = chain.coins_for_address(wallet.address());
-    // A coin already spent by a pending transaction cannot be selected again.
-    for (const auto& [txid, transaction] : chain.mempool()) {
-        (void)txid;
-        for (const auto& input : transaction.inputs) {
-            coins.erase(std::remove_if(coins.begin(), coins.end(), [&](const auto& entry) {
-                            return entry.first == input.previous_output;
-                        }),
-                        coins.end());
-        }
-    }
-    coins.erase(std::remove_if(coins.begin(), coins.end(), [&](const auto& entry) {
-                    const auto& coin = entry.second;
-                    return coin.coinbase &&
-                           (next_height < coin.height || next_height - coin.height < COINBASE_MATURITY);
-                }),
-                coins.end());
-    std::sort(coins.begin(), coins.end(), [](const auto& left, const auto& right) {
-        return left.second.amount > right.second.amount;
-    });
+    // Reserve room for the change output even when the final selection may not
+    // need one.  This keeps the input count conservative and ensures the
+    // signed transaction always fits the consensus byte limit.
+    const auto max_inputs = max_transaction_inputs(payments.size() + 1);
+    if (max_inputs == 0) throw std::runtime_error("transaction is too large: output limit leaves no room for inputs");
+    const auto coins = chain.spendable_coins(wallet.address());
+    std::int64_t total_spendable = 0;
+    for (const auto& entry : coins) total_spendable = checked_add(total_spendable, entry.second.amount);
+    if (target > total_spendable)
+        throw std::runtime_error("not enough spendable balance: " + format_amount(total_spendable) +
+                                 " RVC is spendable (coinbase rewards mature after 100 blocks and pending "
+                                 "payments lock their inputs)");
 
     std::vector<std::pair<OutPoint, Coin>> selected;
     std::int64_t available = 0;
-    for (const auto& entry : coins) {
-        selected.push_back(entry);
-        available = checked_add(available, entry.second.amount);
-        if (available >= target) break;
+    std::int64_t max_total = 0;
+    for (std::size_t i = 0; i < coins.size() && i < max_inputs; ++i) {
+        max_total = checked_add(max_total, coins[i].second.amount);
+        if (available < target) {
+            selected.push_back(coins[i]);
+            available = checked_add(available, coins[i].second.amount);
+        }
     }
     if (available < target)
-        throw std::runtime_error("not enough spendable balance (coinbase rewards mature after 100 blocks)");
+        throw std::runtime_error("transaction is too large: this payment needs more coins than fit in one "
+                                 "transaction (maximum " + format_amount(max_total) +
+                                 " RVC including fee; send a smaller amount)");
 
     SignedTransaction transaction;
     transaction.version = 1;
@@ -200,10 +216,14 @@ SignedTransaction create_transaction(const Blockchain& chain, const KeyPair& wal
 
     for (std::size_t i = 0; i < transaction.inputs.size(); ++i)
         transaction.inputs[i].signature = wallet.sign(transaction.signature_hash(i));
+    if (transaction.serialized_size() > MAX_TX_BYTES)
+        throw std::runtime_error("transaction is too large after signing; send a smaller amount");
     return transaction;
 }
 
-std::int64_t parse_amount(const std::string& text) {
+namespace {
+
+std::int64_t parse_amount_value(const std::string& text, bool allow_zero) {
     const auto first = text.find_first_not_of(" \t\r\n");
     const auto last = text.find_last_not_of(" \t\r\n");
     if (first == std::string::npos) throw std::invalid_argument("amount is empty");
@@ -232,8 +252,20 @@ std::int64_t parse_amount(const std::string& text) {
     }
     if (whole > static_cast<std::uint64_t>(MAX_MONEY / COIN)) throw std::invalid_argument("amount is too large");
     const auto atomic = whole * static_cast<std::uint64_t>(COIN) + fraction;
-    if (atomic > static_cast<std::uint64_t>(MAX_MONEY) || atomic == 0) throw std::invalid_argument("amount is out of range");
+    if (atomic > static_cast<std::uint64_t>(MAX_MONEY) || (!allow_zero && atomic == 0))
+        throw std::invalid_argument("amount is out of range");
     return static_cast<std::int64_t>(atomic);
+}
+
+} // namespace
+
+std::int64_t parse_amount(const std::string& text) {
+    return parse_amount_value(text, false);
+}
+
+std::int64_t parse_fee(const std::string& text) {
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) return 0;
+    return parse_amount_value(text, true);
 }
 
 std::string format_amount(std::int64_t amount) {

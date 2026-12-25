@@ -102,63 +102,63 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.5
+## Latest release: v0.7.6
 
 Release title:
 
 ```text
-v0.7.5 - Choose a Send node and public relay transactions
+v0.7.6 - Pending-locked balances and transaction size cap
 ```
 
-Release notes: use [`docs/releases/v0.7.5.md`](releases/v0.7.5.md). The publisher
+Release notes: use [`docs/releases/v0.7.6.md`](releases/v0.7.6.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.5 lets public relays accept validated, signed transactions and adds
-a Node selector to the Qt wallet's Send page. A payment can now be sent through a
-public relay without mining a block first, and only the node selected on Send
-receives the transaction. Remote mining also stops failing when a stale local
-pending payment conflicts with the relay's chain: the invalid payment is skipped
-and reported, and removed from the local mempool only when an accepted block
-replaces the local chain. The chain, genesis, consensus rules, address format,
-wallet, and chain-file formats are unchanged.
+RevoCoin v0.7.6 fixes the confusing "can't send" state that appeared when a
+wallet already had pending payments. Inputs spent by an unconfirmed payment were
+still counted as spendable, so a new payment could try to reuse them or build a
+transaction that was too large for one block. Pending payments now lock their
+inputs out of the spendable balance, coin selection is capped to fit one
+transaction, and the wallet explains both limits before sending. Relay and site
+address lookups report pending-locked coins instead of calling them spendable.
+The chain, genesis, consensus rules, address format, wallet, and chain-file
+formats are unchanged.
 
 ## Highlights
 
-- Public relays in both implementations validate POST /transactions: a valid
-  transaction returns 201, enters the mempool, and is broadcast to peers;
-  invalid or duplicate transactions return 400. POST /mine stays local-only (403),
-  and read-only explorers still reject every POST.
-- A separate per-client transaction rate limit (--tx-rate-limit /
-  REVOCOIN_TX_RATE_LIMIT, default 60/min) returns 429 with Retry-After,
-  independent of the request (240/min) and block (30/min) buckets.
-- The Qt Send page's Node selector lists every peer with its mode (writable node,
-  public relay accepting transactions, or read-only) and broadcasts only to the
-  selected node. An explicit selection is kept across refreshes and sends.
-- Remote mining skips and reports local pending payments that are invalid on the
-  relay's chain instead of aborting with "Mining failed ... pending
-  transaction ... input is missing or already spent"; the Qt result lists each
-  dropped txid and reason.
+- Pending payments lock their inputs. Both wallets exclude coins used by a
+  mempool transaction from spendable balance, alongside immature coinbase
+  rewards. The confirmed balance does not change until a block includes it.
+- Coin selection budgets 149 bytes per signed input under the 100,000-byte
+  transaction limit. One payment output plus change fits at most 670 inputs:
+  33,500 RVC including fee when spending 50 RVC coinbase outputs.
+- The Qt Send page shows Spendable, Locked, and Max one payment (incl. fee), and
+  separates not-enough-spendable from payment-too-large errors before broadcast.
+  Overview and Activity label pending inputs as locked.
+- GET /balance and GET /balance/:address return balance, spendable,
+  pendingLocked, and immature; GET /utxos/:address marks coins with
+  pendingSpent; GET /api/address/:address returns the same summary. The static
+  site lookup shows Locked by pending and a pending spend pill, with a
+  maturity-only fallback for older relays.
+- The C++ CLI and Qt accept --fee 0 or an omitted fee.
 
 ## Compatibility
 
 - No chain, consensus, address, wire-protocol, wallet, or chain-file migration
   is required.
 - Existing Qt profiles keep their wallet, chain, address book, and preferences.
-- POST /blocks keeps the v0.7.3 active-chain response header behavior and the
-  v0.7.4 remote-mining retry behavior.
+- The relay API change is additive; existing JSON fields are unchanged.
+- Existing pending transactions stay in the mempool until a miner includes them.
 
 ## Limitations
 
 - RVC has no exchange listing, market maker, or reliable market price today.
 - The software has not been audited. Proof-of-work is intentionally easy compared
   with Bitcoin and is not a store of value.
-- A transaction accepted by a public relay waits in its mempool until a miner
-  includes it; there is no replacement policy, fee market, or inclusion
-  guarantee.
-- Older public relays (v0.7.4 and earlier) still reject POST /transactions. A
-  v0.7.5 wallet can select them, but the payment stays in the local mempool with
-  a clear rejection message until the relay is upgraded.
+- A pending payment locks its inputs until a miner includes it; there is no
+  replacement policy, fee market, or inclusion guarantee.
+- The maximum single payment depends on coin sizes: with 50 RVC coinbase outputs
+  it is 670 inputs or 33,500 RVC including fee.
 ```
 
 ## One-command publish
@@ -175,7 +175,7 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.5.md` for the
+the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.6.md` for the
 current version),
 uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
@@ -260,7 +260,7 @@ Items marked automated are handled by `npm run publish:github`.
       GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
       the REST or GraphQL API; upload it manually while signed in to GitHub under
       **Settings → Social preview**.
-- [x] Releases → tag `v0.7.5` published (previous releases: `v0.7.0`–`v0.7.4`).
+- [x] Releases → tag `v0.7.6` published (previous releases: `v0.7.0`–`v0.7.5`).
       (automated)
 - [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)

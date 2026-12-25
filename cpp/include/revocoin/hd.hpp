@@ -3,6 +3,7 @@
 #include "revocoin/wallet.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -62,6 +63,11 @@ private:
     Node master_;
     std::uint32_t next_index_{};
 };
+
+// Largest total input value (payment plus fee) that can move in a single HD
+// transaction with `payment_outputs` recipient outputs and optional change.
+[[nodiscard]] std::int64_t max_single_transaction_value(const Blockchain& chain, const HdWallet& wallet,
+                                                        std::size_t payment_outputs = 1);
 
 // Builds and signs a payment from any address in the receive chain.  Change is
 // sent to the address at *next_index, which then advances by one so the next

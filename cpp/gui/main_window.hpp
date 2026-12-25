@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QVector>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -162,6 +163,10 @@ private:
     [[nodiscard]] std::string receive_address() const;
     [[nodiscard]] std::int64_t balance_on(const revocoin::Blockchain& chain) const;
     [[nodiscard]] std::int64_t spendable_on(const revocoin::Blockchain& chain) const;
+    // Largest payment plus fee that fits in one transaction with the wallet's
+    // current spendable coins (the 100,000-byte consensus limit caps inputs).
+    [[nodiscard]] std::int64_t max_transaction_total_on(const revocoin::Blockchain& chain,
+                                                        std::size_t payment_outputs = 1) const;
     [[nodiscard]] QStringList owned_addresses() const;
     [[nodiscard]] QVector<ActivityEntry> collect_activity() const;
     [[nodiscard]] QVector<ReceiveRow> receive_rows() const;
