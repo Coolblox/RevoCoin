@@ -268,6 +268,37 @@ test('symlinks that point outside the site root are not served', async (t) => {
   });
 });
 
+test('a site root reached through a Windows 8.3 short path is canonicalized', async (t) => {
+  if (process.platform !== 'win32') {
+    t.skip('8.3 short paths are a Windows filesystem feature');
+    return;
+  }
+  const parent = tempDir(t);
+  const longRoot = path.join(parent, 'revocoin long site directory');
+  fs.mkdirSync(longRoot);
+  fs.writeFileSync(path.join(longRoot, 'index.html'), '<!doctype html><title>short path root</title>\n');
+  fs.writeFileSync(path.join(longRoot, 'blob.bin'), Buffer.from([4, 5, 6]));
+
+  const alias = spawnSync('cmd.exe', ['/d', '/c', `for %I in ("${longRoot}") do @echo %~sI`], {
+    encoding: 'utf8',
+    windowsVerbatimArguments: true,
+  });
+  const shortRoot = alias.status === 0 ? alias.stdout.trim() : '';
+  if (!shortRoot || shortRoot === longRoot) {
+    t.skip('this volume has no 8.3 short-name alias for the test directory');
+    return;
+  }
+
+  await withServer(shortRoot, async ({ port }) => {
+    const index = await request(port, '/');
+    assert.equal(index.status, 200);
+    assert.match(index.body.toString('utf8'), /short path root/);
+    const blob = await request(port, '/blob.bin');
+    assert.equal(blob.status, 200);
+    assert.deepEqual(blob.body, Buffer.from([4, 5, 6]));
+  });
+});
+
 test('the server refuses non-loopback hosts, bad ports, and missing roots', async (t) => {
   for (const host of ['0.0.0.0', '::', '192.168.1.10', 'example.com', '']) {
     await assert.rejects(() => startSiteServer({ root: siteRoot, host, port: 0 }), /loopback/);

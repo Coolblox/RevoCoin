@@ -168,7 +168,9 @@ async function handleRequest(request, response, rootReal) {
 
 export function createSiteServer({ root = DEFAULT_SITE_ROOT } = {}) {
   const rootPath = path.resolve(root);
-  const rootReal = fs.realpathSync(rootPath);
+  // Resolve through the native realpath used by fs.promises.realpath below, so
+  // Windows 8.3 short names expand to the same long path at request time.
+  const rootReal = fs.realpathSync.native(rootPath);
   if (!fs.statSync(rootReal).isDirectory()) throw new Error(`site root is not a directory: ${rootPath}`);
   return http.createServer((request, response) => {
     handleRequest(request, response, rootReal).catch(() => {
