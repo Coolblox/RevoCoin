@@ -129,15 +129,18 @@ https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
 34,388 with the same tip and genesis, matching blocks at heights 33,775,
 34,378, 34,387, and 34,388 (same hashes and raw JSON), peer `/health` 200, and
 external refusal checks as expected (peer `POST /mine` 403, `POST /transactions`
-403 on v0.7.3, `POST /blocks` 400). The reply answered the shared-host
+403 on v0.7.3, `POST /blocks` 400). A temporary loopback Node instance seeded
+from a copy of the explorer state truncated to height 34,188 caught up from
+the second relay to height 34,388 with the same tip and genesis (temp instance
+stopped and removed; live relays untouched). The reply answered the shared-host
 question: the `NODES.md` warning is about attack surface and unrelated
 services, not a hard registry rule; the separate loopback-bound,
 resource-limited, wallet-free relay does not block the peer test, and any
 registry entry must disclose the shared host and best-effort uptime through
 the end of January 2027 (probably longer), no uptime guarantee. Formal live
-next-block propagation and catch-up checks remain pending (they need a new
-block, so coordinate with the account owner first), so the registry still
-lists only the single maintainer relay. The peer test is an independent
+next-block propagation remains pending (it needs a new block, so coordinate
+with the account owner first), so the registry still lists only the single
+maintainer relay. The peer test is an independent
 community relay arrangement, not a partnership, endorsement, funding, or
 listing/price claim. The Reddit community
 and launch post remain deferred until `u/RevoCoinRVC` is old enough - do not

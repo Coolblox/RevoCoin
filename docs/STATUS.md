@@ -19,22 +19,24 @@ https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
 (09:52:45 UTC). Read-only peer checks at 09:51 UTC passed: both relays at
 height 34,388 with the same tip and genesis, matching blocks at sampled heights
 33,775, 34,378, 34,387, and 34,388, peer `/health` 200, and external refusal
-checks at `POST /mine`, `/transactions`, and `/blocks`. Snapshot at 09:51 UTC:
-34,388 blocks, 1,719,400 RVC, mempool 15 on the maintainer relay (0 on the
-peer relay), wallet-free public mode. The reply answered the operator's
-shared-host question: the `NODES.md` guidance is a caution about attack
-surface and unrelated services, not a hard registry rule; the separate
+checks at `POST /mine`, `/transactions`, and `/blocks`. A temporary loopback
+Node instance seeded from a copy of the explorer state truncated to height
+34,188 caught up from the second relay to height 34,388 with the same tip and
+genesis (temp instance stopped and removed; live relays untouched). Snapshot
+at 09:51 UTC: 34,388 blocks, 1,719,400 RVC, mempool 15 on the maintainer relay
+(0 on the peer relay), wallet-free public mode. The reply answered the
+operator's shared-host question: the `NODES.md` guidance is a caution about
+attack surface and unrelated services, not a hard registry rule; the separate
 loopback-bound, resource-limited, wallet-free relay does not block the peer
 test, and any registry entry must disclose the shared host and best-effort
 uptime through the end of January 2027 (probably longer), no uptime guarantee.
-Formal live next-block propagation and catch-up checks are still pending (they
-need a new block, so schedule with the account owner first), so the registry
-stays at 1 relay and the peer URL remains out of the repository (public at
-`/api/peers` only). The peer test is an independent community relay
-arrangement, not a partnership, endorsement, funding, or listing/price claim.
-RVC has no exchange listing, no reliable price, unaudited software,
-intentionally easy proof-of-work, and is experimental currency, not an
-investment.
+Formal live next-block propagation is still pending (it needs a new block, so
+schedule with the account owner first), so the registry stays at 1 relay and
+the peer URL remains out of the repository (public at `/api/peers` only).
+The peer test is an independent community relay arrangement, not a
+partnership, endorsement, funding, or listing/price claim. RVC has no
+exchange listing, no reliable price, unaudited software, intentionally easy
+proof-of-work, and is experimental currency, not an investment.
 
 **Status (2026-12-25):** v0.7.6 is published with pending-locked wallet balances
 and the single-transaction size cap. The maintainer relay and explorer restarted
