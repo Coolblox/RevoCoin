@@ -111,19 +111,24 @@ The Qt 6 wallet is a full local client, not a mockup:
 - An optional market feed. It is off by default and shows `—` until you configure
   a real HTTPS JSON quote; the wallet never invents a price.
 
-Create a wallet, mine 100 blocks so the first coinbase rewards mature, then send
-a payment and wait for a miner to include it. The Send page has a **Node**
-selector that broadcasts the signed transaction only to the chosen peer; public
-relays accept transactions into their mempool. A pending payment locks the coins
-it spends: they are subtracted from `Spendable` and listed under `Locked` until a
-block includes the payment, while the confirmed balance stays the same. Coin
-selection is capped to fit the 100,000-byte transaction limit, so `Max one
-payment (incl. fee)` can be less than `Spendable`; with 50 RVC coinbase outputs
-one transaction carries at most 670 inputs, or 33,500 RVC including fee. Send
-blocks an amount over either limit before broadcast. **Mine 1 block** on the
-Network page stays available as a mining tool. You can set a passphrase when
-creating the wallet; the GUI asks for it whenever it opens an encrypted wallet. The GUI
-stores state under Qt's per-user `AppDataLocation` (typically
+Create a wallet, get 100 blocks added after a coinbase reward so the first
+rewards mature, then send a payment and wait for a miner to include it. Fresh
+local, demo, and test chains mine quickly, but the live chain has retargeted far
+above the launch target; at the current difficulty one PC is unlikely to find a
+live block quickly (see [current difficulty and expected
+time](docs/MINING.md#current-difficulty-and-expected-time)). The Send page has
+a **Node** selector that broadcasts the signed transaction only to the chosen
+peer; public relays accept transactions into their mempool. A pending payment
+locks the coins it spends: they are subtracted from `Spendable` and listed
+under `Locked` until a block includes the payment, while the confirmed balance
+stays the same. Coin selection is capped to fit the 100,000-byte transaction
+limit, so `Max one payment (incl. fee)` can be less than `Spendable`; with 50
+RVC coinbase outputs one transaction carries at most 670 inputs, or 33,500 RVC
+including fee. Send blocks an amount over either limit before broadcast.
+**Mine 1 block** on the Network page stays available as a mining tool, with
+hashes-tried and hash-rate progress while it works. You can set a passphrase
+when creating the wallet; the GUI asks for it whenever it opens an encrypted
+wallet. The GUI stores state under Qt's per-user `AppDataLocation` (typically
 `%APPDATA%\RevoCoin\RevoCoin`). Pass `--demo` for an isolated test profile or
 `--data-dir PATH` to choose a profile directory.
 
@@ -155,8 +160,9 @@ node src/cli.js start --public --port 28446 --data data/public-relay.json
 node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --blocks 1
 ```
 
-See [docs/MINING.md](docs/MINING.md) for continuous mining, local transaction
-workflow, rate limits, and tunnel setup. For a stable relay with **no VPS,
+See [docs/MINING.md](docs/MINING.md) for current difficulty and expected time,
+continuous mining, local transaction workflow, rate limits, and tunnel setup.
+For a stable relay with **no VPS,
 domain, or card**, use [docs/FREE.md](docs/FREE.md) and
 `scripts/free-relay.cmd` with Tailscale Funnel.
 
@@ -189,11 +195,15 @@ cmake --build build-qt --config Release
 .\build-qt\Release\revocoin-qt.exe
 ```
 
-`Mine 100 blocks` matures the first coinbase rewards. The Send page's **Node**
-selector sends a signed transaction only to the chosen peer, including a public
-relay; **Mine 1 block** on Network remains available to include pending
-payments when you mine yourself. Releases include a portable Windows ZIP built
-with `windeployqt`, so the desktop wallet runs without a separate Qt install.
+`Mine 100 blocks` matures the first coinbase rewards when those blocks are
+found; at live difficulty that is slow on one PC, while a fresh local chain
+mines quickly (see [current difficulty and expected
+time](docs/MINING.md#current-difficulty-and-expected-time)). The Send page's
+**Node** selector sends a signed transaction only to the chosen peer, including
+a public relay; **Mine 1 block** on Network remains available to try to include
+pending payments when you mine yourself. Releases include a portable Windows ZIP
+built with `windeployqt`, so the desktop wallet runs without a separate Qt
+install.
 
 ## Explorer and node
 
@@ -396,7 +406,7 @@ every registered relay against the pinned genesis.
 | Block target spacing | 600 seconds |
 | Retarget interval | 2,016 blocks |
 | Retarget clamp | 4x maximum adjustment per retarget |
-| Proof-of-work limit | compact `0x1f00ffff` (easy, so a desktop can mine) |
+| Proof-of-work limit | compact `0x1f00ffff` launch target; retargets every 2,016 blocks (live difficulty is higher — see [current difficulty](docs/MINING.md#current-difficulty-and-expected-time)) |
 | Coinbase maturity | 100 blocks |
 | Block size limit | 1,000,000 bytes |
 | Transaction size limit | 100,000 bytes |
@@ -442,7 +452,7 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 # Mine locally, then submit the finished block to a relay over HTTP.
 .\build\Release\revocoin.exe mine --node http://127.0.0.1:28447 --address ADDR --blocks 1
 
-# Mine 101 blocks so the first coinbase rewards mature.
+# Mine 101 blocks on a fresh local chain so the first coinbase rewards mature.
 .\build\Release\revocoin.exe mine --address ADDR --blocks 101 --data data/revocoin-chain.dat
 
 .\build\Release\revocoin.exe balance ADDR --data data/revocoin-chain.dat
@@ -698,8 +708,10 @@ This is experimental currency software, not an audited payment network:
 - Both HTTP nodes are local development transports with no authentication or TLS.
   Publish a read-only explorer or a public relay behind a reverse proxy. Public
   mode rate limits are per process and are not a complete DoS defense.
-- Proof-of-work is intentionally easy. The supply schedule is fixed, but there is
-  no market, liquidity, or price guarantee.
+- Proof-of-work is intentionally easy compared with Bitcoin, though live
+  retargeting has raised difficulty well above the launch target and one PC is
+  unlikely to find a block. The supply schedule is fixed, but there is no
+  market, liquidity, or price guarantee.
 - Only compressed single-key P2PKH-style ownership is implemented. There is no
   script language, multisig, SegWit, or Taproot.
 - Consensus changes can invalidate stored development chains. Delete your local

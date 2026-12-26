@@ -40,8 +40,10 @@ for that block and every block after it.
 
 This paper describes the rules RevoCoin actually implements. It also states
 plainly what is missing. RevoCoin is not a production payment network, has not
-been audited, and intentionally uses an easy proof-of-work target so that a
-desktop can mine.
+been audited, and intentionally uses an easy proof-of-work target compared with
+Bitcoin. Retargeting can still make live blocks slow for one desktop; see
+[current difficulty and expected
+time](MINING.md#current-difficulty-and-expected-time).
 
 ## 2. Transactions
 
@@ -96,7 +98,10 @@ build and verify inclusion proofs for a transaction.
 A block is valid only if its hash, interpreted as a 256-bit little-endian
 integer, is less than or equal to the target encoded in its header. Miners vary
 the nonce until this condition holds. The initial compact target is
-`0x1f00ffff`, which is intentionally easy to mine on a desktop.
+`0x1f00ffff`, which is intentionally easy to mine on a desktop. The live target
+is different: retargeting has raised difficulty since launch, so a desktop is
+unlikely to find a live block quickly. See [current difficulty and expected
+time](MINING.md#current-difficulty-and-expected-time).
 
 The target is retargeted every 2,016 blocks so that blocks average one every 600
 seconds. The elapsed time is clamped to between one quarter and four times the
@@ -218,10 +223,12 @@ tries to catch up with the honest chain. The probability of success falls
 exponentially as the attacker falls further behind. RevoCoin uses SHA-256d and
 the same proof-of-work comparison, so the mathematical structure is familiar.
 
-However, RevoCoin's proof-of-work target is deliberately easy. A desktop can
-rewrite a short development chain quickly, and there is no market price or
-independent hash power protecting it. The calculations explain the mechanism;
-they do not make this chain secure against a determined attacker.
+However, RevoCoin's proof-of-work target is deliberately easy compared with
+Bitcoin, and the network's total hash rate is small. An attacker with modest
+specialized hardware or rented hash power could rewrite a short chain, and
+there is no market price or independent hash power protecting it. The
+calculations explain the mechanism; they do not make this chain secure against a
+determined attacker.
 
 ## 12. Conclusion
 

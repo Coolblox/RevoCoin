@@ -4,6 +4,12 @@ Copy-paste drafts for the first public posts about RevoCoin. Every draft states
 the same facts: no premine, no listing, no reliable price, unaudited, easy
 proof-of-work. Do not add claims that are not here.
 
+These are launch-day drafts kept for the record. Height, supply, and mining
+expectations in them are launch snapshots; live difficulty has retargeted far
+above the launch target since then, so check
+[`MINING.md`](MINING.md#current-difficulty-and-expected-time) before reusing any
+mining text or numbers.
+
 **Before posting, read the venue's rules.** Some communities ban self-promotion
 or require a minimum account age. Follow them; do not argue with moderators.
 

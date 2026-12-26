@@ -478,7 +478,7 @@ cmake --build build --config Release</code></pre>
         <div class="param"><dt>Curve</dt><dd>secp256k1 · compressed keys · low-S ECDSA</dd></div>
         <div class="param"><dt>Block spacing</dt><dd>600 seconds</dd></div>
         <div class="param"><dt>Retarget</dt><dd>Every 2,016 blocks · 4× maximum adjustment</dd></div>
-        <div class="param"><dt>Proof-of-work limit</dt><dd><code>0x1f00ffff</code> · easy by design</dd></div>
+        <div class="param"><dt>Proof-of-work limit</dt><dd><code>0x1f00ffff</code> · easy launch limit; live difficulty retargets every 2,016 blocks</dd></div>
         <div class="param"><dt>Coinbase maturity</dt><dd>100 blocks</dd></div>
         <div class="param"><dt>Initial subsidy</dt><dd>50 RVC · halving every 210,000 blocks</dd></div>
         <div class="param"><dt>Maximum supply</dt><dd>21,000,000 RVC · smallest unit 0.00000001 RVC</dd></div>
@@ -498,7 +498,7 @@ cmake --build build --config Release</code></pre>
         <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/START-HERE.md">
           <span class="doc-meta">Begin</span>
           <h3>Start here</h3>
-          <p>Download the wallet, connect to the live relay, mine a block, and see what RVC is not.</p>
+          <p>Download the wallet, connect to the live relay, try mining, and see what RVC is not.</p>
           <span class="doc-arrow" aria-hidden="true">→</span>
         </a>
         <a class="doc-card" href="https://github.com/Coolblox/RevoCoin/blob/main/docs/WHITEPAPER.md">
@@ -586,7 +586,7 @@ cmake --build build --config Release</code></pre>
       </div>
       <div class="limits-grid">
         <div class="limit"><h3>Not yet a market</h3><p>There is no exchange listing, market maker, or reliable RVC price today. Treat RVC as experimental, not as an investment.</p></div>
-        <div class="limit"><h3>Not production hardened</h3><p>No audit, fuzzing, formal verification, hardware signing, or mnemonic flow. Proof-of-work is intentionally easy.</p></div>
+        <div class="limit"><h3>Not production hardened</h3><p>No audit, fuzzing, formal verification, hardware signing, or mnemonic flow. Proof-of-work is intentionally easy compared with Bitcoin, though retargeting has raised live difficulty.</p></div>
         <div class="limit"><h3>Not a full Bitcoin clone</h3><p>No scripting language, multisig, SegWit, Taproot, SPV wallet, automatic peer discovery, or NAT traversal.</p></div>
         <div class="limit"><h3>Not a trusted relay</h3><p>A public relay is a convenience seed and transaction/block submission endpoint. Wallets and miners validate the full chain locally.</p></div>
       </div>

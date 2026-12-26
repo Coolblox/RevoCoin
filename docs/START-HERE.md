@@ -7,8 +7,9 @@ reference implementation, a Qt desktop wallet, a built-in explorer, and a public
 relay.
 
 > **Read this first.** RVC has no exchange listing and no reliable market price.
-> The software is unaudited and the proof-of-work target is intentionally easy,
-> so the chain is cheap to test and easy to attack. It is experimental currency,
+> The software is unaudited and proof-of-work is intentionally easy compared
+> with Bitcoin, though live difficulty can make finding a block slow on one PC.
+> The chain is easy to test and easy to attack. It is experimental currency,
 > not an investment or a store of value.
 
 ## The live network right now
@@ -108,14 +109,28 @@ or earned for work.
    creates a fork that the network will reject.
 2. Open the **Network** page and find the **LOCAL MINER** card.
 3. Click **Mine 1 block** (or **Mine 100 blocks**). Each block reward is
-   **50 RVC** and is credited to your current receive address.
+   **50 RVC** and is credited to your current receive address. While mining,
+   the card shows the block number, hashes tried, hash rate, and a **Stop
+   mining** button.
 4. The wallet queues and broadcasts every block the node is missing, waits for
    peers after each block, and stops if no peer accepts. Confirm the height
    increased, both locally and on the relay.
 
+Mining is easy compared with Bitcoin, but live difficulty is higher than the
+launch target. As of 2026-12-26 the chain's `nextBits` is `453050367`
+(`0x1b00ffff`), about 2^48 expected hashes per block. The JavaScript miner
+measured around 150,000 hashes/s on one test PC (decades expected) and
+single-threaded C++ around 1.5–1.9 million hashes/s (years expected), so one PC
+should not expect to find a live block quickly. Live blocks currently arrive
+intermittently from miners with more hashpower than a single PC has. Test and
+demo chains starting from genesis stay at the easy launch target and are fast.
+See [current difficulty and expected
+time](MINING.md#current-difficulty-and-expected-time).
+
 Mined coins are **coinbase outputs** and mature after **100 blocks**. They show
-as mining rewards immediately but are not spendable until then. On an easy chain
-that is minutes of mining, not days.
+as mining rewards immediately but are not spendable until then. That means 100
+more blocks found by the network after the reward block, not 100 blocks you
+personally have to mine, and not minutes on one PC at the current difficulty.
 
 ### Mine with the CLI (more control)
 
@@ -131,7 +146,12 @@ node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address 
 
 The miner downloads the chain, replays and validates every block, mines locally,
 and submits only the finished block. It keeps its own chain copy in
-`data/miner.json` unless you pass `--data`.
+`data/miner.json` unless you pass `--data`. The command prints a start line and
+then the accepted block; it does not print live hash progress while searching.
+At the current difficulty that search can take years on one PC, so use the
+wallet's Network page when you want visible progress and a **Stop mining**
+button. See [current difficulty and expected
+time](MINING.md#current-difficulty-and-expected-time).
 
 The `revocoin.exe` in the current release is built without TLS, so its
 `mine --node` option cannot talk to an `https://` relay. Use the JavaScript miner
@@ -166,11 +186,16 @@ An OTC trade is not an exchange price and does not create a market.
 The public relay accepts signed transactions, but it does not mine. A payment
 accepted by the relay waits in its mempool until a miner includes it in a block.
 In the desktop wallet, open **Send**, choose the public relay in the **Node**
-selector, and send: only that selected peer receives the signed transaction. To
-confirm it yourself, click **Mine 1 block** on the **Network** page; the wallet
+selector, and send: only that selected peer receives the signed transaction. Do
+not resend it; its inputs stay locked while it is pending. You can try to
+confirm it yourself with **Mine 1 block** on the **Network** page: the wallet
 mines against the relay's tip, carries valid local pending payments into the
 block, and warns about any pending payment that is no longer valid on the
-relay's chain.
+relay's chain. That only confirms the payment if your machine actually finds
+the block; at the current difficulty one PC is unlikely to find it quickly (see
+[current difficulty and expected
+time](MINING.md#current-difficulty-and-expected-time)). Otherwise the payment
+waits for a miner with enough hashpower.
 
 The CLI can do the same through a local chain file:
 
@@ -186,8 +211,11 @@ node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address 
 The second command fetches and validates the relay's chain, carries valid
 pending transactions into the block it mines, and submits the finished block. A
 pending transaction that already conflicts with the relay's chain is skipped
-and reported instead of blocking mining. The recipient syncs and can spend the
-output immediately; only coinbase rewards have the 100-block maturity. The fee
+and reported instead of blocking mining. The block confirms the payment only if
+this command actually finds it; at the current difficulty a single PC may wait
+years, so pending payments normally confirm when a miner with more hashpower
+finds the next block. The recipient syncs and can spend the output immediately
+after confirmation; only coinbase rewards have the 100-block maturity. The fee
 goes to the miner. For ordinary mempool propagation without mining yourself,
 connect a writable node and the public relay; see [`MINING.md`](MINING.md).
 
@@ -249,8 +277,10 @@ the relay, check whether you are behind, not whether the relay is "official".
 - **No price.** There is no listing, no market maker, and no reliable quote. Any
   number you see is unofficial or OTC. Do not buy RVC expecting a return.
 - **No audit.** The code is readable and tested, but nobody has audited it.
-- **Easy proof-of-work.** Low difficulty means low cost to mine and low cost to
-  attack. Treat the chain as a testbed for a currency, not a vault.
+- **Easy proof-of-work.** The target is intentionally easy compared with
+  Bitcoin and the chain is cheap to attack, even though retargeting has raised
+  live difficulty enough that one PC is unlikely to find a block. Treat the
+  chain as a testbed for a currency, not a vault.
 - **No recovery service.** Your seed is the only backup. Nobody can restore a
   lost wallet.
 - **No official chat.** The project communicates through GitHub issues and
@@ -265,14 +295,15 @@ the relay, check whether you are behind, not whether the relay is "official".
 | --- | --- |
 | Where can I buy RVC? | Nowhere official. There is no exchange listing. |
 | What is RVC worth? | There is no reliable market price. A price needs real buyers and sellers at a venue. |
-| How do I send RVC through the relay? | Send from the wallet, then wait for a miner to include it or mine one block yourself. Until then it is pending and its inputs stay locked. See [paying with the relay as your only peer](#pay-someone-when-the-relay-is-your-only-peer). |
+| How do I send RVC through the relay? | Send from the wallet, then wait for a miner to include it. You can also try mining one block yourself, but at the current difficulty one PC is unlikely to find it quickly. Until then the payment is pending and its inputs stay locked. See [paying with the relay as your only peer](#pay-someone-when-the-relay-is-your-only-peer). |
+| How long does one block take? | The retarget rule targets 600 seconds between blocks, but actual arrivals are irregular and depend on other miners. At the 2026-12-26 target (`nextBits` `453050367`), one PC can expect years to decades for a block. See [current difficulty and expected time](MINING.md#current-difficulty-and-expected-time). |
 | Why is it "pending" and why did Spendable drop? | A pending payment's inputs are locked until a block includes it; the confirmed balance does not change. "It confirms when a block includes it" is status, not an error. See [pending payments lock their inputs](#pending-payments-lock-their-inputs). |
 | Why does Send say the payment is too large? | One transaction fits at most 670 inputs (33,500 RVC with 50 RVC coins, including fee). Send a smaller amount or wait for pending payments to confirm. |
 | Is this Bitcoin? | No. Separate genesis, addresses, ports, and files. It never connects to Bitcoin. |
 | Is there a premine or team allocation? | No. Genesis output is zero; all coins are mined. |
-| Why is mining so easy? | The target is intentionally easy for an experimental chain. That also makes it easy to attack. |
+| Why is mining so easy? | The target is intentionally easy compared with Bitcoin, which also makes the chain cheap to attack. Retargeting every 2,016 blocks has raised live difficulty well above the launch target, so one PC is now unlikely to find a block. See [current difficulty and expected time](MINING.md#current-difficulty-and-expected-time). |
 | How many coins exist? | 50 RVC per block, halving every 210,000 blocks, capped at 21,000,000 RVC. |
-| When can I spend mined coins? | After 100 confirmations (coinbase maturity). |
+| When can I spend mined coins? | After 100 more blocks are added after the reward block (coinbase maturity). |
 | Can I run a node or relay? | Yes. See [`FREE.md`](FREE.md) for the $0 path and [`DEPLOY.md`](DEPLOY.md) for deployment. |
 | Where do I report a bug? | [GitHub issues](https://github.com/Coolblox/RevoCoin/issues). Include your OS, version, and steps. |
 

@@ -25,7 +25,9 @@ routes listed above; it does not render pages.
 
 > RVC is experimental currency software, not an investment or a production
 > payment network. There is no exchange listing or reliable market price today.
-> The proof-of-work target is intentionally easy.
+> The proof-of-work target is intentionally easy compared with Bitcoin.
+> Retargeting has raised live difficulty, so one PC can be slow; see
+> [Current difficulty and expected time](#current-difficulty-and-expected-time).
 
 ## Why a relay protects your home IP
 
@@ -116,7 +118,9 @@ exists; a temporary quick-tunnel URL should not be committed.
 
 The standalone JavaScript miner is the recommended client. It fetches the
 relay's chain, replays and validates it locally, performs proof-of-work on your
-machine, and submits the finished block:
+machine, and submits the finished block. Check [Current difficulty and expected
+time](#current-difficulty-and-expected-time) before planning a run: proof-of-work
+is easy compared with Bitcoin, but one PC is slow at the live target.
 
 ```powershell
 node src/cli.js mine --node https://your-relay.example.com --address YOUR_RVC_ADDRESS --blocks 1
@@ -149,6 +153,37 @@ The default C++ build does not link TLS, so use the JavaScript miner for an
 `https://` relay, or point the C++ miner at a local `http://` relay. C++ peer sync
 has the same HTTPS limitation.
 
+### Current difficulty and expected time
+
+The proof-of-work target is intentionally easy compared with Bitcoin, but the
+live chain is not easy for one PC. The initial target is `0x1f00ffff` (about
+2^16 expected hashes per block). The target retargets every 2,016 blocks with a
+4x maximum adjustment. Because every completed 2,016-block epoch since block
+2,016 has produced blocks faster than the 600-second target, each of the 16
+retargets from block 4,032 through block 34,272 hit the 4x clamp and raised
+difficulty. Block 34,272 has compact bits `0x1b00ffff` (`453050367`), about 2^48
+expected hashes per block: 2^32 times more work than the launch target.
+
+At that target, a single machine is slow:
+
+| Miner | Approximate rate | Expected time for one block at 2^48 hashes |
+| --- | --- | --- |
+| JavaScript (`node src/cli.js mine`) | about 150,000 H/s | decades |
+| C++ CLI or Qt wallet, single-threaded | about 1.5–1.9 MH/s | years |
+
+These are expected values, not guarantees: a lucky nonce can find a block early,
+and the next retarget changes the work. The Qt wallet's Network page shows the
+block number, hashes tried, hash rate, and a **Stop mining** button while it
+works. The command-line miners print when a block is accepted or an attempt
+fails; they do not print live hash progress while searching.
+
+Treat local mining as a way to test the software, not as income. Live blocks are
+found intermittently by miners with more hashpower than a single PC has, so
+pending transactions wait for whichever miner finds the next block. Check the
+live target before planning a run: `GET /status` on the relay or explorer
+includes `nextBits`, and the explorer shows the current height, supply, and
+mempool.
+
 ### Where do the coins go?
 
 The miner receives the coinbase reward at `--address`. The relay never sees a
@@ -160,7 +195,9 @@ node src/cli.js wallet info --wallet data/miner.json --passphrase "a long unique
 ```
 
 Coinbase rewards mature after 100 blocks. A miner that finds one block cannot
-spend the reward until 100 more blocks have been added.
+spend the reward until 100 more blocks have been added. At the current
+difficulty those 100 blocks depend on other miners adding blocks; see [Current
+difficulty and expected time](#current-difficulty-and-expected-time).
 
 ## Sending a transaction on a public-relay network
 
@@ -175,7 +212,10 @@ dialog, and status line show which node was used. The wallet accepts transaction
 on writable nodes and public relays and marks read-only explorers as unable to
 accept them. Selecting a node does not mine; the payment is confirmed when a
 miner includes it. **Mine 1 block** on the Network page remains available if you
-want to mine that block yourself.
+want to mine that block yourself, but at the current difficulty a single PC is
+unlikely to find it quickly; a pending payment usually confirms when another
+miner includes it. See [Current difficulty and expected
+time](#current-difficulty-and-expected-time).
 
 The CLI and a local writable node can also carry pending transactions into a
 block:
@@ -195,7 +235,9 @@ full block, submits it, and saves the resulting chain back to the local file. If
 a local pending transaction is already invalid on the relay's chain (for
 example, a conflicting spend was confirmed), the miner skips it and reports its
 txid and reason instead of aborting; the local file changes only when the relay
-accepts the block.
+accepts the block. The payment is confirmed only if this command actually finds
+a block; at the current difficulty it normally waits for another miner to find
+one.
 
 A local writable node with `--peer https://your-relay.example.com` can also follow
 the public tip. Its own `POST /mine` endpoint mines locally and broadcasts the
