@@ -44,6 +44,30 @@ partnership, endorsement, funding, or listing/price claim. RVC has no
 exchange listing, no reliable price, unaudited software, intentionally easy
 proof-of-work, and is experimental currency, not an investment.
 
+**Docs correction (2026-12-26):** The maintainer corrected stale public mining
+guidance in commit `2e5047a` (README, START-HERE, MINING, WHITEPAPER,
+launch-day ANNOUNCE drafts with a snapshot warning, and the static site), with
+follow-up wording in `SECURITY.md`, `docs/NODES.md`, and `docs/LAUNCH.md` and a
+broken relative link fix in `docs/ANNOUNCE.md`. Verified from the explorer
+chain state: the launch target `0x1f00ffff` expects about 2^16 hashes per
+block; the 2,016-block retarget with a 4x clamp raised difficulty 4x at each
+of 16 consecutive retargets from block 4,032 through block 34,272, reaching
+`0x1b00ffff` (`453050367`), about 2^48 expected hashes per block or 2^32 times
+the launch work. The last completed epoch averaged 90.5 seconds per block.
+Measured single-machine rates put expected time per block at decades for the
+JavaScript miner (about 150k H/s) and years for single-threaded C++ (about
+1.5–1.9 MH/s); the Qt Network page shows hashes tried, hash rate, and **Stop
+mining**, while CLI miners print no live hash progress. Local checks passed:
+`node scripts/check-site.mjs`, `node scripts/check-relays.mjs --strict`
+(1 entry, height 34,388, public, accepts blocks), `node --test` (73/73), and
+`git diff --check`. Pages run `51937920035` succeeded at 10:58:50 UTC and both
+the public Pages site and static mirror returned HTTP 200 with the new wording;
+CI run `51937920127` for `2e5047a` succeeded at 11:03:55 UTC. No code,
+consensus rule, relay policy, or live service changed; the registry remains at
+1 relay. RVC has no exchange listing, no reliable price, unaudited software,
+intentionally easy proof-of-work, and is experimental currency, not an
+investment.
+
 **Status (2026-12-25):** v0.7.6 is published with pending-locked wallet balances
 and the single-transaction size cap. The maintainer relay and explorer restarted
 on v0.7.6 with the same 15 pending mempool transactions, and relay, explorer,

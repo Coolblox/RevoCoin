@@ -63,8 +63,9 @@ bug bounty and no guaranteed response time.
 - Blocks use SHA-256d proof-of-work, a 2,016-block retarget with a 4x clamp, and
   cumulative-work fork choice. A branch is activated only after it has been
   fully replayed and validated.
-- The proof-of-work target is intentionally easy so a desktop can mine. This is
-  not a secure public mining network.
+- The proof-of-work target is intentionally easy compared with Bitcoin. Live
+  difficulty has retargeted well above the launch target, and this is not a
+  secure public mining network.
 - The genesis output is zero and unspendable. There is no premine, founder
   allocation, or token sale.
 

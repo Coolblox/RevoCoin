@@ -280,7 +280,7 @@ The project now has a stable public relay and a complete newcomer path.
 - Live panel: https://coolblox.github.io/RevoCoin/?relay=https://desktop-b5l3vi2.tail1fad98.ts.net
 - Height 311, supply 15,550 RVC, no premine
 - Wallet: https://github.com/Coolblox/RevoCoin/releases/latest
-- Guide: [docs/START-HERE.md](docs/START-HERE.md)
+- Guide: [docs/START-HERE.md](START-HERE.md)
 
 The relay is a wallet-free public relay: it serves chain data, validates signed
 transactions at `POST /transactions` and finished blocks at `POST /blocks` with

@@ -149,6 +149,37 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **Mining guidance docs correction (2026-12-26):** commit `2e5047a`
+  ("docs: correct current mining difficulty guidance") updated `README.md`,
+  `docs/START-HERE.md`, `docs/MINING.md` (new "Current difficulty and expected
+  time" section), `docs/WHITEPAPER.md`, `docs/ANNOUNCE.md` (launch-snapshot
+  warning), and `site/index.html`. Follow-up edits in this commit qualified
+  proof-of-work wording in `SECURITY.md`, `docs/NODES.md`, and `docs/LAUNCH.md`,
+  and fixed a broken relative link in `docs/ANNOUNCE.md` (`docs/START-HERE.md`
+  to `START-HERE.md`). Verified from `data/explorer/explorer-node.json`: the
+  launch target `0x1f00ffff` expects about 2^16 hashes per block; bits stayed at
+  the launch limit at block 2,016 and then changed at every retarget from block
+  4,032 through 34,272 (16 retargets, 4x clamp each), reaching `0x1b00ffff`
+  (`453050367`), about 2^48 expected hashes per block or 2^32 times the launch
+  work; the last completed epoch (ending 34,272) averaged 90.5 seconds per
+  block. The docs state the measured rates (JavaScript CLI about 150k H/s,
+  decades expected; single-threaded C++ about 1.5–1.9 MH/s, years expected),
+  that the Qt Network page shows block number, hashes tried, hash rate, and
+  **Stop mining**, and that CLI/remote miners print only start and
+  accepted/failed blocks with no live progress. Local checks passed:
+  `node scripts/check-site.mjs` (2 pages, 7 local assets, social card, 404,
+  manifest, sitemap, CSP, no inline scripts, no ephemeral hosts),
+  `node scripts/check-relays.mjs --strict` (1 entry, main relay height 34,388,
+  public, accepts blocks), `node --test` (73/73 passing), markdown link checks
+  across the 10 docs (0 issues), and `git diff --check`. Pages run
+  `51937920035` completed success at 2026-12-26T10:58:50Z; the public Pages site
+  and static mirror returned HTTP 200 with the new wording (`try mining`, `easy
+  launch limit`, `raised live difficulty`) and without the old wording. CI run
+  `51937920127` for `2e5047a` completed success at 2026-12-26T11:03:55Z. No
+  source code, consensus rule, relay policy, wallet, or live service changed.
+  Pinned issue #2 step 4 still carries the old mining wording; editing that
+  public issue awaits the maintainer's decision. Registry remains at 1 relay;
+  the peer URL is not recorded here.
 - **v0.7.6 (2026-12-25):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6 (tag `v0.7.6`,
   commit `f5f7684`; assets `revocoin.exe`, `revocoin_tests.exe`,

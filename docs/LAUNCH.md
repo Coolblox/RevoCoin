@@ -21,9 +21,9 @@ Use language close to this:
 > RevoCoin has no premine, no founder allocation, no token sale, and no company
 > reserve. The genesis output is zero and unspendable. Every spendable coin is
 > created by proof-of-work under a fixed halving schedule capped at 21,000,000
-> RVC. The proof-of-work target is intentionally easy, so the chain is cheap to
-> test and easy to attack; treat it as experimental currency, not a store of
-> value.
+> RVC. The proof-of-work target is intentionally easy compared with Bitcoin, so
+> the chain is cheap to test and easy to attack; treat it as experimental
+> currency, not a store of value.
 
 ## What to publish
 

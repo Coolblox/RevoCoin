@@ -153,8 +153,9 @@ Rules:
   Funnel, Cloudflare Tunnel, or a reverse proxy you control.
 - Two independent relays is progress. Ten is a network. One is still a single
   machine that can be switched off.
-- Proof-of-work is intentionally easy. More nodes make the chain harder to
-  rewrite quietly; they do not make RVC scarce, valuable, or audited.
+- Proof-of-work is intentionally easy compared with Bitcoin, though live
+  difficulty is higher. More nodes make the chain harder to rewrite quietly;
+  they do not make RVC scarce, valuable, or audited.
 
 ## Registry
 
