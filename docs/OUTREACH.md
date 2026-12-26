@@ -107,11 +107,16 @@ The 2026-12-23 weekly log is
 post 1 was published 2026-12-25 10:47 UTC:
 https://x.com/RevoCoinRVC/status/2136413523844460926 (single-paragraph copy;
 279 weighted characters, release link and card, maintainer disclosure, full
-limits line). X update post 2 and a Bitcoin Talk update reply are still pending:
+limits line). X update post 2 was published 2026-12-26 09:43 UTC:
+https://x.com/RevoCoinRVC/status/2136759766940516664 (single-paragraph
+snapshot post; 279 weighted characters, explorer and mirror links, maintainer
+disclosure, full limits line). A Bitcoin Talk update reply is still pending:
 the account owner signed in and cleared the Bitcoin Talk hCaptcha on
-2026-12-25, but the in-app browser was signed out again by 2026-12-26 09:35 UTC
-(Bitcoin Talk's form used a 60-minute session; the browser was reset). The owner
-needs to sign in again before posting; never bypass the human check. The
+2026-12-25, but the 60-minute forum session expired overnight and the login
+page's hCaptcha then returned "Rate limited or network error. Please retry."
+on 2026-12-26. The owner needs to sign in again and complete the human check;
+never bypass it. Live `/status` at 2026-12-26 09:42 UTC was unchanged: 34,388
+blocks, 1,719,400 RVC, mempool 15. The
 second-relay peer test with independent operator `GriZZtheBiRd`
 (Christoph Gergen) continues: their planned HTTPS relay address, received by
 email on 2026-12-22, is attached as the maintainer relay's outbound `--peer`
@@ -342,18 +347,20 @@ experimental currency, not an investment.
 
 Two standalone posts (279 weighted characters each). Each carries the
 maintainer disclosure and the full limits line, so the second does not depend
-on the first being read as a thread. Refresh the height, supply, and mempool
-from `/status` before posting the second. Post 1 was published as a single
-paragraph on 2026-12-25 10:47 UTC:
-https://x.com/RevoCoinRVC/status/2136413523844460926
+on the first being read as a thread. Both were published as single paragraphs.
+Refresh the height, supply, and mempool from `/status` before reusing the
+snapshot post.
 
-Published post 1:
+Published post 1 (2026-12-25 10:47 UTC):
+https://x.com/RevoCoinRVC/status/2136413523844460926
 
 ```text
 Maintainer: RevoCoin v0.7.6: pending payments lock coins out of Spendable. 1 tx: 670 inputs, 33,500 RVC (50 RVC coins). https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6 No exchange listing, no reliable price, unaudited software, intentionally easy proof-of-work, experimental currency, not an investment.
 ```
 
-Pending post 2 (as of 2026-12-26; single paragraph, 279 weighted characters):
+Published post 2 (2026-12-26 09:43 UTC; snapshot 34,388 blocks, 1,719,400 RVC,
+mempool 15):
+https://x.com/RevoCoinRVC/status/2136759766940516664
 
 ```text
 Maintainer: block 34,388, supply 1,719,400 RVC, 15 pending txs. Read-only explorer + $0 mirror: https://desktop-b5l3vi2.tail1fad98.ts.net:8443 https://desktop-b5l3vi2.tail1fad98.ts.net:10000/ No exchange listing, no reliable price, unaudited software, intentionally easy proof-of-work, experimental currency, not an investment.

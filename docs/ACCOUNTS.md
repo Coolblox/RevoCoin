@@ -167,15 +167,19 @@ intentionally easy proof-of-work, experimental currency and not an investment.
     version; 279 weighted characters, release link with preview card,
     maintainer disclosure, and the full limits line). An earlier 10:46 UTC
     post that rendered only the limits line was deleted immediately.
-  - X update post 2 (snapshot: 34,388 blocks, 1,719,400 RVC, mempool 15) is
-    not posted yet; the in-app browser was signed out again by 2026-12-26
-    09:35 UTC and the account owner needs to sign in again. Draft copy is in
-    [`OUTREACH.md`](OUTREACH.md) section 3.
+  - X update post 2 published 2026-12-26 09:43 UTC:
+    https://x.com/RevoCoinRVC/status/2136759766940516664 (single-paragraph
+    snapshot post; 279 weighted characters, explorer and mirror links,
+    maintainer disclosure, and the full limits line; snapshot 34,388 blocks,
+    1,719,400 RVC, mempool 15, unchanged since release).
   - A Bitcoin Talk update reply is not posted yet: the owner completed the
     human hCaptcha/login on 2026-12-25, but the 60-minute forum session expired
-    and the browser is signed out again on 2026-12-26. The owner needs to sign
-    in again and complete any human check; never bypass it. Draft copy is in
-    [`OUTREACH.md`](OUTREACH.md) section 2b.
+    overnight. On 2026-12-26 the login page's hCaptcha returned "Rate limited
+    or network error. Please retry." This is a human check and must not be
+    bypassed. Retry after the rate limit clears (or from another network), sign
+    in with "Always stay logged in" checked, and post the draft in
+    [`OUTREACH.md`](OUTREACH.md) section 2b. Live `/status` at 2026-12-26 09:42
+    UTC was unchanged: 34,388 blocks, 1,719,400 RVC, mempool 15.
   - Peer test: the configured outbound peer's `/health` and `/status` answered
     at writing with the same height and tip (34,388, mempool 0) and matching
     genesis. Formal peer checks and the operator's go-ahead are still pending,
