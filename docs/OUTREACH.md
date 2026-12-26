@@ -137,10 +137,15 @@ question: the `NODES.md` warning is about attack surface and unrelated
 services, not a hard registry rule; the separate loopback-bound,
 resource-limited, wallet-free relay does not block the peer test, and any
 registry entry must disclose the shared host and best-effort uptime through
-the end of January 2027 (probably longer), no uptime guarantee. Formal live
-next-block propagation remains pending (it needs a new block, so coordinate
-with the account owner first), so the registry still lists only the single
-maintainer relay. The peer test is an independent
+the end of January 2027 (probably longer), no uptime guarantee. Live next-block
+propagation remains pending: at the current target (`nextBits` 453050367, about
+2^48 expected hashes), the JavaScript miner benchmarks around 150k H/s
+(decades) and single-threaded C++ is years, so the next block must come from
+external mining hashpower. A follow-up reply posted 2026-12-26 10:23:45 UTC:
+https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764935
+asked `GriZZtheBiRd` whether they can submit the next block(s) for both
+directions and repeated the registry wording for confirmation. The registry
+still lists only the single maintainer relay. The peer test is an independent
 community relay arrangement, not a partnership, endorsement, funding, or
 listing/price claim. The Reddit community
 and launch post remain deferred until `u/RevoCoinRVC` is old enough - do not

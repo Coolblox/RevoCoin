@@ -30,9 +30,15 @@ attack surface and unrelated services, not a hard registry rule; the separate
 loopback-bound, resource-limited, wallet-free relay does not block the peer
 test, and any registry entry must disclose the shared host and best-effort
 uptime through the end of January 2027 (probably longer), no uptime guarantee.
-Formal live next-block propagation is still pending (it needs a new block, so
-schedule with the account owner first), so the registry stays at 1 relay and
-the peer URL remains out of the repository (public at `/api/peers` only).
+Live next-block propagation is still pending: at the current target (`nextBits`
+453050367, about 2^48 expected hashes), the JavaScript miner benchmarks around
+150k H/s (decades) and single-threaded C++ is years, so the next block must
+come from external hashpower. A follow-up reply posted at 10:23:45 UTC
+(https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764935)
+asked `GriZZtheBiRd` whether they can submit the next block(s) for both
+directions and repeated the registry wording for confirmation. The registry
+stays at 1 relay and the peer URL remains out of the repository (public at
+`/api/peers` only).
 The peer test is an independent community relay arrangement, not a
 partnership, endorsement, funding, or listing/price claim. RVC has no
 exchange listing, no reliable price, unaudited software, intentionally easy

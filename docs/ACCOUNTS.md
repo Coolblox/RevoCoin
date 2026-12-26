@@ -202,11 +202,15 @@ intentionally easy proof-of-work, experimental currency and not an investment.
     separate loopback-bound, resource-limited, wallet-free relay does not block
     the peer test, and any registry entry must disclose the shared host and
     best-effort uptime through the end of January 2027 (probably longer), no
-    uptime guarantee; wording sent for operator confirmation. Formal live
-    next-block propagation is still pending (it requires a new block, so
-    schedule with the account owner first), so the registry remains at 1
-    relay. The peer test is an independent community relay arrangement, not a
-    partnership, endorsement, funding, or listing/price claim.
+    uptime guarantee; wording sent for operator confirmation. A follow-up reply
+    was posted at 10:23:45 UTC
+    (https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764935)
+    explaining that local mining at the current target (about 2^48 expected
+    hashes) is not practical and asking the operator whether they can supply
+    the next block(s) for the live propagation check; live next-block
+    propagation remains pending and the registry remains at 1 relay. The peer
+    test is an independent community relay arrangement, not a partnership,
+    endorsement, funding, or listing/price claim.
 - **Second-relay peer test (2026-12-26 Discussion #3 + read-only checks):**
   posted the reply to `GriZZtheBiRd`'s 2026-12-24 go-ahead:
   https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
@@ -215,6 +219,17 @@ intentionally easy proof-of-work, experimental currency and not an investment.
   and best-effort uptime through the end of January 2027 with no uptime
   guarantee, and noted that live next-block propagation remains pending.
   Registry stays at 1 relay pending that check and wording confirmation.
+- **Second-relay peer test follow-up (2026-12-26 Discussion #3):** posted
+  https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764935
+  (10:23:45 UTC) with no peer URL. Reported that at the current target
+  (`nextBits` 453050367, about 2^48 expected hashes per block) the JavaScript
+  miner benchmarks around 150k H/s (decades expected) and the single-threaded
+  C++ miner is years, so the next block must come from a miner with external
+  hashpower. Asked `GriZZtheBiRd` whether they can submit the next block(s) for
+  both propagation directions, or whether we should both watch for the next
+  externally mined block, and repeated the proposed registry wording for
+  confirmation. Both relays were still at height 34,388 with mempool 15/0 and
+  no new block since 2026-12-25 09:16 UTC; registry remains at 1 relay.
 - **v0.7.5 (2026-12-23):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.5 (tag `v0.7.5`,
   commit `527bbd3`; assets `revocoin.exe`, `revocoin_tests.exe`,
