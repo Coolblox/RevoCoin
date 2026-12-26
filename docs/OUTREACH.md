@@ -118,18 +118,28 @@ on 2026-12-26. The owner needs to sign in again and complete the human check;
 never bypass it. Live `/status` at 2026-12-26 09:42 UTC was unchanged: 34,388
 blocks, 1,719,400 RVC, mempool 15. The
 second-relay peer test with independent operator `GriZZtheBiRd`
-(Christoph Gergen) continues: their planned HTTPS relay address, received by
-email on 2026-12-22, is attached as the maintainer relay's outbound `--peer`
-through commit `24adffc` without storing the URL in the repo. Because v0.7.5
-publishes configured outbound peers at `GET /api/peers`, the peer URL is
-publicly visible there; it was not posted in Discussion #3 or email. At writing
-the configured peer's `/health` and `/status` answered with the same height and
-tip (34,388, mempool 0) and matching genesis, while the maintainer relay kept
-the 15 pending transactions. Formal peer checks (block submission,
-disconnect/catch-up, and external refusal checks) and the operator's go-ahead
-are still pending, so the registry still lists only the single maintainer
-relay. The peer test is an independent community relay arrangement, not a
-partnership, endorsement, funding, or listing/price claim. The Reddit community
+(Christoph Gergen) continues: their HTTPS relay, received by email on
+2026-12-22, is attached as the maintainer relay's outbound `--peer` through
+commit `24adffc` without storing the URL in the repo. Because v0.7.5 publishes
+configured outbound peers at `GET /api/peers`, the peer URL is publicly
+visible there; it was not posted in Discussion #3 or email. On 2026-12-26 the
+maintainer posted the reply to the operator's go-ahead:
+https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
+(09:52:45 UTC). Read-only checks at 09:51 UTC passed: both relays at height
+34,388 with the same tip and genesis, matching blocks at heights 33,775,
+34,378, 34,387, and 34,388 (same hashes and raw JSON), peer `/health` 200, and
+external refusal checks as expected (peer `POST /mine` 403, `POST /transactions`
+403 on v0.7.3, `POST /blocks` 400). The reply answered the shared-host
+question: the `NODES.md` warning is about attack surface and unrelated
+services, not a hard registry rule; the separate loopback-bound,
+resource-limited, wallet-free relay does not block the peer test, and any
+registry entry must disclose the shared host and best-effort uptime through
+the end of January 2027 (probably longer), no uptime guarantee. Formal live
+next-block propagation and catch-up checks remain pending (they need a new
+block, so coordinate with the account owner first), so the registry still
+lists only the single maintainer relay. The peer test is an independent
+community relay arrangement, not a partnership, endorsement, funding, or
+listing/price claim. The Reddit community
 and launch post remain deferred until `u/RevoCoinRVC` is old enough - do not
 retry in a loop. An inbound directory pitch (Chainquiry, issue #1) was answered
 2026-12-17: no paid listing or sponsored package; the issue was closed. For

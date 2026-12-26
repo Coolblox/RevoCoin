@@ -180,13 +180,39 @@ intentionally easy proof-of-work, experimental currency and not an investment.
     in with "Always stay logged in" checked, and post the draft in
     [`OUTREACH.md`](OUTREACH.md) section 2b. Live `/status` at 2026-12-26 09:42
     UTC was unchanged: 34,388 blocks, 1,719,400 RVC, mempool 15.
-  - Peer test: the configured outbound peer's `/health` and `/status` answered
-    at writing with the same height and tip (34,388, mempool 0) and matching
-    genesis. Formal peer checks and the operator's go-ahead are still pending,
-    so the registry remains at 1 relay. The peer URL is public at
-    `GET /api/peers` and is not recorded in the repo. The peer test is an
-    independent community relay arrangement, not a partnership, endorsement,
-    funding, or listing/price claim.
+  - Peer test: read-only checks passed on 2026-12-26 at 09:51 UTC: both relays
+    returned `GET /status` 200 at height 34,388 with the same tip
+    (`00000000000063269b630abc8a1619d2c3eafd1175df6b931190bef6cb14d0a5`),
+    pinned genesis, and 1,719,400 RVC unspent; maintainer mempool 15, peer
+    mempool 0. Blocks at heights 34,388, 34,387, 34,378, and 33,775 matched
+    (identical hashes and raw JSON); peer `/health` returned 200 `ok:true`;
+    peer `/api/peers` returned 200. External refusal checks: peer
+    `POST /mine` 403, `POST /transactions {}` 403 (expected for v0.7.3),
+    `POST /blocks {}` 400 (Node `Buffer` TypeError body on v0.7.3; v0.7.6
+    returns `"a block needs a previousHash"`). The reply to the operator's
+    go-ahead and shared-host question was posted at 09:52:45 UTC:
+    https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
+    (no peer URL in the reply; it remains public only at `GET /api/peers` and
+    is not recorded in the repo). Shared-host answer: the `NODES.md` warning is
+    about attack surface and unrelated services, not a hard registry rule; the
+    separate loopback-bound, resource-limited, wallet-free relay does not block
+    the peer test, and any registry entry must disclose the shared host and
+    best-effort uptime through the end of January 2027 (probably longer), no
+    uptime guarantee; wording sent for operator confirmation. Formal live
+    next-block propagation and catch-up checks are still pending (they require
+    a new block, so schedule with the account owner first), so the registry
+    remains at 1 relay. The peer test is an independent community relay
+    arrangement, not a partnership, endorsement, funding, or listing/price
+    claim.
+- **Second-relay peer test (2026-12-26 Discussion #3 + read-only checks):**
+  posted the reply to `GriZZtheBiRd`'s 2026-12-24 go-ahead:
+  https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
+  (09:52:45 UTC). Reported the read-only check results above, answered the
+  shared-host question, proposed the registry note disclosing the shared host
+  and best-effort uptime through the end of January 2027 with no uptime
+  guarantee, and noted that live next-block propagation and catch-up checks
+  remain. Registry stays at 1 relay pending those checks and wording
+  confirmation.
 - **v0.7.5 (2026-12-23):** GitHub release published:
   https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.5 (tag `v0.7.5`,
   commit `527bbd3`; assets `revocoin.exe`, `revocoin_tests.exe`,

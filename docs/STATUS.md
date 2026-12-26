@@ -13,6 +13,29 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Status (2026-12-26):** the maintainer posted the reply to `GriZZtheBiRd`'s
+peer-test go-ahead in Discussion #3:
+https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257
+(09:52:45 UTC). Read-only peer checks at 09:51 UTC passed: both relays at
+height 34,388 with the same tip and genesis, matching blocks at sampled heights
+33,775, 34,378, 34,387, and 34,388, peer `/health` 200, and external refusal
+checks at `POST /mine`, `/transactions`, and `/blocks`. Snapshot at 09:51 UTC:
+34,388 blocks, 1,719,400 RVC, mempool 15 on the maintainer relay (0 on the
+peer relay), wallet-free public mode. The reply answered the operator's
+shared-host question: the `NODES.md` guidance is a caution about attack
+surface and unrelated services, not a hard registry rule; the separate
+loopback-bound, resource-limited, wallet-free relay does not block the peer
+test, and any registry entry must disclose the shared host and best-effort
+uptime through the end of January 2027 (probably longer), no uptime guarantee.
+Formal live next-block propagation and catch-up checks are still pending (they
+need a new block, so schedule with the account owner first), so the registry
+stays at 1 relay and the peer URL remains out of the repository (public at
+`/api/peers` only). The peer test is an independent community relay
+arrangement, not a partnership, endorsement, funding, or listing/price claim.
+RVC has no exchange listing, no reliable price, unaudited software,
+intentionally easy proof-of-work, and is experimental currency, not an
+investment.
+
 **Status (2026-12-25):** v0.7.6 is published with pending-locked wallet balances
 and the single-transaction size cap. The maintainer relay and explorer restarted
 on v0.7.6 with the same 15 pending mempool transactions, and relay, explorer,
