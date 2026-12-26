@@ -96,18 +96,23 @@ ticker.
    trades with escrow. Label every such trade "OTC" and never report it as an
    exchange price.
 
-**Status on 2026-12-25:** v0.7.6 is live with release notes, Windows binaries,
+**Status on 2026-12-26:** v0.7.6 is live with release notes, Windows binaries,
 the portable Qt ZIP, and SHA-256 checksums; pinned issue #2 was refreshed to
 v0.7.6 with the pending-lock and transaction-size-cap changes and the shipping
-snapshot (34,388 blocks, 1,719,400 RVC, mempool 15; refresh `/status` before
-quoting). The maintainer relay and explorer restarted on v0.7.6 with the same
-15 pending mempool transactions. The 2026-12-23 weekly log is
-[Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7). The X update
-posts have not been published yet because the in-app browser is signed out of
-`@RevoCoinRVC`; the account owner needs to sign in before posting the draft in
-the short announcement thread below. A Bitcoin Talk update reply is pending
-because the login requires the account owner to complete the human hCaptcha
-check. The second-relay peer test with independent operator `GriZZtheBiRd`
+snapshot (34,388 blocks, 1,719,400 RVC, mempool 15; unchanged and re-checked
+2026-12-26 09:34 UTC; refresh `/status` before quoting). The maintainer relay
+and explorer restarted on v0.7.6 with the same 15 pending mempool transactions.
+The 2026-12-23 weekly log is
+[Discussion #7](https://github.com/Coolblox/RevoCoin/discussions/7). X update
+post 1 was published 2026-12-25 10:47 UTC:
+https://x.com/RevoCoinRVC/status/2136413523844460926 (single-paragraph copy;
+279 weighted characters, release link and card, maintainer disclosure, full
+limits line). X update post 2 and a Bitcoin Talk update reply are still pending:
+the account owner signed in and cleared the Bitcoin Talk hCaptcha on
+2026-12-25, but the in-app browser was signed out again by 2026-12-26 09:35 UTC
+(Bitcoin Talk's form used a 60-minute session; the browser was reset). The owner
+needs to sign in again before posting; never bypass the human check. The
+second-relay peer test with independent operator `GriZZtheBiRd`
 (Christoph Gergen) continues: their planned HTTPS relay address, received by
 email on 2026-12-22, is attached as the maintainer relay's outbound `--peer`
 through commit `24adffc` without storing the URL in the repo. Because v0.7.5
@@ -299,19 +304,59 @@ Miners: `revocoin mine --node <relay> --address <your RVC address>`. You can
 also run your own node and submit blocks. Feedback and bug reports welcome.
 ```
 
-### 3. X / short announcement thread
+### 2b. Bitcoin Talk update reply (v0.7.6)
 
 ```text
-Maintainer post: RevoCoin v0.7.6 is out - pending payments now lock their
-inputs out of Spendable, and the Qt Send page shows what is spendable, what is
-locked, and the largest amount one transaction can carry. Relay, explorer, and
-site lookups now report pending-locked coins too. No premine, no token sale;
-every coin is mined.
+RevoCoin v0.7.6 update (maintainer post)
 
-No exchange listing, no reliable price, unaudited software, intentionally easy
-proof-of-work, experimental currency, not an investment.
+v0.7.6 is out: https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6
 
-Code: github.com/Coolblox/RevoCoin
+- Pending payments now lock their inputs out of Spendable in both wallets. A
+mempool payment is pending, not failed; the confirmed balance stays the same
+until a block includes it.
+- Coin selection is capped to one 100,000-byte transaction: 670 inputs, or
+33,500 RVC including fee with 50 RVC coinbase outputs. The Qt Send page shows
+Spendable, Locked, and Max one payment (incl. fee), with separate errors for not
+enough spendable vs too large.
+- Relay, explorer, and site lookups now report balance, spendable,
+pendingLocked, and immature, and mark pending-spent UTXOs.
+- The C++ CLI and Qt accept --fee 0 or an omitted fee.
+
+The live relay and read-only explorer restarted on v0.7.6 with the 15 pending
+mempool transactions preserved. No chain, consensus, address, wallet, or
+chain-file migration is required. Snapshot at posting: block 34,388, supply
+1,719,400 RVC, mempool 15.
+
+Relay: https://desktop-b5l3vi2.tail1fad98.ts.net
+Explorer: https://desktop-b5l3vi2.tail1fad98.ts.net:8443/
+Static mirror: https://desktop-b5l3vi2.tail1fad98.ts.net:10000/
+Windows binaries, portable Qt ZIP, and SHA-256 checksums:
+https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6
+
+No premine, no founder allocation, no token sale. No exchange listing, no
+reliable price, unaudited software, intentionally easy proof-of-work,
+experimental currency, not an investment.
+```
+
+### 3. X / short announcement thread
+
+Two standalone posts (279 weighted characters each). Each carries the
+maintainer disclosure and the full limits line, so the second does not depend
+on the first being read as a thread. Refresh the height, supply, and mempool
+from `/status` before posting the second. Post 1 was published as a single
+paragraph on 2026-12-25 10:47 UTC:
+https://x.com/RevoCoinRVC/status/2136413523844460926
+
+Published post 1:
+
+```text
+Maintainer: RevoCoin v0.7.6: pending payments lock coins out of Spendable. 1 tx: 670 inputs, 33,500 RVC (50 RVC coins). https://github.com/Coolblox/RevoCoin/releases/tag/v0.7.6 No exchange listing, no reliable price, unaudited software, intentionally easy proof-of-work, experimental currency, not an investment.
+```
+
+Pending post 2 (as of 2026-12-26; single paragraph, 279 weighted characters):
+
+```text
+Maintainer: block 34,388, supply 1,719,400 RVC, 15 pending txs. Read-only explorer + $0 mirror: https://desktop-b5l3vi2.tail1fad98.ts.net:8443 https://desktop-b5l3vi2.tail1fad98.ts.net:10000/ No exchange listing, no reliable price, unaudited software, intentionally easy proof-of-work, experimental currency, not an investment.
 ```
 
 ### 4. Merchant note
