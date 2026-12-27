@@ -13,6 +13,33 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**CLI mining progress (2026-12-27):** The maintainer added live hash progress
+to the JavaScript and C++ command-line miners in commit `2f03ae2`
+("feat: add live mining progress to CLI miners"). Local and `--node` mining
+now print throttled lines to stderr every 5 seconds by default
+(`Mining block 1 of 2: height ..., ... hashes tried, ... kH/s`), with
+`--progress-interval SECONDS` to change the cadence (fractions allowed) and
+`0` to disable it; stdout keeps the existing start, `Mined`, and `Accepted`
+lines. JavaScript `mineBlock`, `RevoNode.mine`, and `mineRemote` accept
+optional progress callbacks every 8,192 hashes and at solve; the C++ CLI uses
+the existing `Blockchain::mine` callback. `README.md`, `docs/START-HERE.md`,
+`docs/MINING.md`, and `CHANGELOG.md` `[Unreleased]` were updated. This is an
+unreleased change: it does not bump the version, move any tag, alter release
+assets, or change consensus, mining difficulty, relay policy, wallets, or the
+live services (the running relay and explorer remain on v0.7.6). Local checks
+passed: `node --test` (80/80, with `REVOCOIN_BIN` pointing to a fresh C++
+build in a temporary directory because the running relay holds
+`build\Release\revocoin.exe`), C++ `selftest` and `ctest` (1/1),
+`node scripts/check-site.mjs`, and `node scripts/check-relays.mjs --strict`
+(1 entry, main relay height 34,388, public, accepts blocks). Read-only checks
+during this work showed relay and explorer at height 34,388, tip
+`00000000000063269b630abc8a1619d2c3eafd1175df6b931190bef6cb14d0a5`, mempool
+15, and `nextBits` 453050367. CI run `52118575451` for `2f03ae2` completed
+success at 14:02:25 UTC with all steps green. No live process was stopped or
+restarted, and the registry remains at 1 relay. RVC has no exchange listing,
+no reliable price, unaudited software, intentionally easy proof-of-work, and
+is experimental currency, not an investment.
+
 **Status (2026-12-26):** the maintainer posted the reply to `GriZZtheBiRd`'s
 peer-test go-ahead in Discussion #3:
 https://github.com/Coolblox/RevoCoin/discussions/3#discussioncomment-20764257

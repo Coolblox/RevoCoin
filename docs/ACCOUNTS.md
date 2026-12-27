@@ -149,6 +149,26 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **CLI mining progress (2026-12-27):** commit `2f03ae2` ("feat: add live
+  mining progress to CLI miners") added optional progress callbacks to
+  JavaScript `mineBlock`, `RevoNode.mine`, and `mineRemote` (called every
+  8,192 hashes and at solve) and wired throttled stderr progress into both
+  the JavaScript and C++ `mine` commands for local and `--node` mining.
+  Progress prints every 5 seconds by default (`Mining block 1 of 2: height
+  ..., ... hashes tried, ... kH/s`); `--progress-interval SECONDS` changes the
+  cadence (fractions allowed) and `0` disables it. Stdout keeps the existing
+  start, `Mined`, and `Accepted` lines. Updated `README.md`,
+  `docs/START-HERE.md`, `docs/MINING.md`, and `CHANGELOG.md` `[Unreleased]`;
+  no version bump, tag, release asset, consensus, relay policy, wallet, or
+  live service change. Local checks: `node --test` (80/80, with
+  `REVOCOIN_BIN` pointing to a fresh C++ build in a temporary directory
+  because the running relay holds `build\Release\revocoin.exe`), C++ `selftest`
+  and `ctest` (1/1), `node scripts/check-site.mjs`, and
+  `node scripts/check-relays.mjs --strict` (1 entry, main relay height 34,388,
+  public, accepts blocks). CI run `52118575451` for `2f03ae2` completed
+  success at 2026-12-27T14:02:25Z. Maintainer update; RVC has no exchange
+  listing, no reliable price, unaudited software, intentionally easy
+  proof-of-work, and is experimental currency, not an investment.
 - **Mining guidance docs correction (2026-12-26):** commit `2e5047a`
   ("docs: correct current mining difficulty guidance") updated `README.md`,
   `docs/START-HERE.md`, `docs/MINING.md` (new "Current difficulty and expected
