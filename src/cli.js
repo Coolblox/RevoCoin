@@ -9,6 +9,7 @@ import {
 } from './core.js';
 import { RevoNode } from './node.js';
 import { mineRemote } from './miner.js';
+import { DEFAULT_PROGRESS_INTERVAL_SECONDS, createProgressReporter } from './miner-progress.js';
 import { startServer } from './server.js';
 import { createBatchedSaver, saveNodeFile } from './saver.js';
 import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
@@ -231,6 +232,12 @@ if (command === 'init') {
       ? '--blocks must be 0 (mine continuously) or a positive integer'
       : '--blocks is out of range');
   }
+  const progressInterval = Number(option('--progress-interval', String(DEFAULT_PROGRESS_INTERVAL_SECONDS)));
+  if (!Number.isFinite(progressInterval) || progressInterval < 0 || progressInterval > 86_400) {
+    throw new Error('--progress-interval must be between 0 and 86400 seconds');
+  }
+  const reporter = createProgressReporter({ intervalSeconds: progressInterval });
+  const reportProgress = reporter.enabled;
   if (nodeUrl) {
     const interval = Number(option('--interval', '0'));
     if (!Number.isFinite(interval) || interval < 0) throw new Error('--interval must be zero or a positive number of seconds');
@@ -244,6 +251,7 @@ if (command === 'init') {
       blocks: count,
       interval,
       dataFile: useLocalData ? dataFile : undefined,
+      onProgress: reportProgress ? (tries, info) => reporter.progress(tries, info) : undefined,
       onMined: (block) => {
         accepted += 1;
         console.log(`Mined ${block.height}: ${blockHashDisplay(block)} (accepted)`);
@@ -253,7 +261,10 @@ if (command === 'init') {
   } else {
     const node = loadNode();
     for (let i = 0; i < count; i += 1) {
-      const block = node.mine(address);
+      if (reportProgress) reporter.begin({ block: i + 1, blocks: count, height: node.height + 1 });
+      const block = node.mine(address, {
+        onProgress: reportProgress ? (tries) => reporter.progress(tries) : undefined,
+      });
       console.log(`Mined ${block.height}: ${blockHashDisplay(block)}`);
     }
     saveNode(node);
@@ -385,8 +396,8 @@ if (command === 'init') {
   console.log('  wallet addresses [file] [--count N] [--passphrase PASS]');
   console.log('  wallet encrypt [file] [--passphrase PASS]');
   console.log('  demo [--out FILE]');
-  console.log('  mine --address ADDR [--blocks N]');
-  console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE]');
+  console.log('  mine --address ADDR [--blocks N] [--progress-interval S]');
+  console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE] [--progress-interval S]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
   console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N]');
   process.exitCode = 1;

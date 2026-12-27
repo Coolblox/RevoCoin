@@ -146,11 +146,13 @@ node src/cli.js mine --node https://desktop-b5l3vi2.tail1fad98.ts.net --address 
 
 The miner downloads the chain, replays and validates every block, mines locally,
 and submits only the finished block. It keeps its own chain copy in
-`data/miner.json` unless you pass `--data`. The command prints a start line and
-then the accepted block; it does not print live hash progress while searching.
-At the current difficulty that search can take years on one PC, so use the
-wallet's Network page when you want visible progress and a **Stop mining**
-button. See [current difficulty and expected
+`data/miner.json` unless you pass `--data`. The command prints a start line,
+live progress to stderr every 5 seconds while it searches (`Mining block 1 of
+1: height ..., ... hashes tried, ... kH/s`), and then the accepted block on
+stdout. Pass `--progress-interval 0` to silence progress or
+`--progress-interval 0.5` for half-second updates. At the current difficulty
+that search can take years on one PC, so use the wallet's Network page when you
+want a **Stop mining** button. See [current difficulty and expected
 time](MINING.md#current-difficulty-and-expected-time).
 
 The `revocoin.exe` in the current release is built without TLS, so its

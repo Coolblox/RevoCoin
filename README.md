@@ -482,6 +482,11 @@ omitted or set to `0`.
 Other commands:
 
 - `selftest` runs crypto, mining, maturity, spending, and persistence checks.
+- `mine` prints live proof-of-work progress to stderr every 5 seconds by
+  default for both local and `--node` mining: `Mining block 1 of 2: height
+  34389, 1,638,400 hashes tried, 136.5 kH/s`. Pass `--progress-interval
+  SECONDS` to change the interval (fractions are allowed) or `0` to disable
+  it. Start, `Mined`, and `Accepted` lines remain on stdout.
 - `start` serves `/status`, `/chain`, `/mempool`, `/balance/:address` (with
   `spendable`, `pendingLocked`, and `immature`), `/utxos/:address` (with
   `pendingSpent` per coin), and `/api/peers`, plus `POST /transactions`,
@@ -534,7 +539,11 @@ pending payments lock their inputs out of `spendable`, and `wallet info` prints
 
 `mine --node URL` fetches and validates the relay's chain, mines locally, and
 submits only the finished block. `--blocks 0` mines until interrupted, and
-`--interval S` pauses between blocks. If `--data FILE` is supplied, the miner also
+`--interval S` pauses between blocks. Both local and `--node` mining print live
+hash progress to stderr every 5 seconds by default (`Mining block 1 of 2:
+height ..., ... hashes tried, ... kH/s`); `--progress-interval SECONDS` changes
+the interval (fractions are allowed) and `0` disables it. Start, `Mined`, and
+`Accepted` lines stay on stdout. If `--data FILE` is supplied, the miner also
 carries that local chain file's valid pending transactions onto the relay's tip,
 skips and reports any that are invalid on the relay chain, and saves the
 resulting chain after acceptance.

@@ -4,6 +4,17 @@ All notable changes to RevoCoin are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Live proof-of-work progress for the JavaScript and C++ command-line miners.
+  `mine` (local and `--node`) prints throttled progress to stderr every 5
+  seconds by default with block ordinal, height, hashes tried, and hash rate;
+  stdout keeps the existing start, `Mined`, and `Accepted` lines.
+  `--progress-interval SECONDS` changes the cadence (fractions are allowed) and
+  `0` disables it. `mineBlock`, `RevoNode.mine`, and `mineRemote` accept
+  optional progress callbacks (reported every 8,192 hashes and at solve); the
+  Qt wallet's existing progress behavior is unchanged.
+
 ## [0.7.6] - 2026-12-25
 
 ### Added

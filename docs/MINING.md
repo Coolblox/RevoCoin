@@ -174,8 +174,11 @@ At that target, a single machine is slow:
 These are expected values, not guarantees: a lucky nonce can find a block early,
 and the next retarget changes the work. The Qt wallet's Network page shows the
 block number, hashes tried, hash rate, and a **Stop mining** button while it
-works. The command-line miners print when a block is accepted or an attempt
-fails; they do not print live hash progress while searching.
+works. The command-line miners also print live progress to stderr every 5
+seconds by default (`Mining block 1 of 2: height ..., ... hashes tried, ...
+kH/s`), and print when a block is accepted or an attempt fails. Pass
+`--progress-interval SECONDS` to change the interval (fractions are allowed) or
+`--progress-interval 0` to disable it; both CLIs use the same format.
 
 Treat local mining as a way to test the software, not as income. Live blocks are
 found intermittently by miners with more hashpower than a single PC has, so

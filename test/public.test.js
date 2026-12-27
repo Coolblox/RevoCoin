@@ -259,15 +259,27 @@ test('the remote miner fetches the chain, mines locally, and submits blocks', as
   const base = baseUrl(server);
 
   const accepted = [];
+  const progress = [];
   const blocks = await mineRemote({
     node: base,
     address: alice.address,
     blocks: 2,
+    onProgress: (tries, info) => progress.push({ tries, ...info }),
     onMined: (block) => accepted.push(block.height),
   });
 
   assert.equal(blocks.length, 2);
   assert.deepEqual(accepted, [1, 2]);
+  for (const blockNumber of [1, 2]) {
+    const forBlock = progress.filter((entry) => entry.block === blockNumber);
+    assert.ok(forBlock.length >= 2, 'remote miner should announce and finish each attempt');
+    assert.equal(forBlock[0].tries, 0);
+    assert.equal(forBlock[0].blocks, 2);
+    assert.equal(forBlock[0].height, blockNumber);
+    assert.equal(forBlock[0].attempt, 1);
+    assert.equal(forBlock.at(-1).tries, blocks[blockNumber - 1].nonce + 1);
+    for (const entry of forBlock.slice(1, -1)) assert.equal(entry.tries % 8_192, 0);
+  }
   assert.equal(node.height, 2);
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY * 2);
   assert.equal(node.validateChain(), true);
@@ -401,6 +413,86 @@ test('the CLI remote miner submits a block to a public relay', async (t) => {
   assert.equal(node.balance(alice.address), INITIAL_SUBSIDY);
 });
 
+test('the CLI miners print live hash progress to stderr on demand', async (t) => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const server = await startServer(node, {
+    port: 0,
+    publicMode: true,
+    requestRateLimit: 0,
+    blockRateLimit: 0,
+  });
+  t.after(() => close(server));
+  const base = baseUrl(server);
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-progress-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const chainFile = path.join(directory, 'chain.json');
+  const rate = String.raw`[\d.]+ (?:H\/s|kH\/s|MH\/s)`;
+
+  // Remote mode: start and accepted lines stay on stdout; progress goes to stderr.
+  const remote = await run(process.execPath, [
+    cli, 'mine', '--node', base, '--address', alice.address, '--blocks', '2', '--progress-interval', '0.001',
+  ]);
+  assert.equal(remote.code, 0, remote.stderr);
+  assert.match(remote.stdout, /Mining 2 block\(s\) against/);
+  assert.match(remote.stdout, /Mined 1:/);
+  assert.match(remote.stdout, /Mined 2:/);
+  assert.match(remote.stdout, /Accepted 2 block\(s\)/);
+  assert.doesNotMatch(remote.stdout, /hashes tried/);
+  assert.match(remote.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(remote.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+
+  // Local mode: same stderr progress and the chain file still saves normally.
+  const local = await run(process.execPath, [
+    cli, 'mine', '--address', alice.address, '--blocks', '2', '--data', chainFile, '--progress-interval', '0.001',
+  ]);
+  assert.equal(local.code, 0, local.stderr);
+  assert.match(local.stdout, /Mined 1:/);
+  assert.match(local.stdout, /Mined 2:/);
+  assert.match(local.stdout, /Saved chain to .* at height 2/);
+  assert.doesNotMatch(local.stdout, /hashes tried/);
+  assert.match(local.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(local.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+  const saved = JSON.parse(fs.readFileSync(chainFile, 'utf8'));
+  assert.equal(saved.chain.length, 3);
+
+  // Interval 0 disables progress entirely.
+  const silent = await run(process.execPath, [
+    cli, 'mine', '--node', base, '--address', alice.address, '--blocks', '1', '--progress-interval', '0',
+  ]);
+  assert.equal(silent.code, 0, silent.stderr);
+  assert.equal(silent.stderr, '');
+  assert.match(silent.stdout, /Mined 3:/);
+});
+
+test('the C++ CLI prints live hash progress from local and remote mining', {
+  skip: binary ? false : 'C++ binary not built (run cmake --build build --config Release)',
+}, async (t) => {
+  const alice = createWallet();
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'revocoin-cpp-progress-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const chainFile = path.join(directory, 'chain.dat');
+  const rate = String.raw`[\d.]+ (?:H\/s|kH\/s|MH\/s)`;
+
+  const local = await run(binary, [
+    'mine', '--address', alice.address, '--blocks', '2', '--data', chainFile, '--progress-interval', '0.001',
+  ]);
+  assert.equal(local.code, 0, local.stderr);
+  assert.match(local.stdout, /Mined 1:/);
+  assert.match(local.stdout, /Mined 2:/);
+  assert.doesNotMatch(local.stdout, /hashes tried/);
+  assert.match(local.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(local.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+
+  const silent = await run(binary, [
+    'mine', '--address', alice.address, '--blocks', '1', '--data', chainFile, '--progress-interval', '0',
+  ]);
+  assert.equal(silent.code, 0, silent.stderr);
+  assert.equal(silent.stderr, '');
+  assert.match(silent.stdout, /Mined 3:/);
+});
+
 test('the C++ public relay accepts transactions, blocks, and remote mining', {
   skip: binary ? false : 'C++ binary not built (run cmake --build build --config Release)',
 }, async (t) => {
@@ -501,10 +593,14 @@ test('the C++ public relay accepts transactions, blocks, and remote mining', {
   assert.equal(node.balance(bob.address), 1_000_000);
 
   const mined = await run(binary, [
-    'mine', '--node', cppUrl, '--address', carol.address, '--blocks', '1',
+    'mine', '--node', cppUrl, '--address', carol.address, '--blocks', '1', '--progress-interval', '0.001',
   ]);
   assert.equal(mined.code, 0, mined.stderr);
   assert.match(mined.stdout, /Accepted 1 block\(s\)/);
+  assert.doesNotMatch(mined.stdout, /hashes tried/);
+  assert.match(mined.stderr, new RegExp(
+    `Mining block 1 of 1: height ${baseHeight + 2}, [\\d,]+ hashes tried, [\\d.]+ (?:H\\/s|kH\\/s|MH\\/s)`,
+  ));
 
   await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === baseHeight + 2,
     'C++ remote miner did not submit a block');

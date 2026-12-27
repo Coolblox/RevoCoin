@@ -92,8 +92,11 @@ export class RevoNode {
     return id;
   }
 
-  mine(address) {
+  mine(address, { onProgress } = {}) {
     if (!isAddress(address)) throw new Error('invalid miner address');
+    if (onProgress !== undefined && onProgress !== null && typeof onProgress !== 'function') {
+      throw new TypeError('onProgress must be a function');
+    }
     const height = this.height + 1;
     const fullView = new Map(this.utxos);
     const fees = new Map();
@@ -143,6 +146,7 @@ export class RevoNode {
       bits: nextBits(this.chain),
       timestamp: Math.max(now(), medianTimePast(this.chain) + 1),
       transactions: [coinbase, ...selected],
+      onProgress,
     });
     this.addBlock(block);
     return block;

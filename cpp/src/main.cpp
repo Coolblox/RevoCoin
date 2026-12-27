@@ -10,11 +10,14 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -84,6 +87,89 @@ std::uint32_t rate_option(const std::vector<std::string>& args, const std::strin
         throw std::invalid_argument(name + " must be between 0 and 1000000");
     return static_cast<std::uint32_t>(number);
 }
+
+double progress_interval_seconds(const std::vector<std::string>& args) {
+    const auto text = option(args, "--progress-interval", "5");
+    double seconds = 0.0;
+    try {
+        std::size_t parsed = 0;
+        seconds = std::stod(text, &parsed);
+        if (parsed != text.size()) throw std::invalid_argument("trailing characters");
+    } catch (const std::exception&) {
+        throw std::invalid_argument("--progress-interval must be between 0 and 86400 seconds");
+    }
+    if (!std::isfinite(seconds) || seconds < 0.0 || seconds > 86400.0)
+        throw std::invalid_argument("--progress-interval must be between 0 and 86400 seconds");
+    return seconds;
+}
+
+std::string format_hash_count(std::uint64_t value) {
+    const auto digits = std::to_string(value);
+    std::string formatted;
+    formatted.reserve(digits.size() + digits.size() / 3);
+    for (std::size_t index = 0; index < digits.size(); ++index) {
+        if (index > 0 && (digits.size() - index) % 3 == 0) formatted.push_back(',');
+        formatted.push_back(digits[index]);
+    }
+    return formatted;
+}
+
+std::string format_hash_rate(double hashes_per_second) {
+    if (!(hashes_per_second > 0.0)) return "0 H/s";
+    std::ostringstream output;
+    output << std::fixed;
+    if (hashes_per_second >= 1'000'000.0)
+        output << std::setprecision(2) << hashes_per_second / 1'000'000.0 << " MH/s";
+    else if (hashes_per_second >= 1'000.0)
+        output << std::setprecision(1) << hashes_per_second / 1'000.0 << " kH/s";
+    else
+        output << std::setprecision(0) << hashes_per_second << " H/s";
+    return output.str();
+}
+
+// Prints throttled proof-of-work progress to stderr in the same format as the
+// JavaScript CLI.  Blockchain::mine calls back every 8,192 hashes and at solve.
+class MiningProgress {
+public:
+    explicit MiningProgress(double interval_seconds) : interval_(std::max(0.0, interval_seconds)) {}
+
+    [[nodiscard]] bool enabled() const { return interval_.count() > 0.0; }
+
+    void begin(unsigned long block, unsigned long blocks, std::uint64_t height) {
+        block_ = block;
+        blocks_ = blocks;
+        height_ = height;
+        started_ = Clock::now();
+        last_report_ = {};
+        has_report_ = false;
+    }
+
+    void update(std::uint64_t tries) {
+        if (!enabled()) return;
+        const auto now = Clock::now();
+        const std::chrono::duration<double> elapsed = now - started_;
+        if (elapsed < interval_) return;
+        if (has_report_ && now - last_report_ < interval_) return;
+        last_report_ = now;
+        has_report_ = true;
+        const auto rate = elapsed.count() > 0.0 ? static_cast<double>(tries) / elapsed.count() : 0.0;
+        std::cerr << "Mining block " << block_;
+        if (blocks_ > 0) std::cerr << " of " << blocks_;
+        std::cerr << ": height " << height_ << ", " << format_hash_count(tries) << " hashes tried, "
+                  << format_hash_rate(rate) << "\n";
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    std::chrono::duration<double> interval_;
+    Clock::time_point started_{};
+    Clock::time_point last_report_{};
+    bool has_report_ = false;
+    unsigned long block_ = 0;
+    unsigned long blocks_ = 0;
+    std::uint64_t height_ = 0;
+};
 
 struct RemoteSubmission {
     bool accepted = false;
@@ -159,7 +245,7 @@ RemoteSubmission submit_remote_block(const std::string& node, const Block& block
 
 void mine_remote(const std::string& node, const std::string& address,
                  unsigned long count, unsigned long interval_seconds,
-                 const std::filesystem::path& data_file) {
+                 const std::filesystem::path& data_file, MiningProgress& progress_reporter) {
 #ifndef CPPHTTPLIB_OPENSSL_SUPPORT
     if (node.starts_with("https://"))
         throw std::runtime_error("this C++ build has no TLS support; use the JavaScript miner "
@@ -184,7 +270,10 @@ void mine_remote(const std::string& node, const std::string& address,
                 std::string ignored;
                 (void)chain.submit_transaction(transaction, &ignored);
             }
-            const auto block = chain.mine(address);
+            progress_reporter.begin(accepted + 1, count, static_cast<std::uint64_t>(chain.height()) + 1);
+            const auto block = chain.mine(address, nullptr, [&progress_reporter](std::uint64_t tries) {
+                progress_reporter.update(tries);
+            });
             const auto result = submit_remote_block(node, block);
             if (result.accepted) {
                 ++accepted;
@@ -370,11 +459,12 @@ void usage() {
         "  revocoin wallet info [--wallet FILE] [--data FILE] [--passphrase TEXT]\n"
         "  revocoin wallet encrypt [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin wallet seed [--wallet FILE] [--passphrase TEXT]\n"
-        "  revocoin mine --address ADDR [--blocks N] [--data FILE]\n"
-        "  revocoin mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE]\n"
+        "  revocoin mine --address ADDR [--blocks N] [--progress-interval S] [--data FILE]\n"
+        "  revocoin mine --node URL --address ADDR [--blocks N] [--interval S] [--progress-interval S] [--data FILE]\n"
         "  revocoin send --wallet FILE --to ADDR --amount RVC [--fee RVC] [--data FILE] [--passphrase TEXT]\n"
         "  revocoin balance ADDR [--data FILE]\n\n"
         "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
+        "--progress-interval S prints live hash progress to stderr every S seconds (0 disables, default 5).\n"
         "HD wallets derive m/44'/82'/0'/0/index and rotate receive addresses.\n"
         "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n"
         "Public relays accept validated POST /transactions and POST /blocks with per-client rate limits.\n"
@@ -554,19 +644,23 @@ int main(int argc, char** argv) {
             const auto count = std::stoul(count_text);
             if (count > 1'000'000) throw std::invalid_argument("--blocks is out of range");
             const auto node_url = option(args, "--node");
+            MiningProgress progress(progress_interval_seconds(args));
             if (!node_url.empty()) {
                 const auto interval = std::stoul(option(args, "--interval", "0"));
                 if (interval > 86'400) throw std::invalid_argument("--interval is out of range");
                 const bool use_local_data =
                     has_option(args, "--data") || std::getenv("REVOCOIN_DATA") != nullptr;
                 mine_remote(node_url, address, count, interval,
-                            use_local_data ? data_path : std::filesystem::path{});
+                            use_local_data ? data_path : std::filesystem::path{}, progress);
             } else {
                 if (count == 0)
                     throw std::invalid_argument("--blocks must be positive when mining a local chain; use 0 only with --node");
                 auto chain = load_or_create(data_path);
                 for (unsigned long i = 0; i < count; ++i) {
-                    const auto block = chain.mine(address);
+                    progress.begin(i + 1, count, static_cast<std::uint64_t>(chain.height()) + 1);
+                    const auto block = chain.mine(address, nullptr, [&progress](std::uint64_t tries) {
+                        progress.update(tries);
+                    });
                     std::cout << "Mined " << block.height << ": " << hash_to_string(block.hash()) << "\n";
                 }
                 chain.save(data_path);

@@ -92,7 +92,7 @@ async function submitBlock(base, block, signal) {
   return { response, body: await parseBody(response) };
 }
 
-async function mineOne(base, address, signal, dataFile) {
+async function mineOne(base, address, signal, dataFile, onProgress, blockOrdinal, blockCount) {
   const pending = [];
   const stored = loadLocalNode(dataFile);
   if (stored) {
@@ -119,7 +119,12 @@ async function mineOne(base, address, signal, dataFile) {
       }
     }
 
-    const block = local.mine(address);
+    const height = local.height + 1;
+    const context = { block: blockOrdinal, blocks: blockCount, height, attempt };
+    if (onProgress) onProgress(0, context);
+    const block = local.mine(address, {
+      onProgress: onProgress ? (tries) => onProgress(tries, context) : undefined,
+    });
     const { response, body } = await submitBlock(base, block, signal);
     if (response.ok) {
       saveLocalNode(dataFile, local);
@@ -161,15 +166,19 @@ export async function mineRemote({
   interval = 0,
   dataFile,
   onMined = () => {},
+  onProgress = null,
   signal,
 } = {}) {
   if (!isAddress(address)) throw new Error('--address is required and must be a RevoCoin address');
   if (!Number.isInteger(blocks) || blocks < 0 || blocks > 1_000_000) throw new Error('--blocks is out of range');
   if (!Number.isFinite(interval) || interval < 0) throw new Error('--interval must be zero or a positive number of seconds');
+  if (onProgress !== null && onProgress !== undefined && typeof onProgress !== 'function') {
+    throw new TypeError('onProgress must be a function');
+  }
   const base = normalizeNodeUrl(node);
   const mined = [];
   for (let index = 0; blocks === 0 || index < blocks; index += 1) {
-    const block = await mineOne(base, address, signal, dataFile);
+    const block = await mineOne(base, address, signal, dataFile, onProgress, index + 1, blocks);
     mined.push(block);
     onMined(block, { node: base });
     if (blocks !== 0 && index + 1 >= blocks) break;

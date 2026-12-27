@@ -442,6 +442,55 @@ test('blocks commit to the previous hash, Merkle root and proof-of-work', () => 
   );
 });
 
+test('mineBlock reports periodic and final hash progress', () => {
+  const previousHash = '00'.repeat(32);
+  const transactions = [];
+  let timestamp = 0;
+  let expected = null;
+  for (; timestamp < 64; timestamp += 1) {
+    const candidate = mineBlock({ height: 1, previousHash, transactions, bits: POW_LIMIT_BITS, timestamp });
+    if (candidate.nonce >= 16_384) {
+      expected = candidate;
+      break;
+    }
+  }
+  assert.ok(expected, 'could not find a launch-difficulty block past two progress intervals');
+
+  const updates = [];
+  const block = mineBlock({
+    height: 1,
+    previousHash,
+    transactions,
+    bits: POW_LIMIT_BITS,
+    timestamp,
+    onProgress: (tries) => updates.push(tries),
+  });
+  assert.equal(block.nonce, expected.nonce);
+  assert.equal(blockHash(block), blockHash(expected));
+  assert.equal(updates[0], 8_192);
+  assert.ok(updates.length >= 2, 'expected periodic updates before solve');
+  for (let index = 0; index < updates.length - 1; index += 1) {
+    assert.equal(updates[index], 8_192 * (index + 1));
+  }
+  assert.equal(updates.at(-1), block.nonce + 1);
+  assert.ok(updates.at(-1) > updates.at(-2));
+
+  assert.throws(() => mineBlock({
+    height: 1, previousHash, transactions, bits: POW_LIMIT_BITS, timestamp, onProgress: 'nope',
+  }), /onProgress must be a function/);
+});
+
+test('RevoNode.mine forwards progress and validates the callback', () => {
+  const alice = createWallet();
+  const node = new RevoNode();
+  const updates = [];
+  const block = node.mine(alice.address, { onProgress: (tries) => updates.push(tries) });
+  assert.ok(updates.length >= 1);
+  assert.equal(updates.at(-1), block.nonce + 1);
+  for (const value of updates.slice(0, -1)) assert.equal(value % 8_192, 0);
+  assert.throws(() => node.mine(alice.address, { onProgress: 5 }), /onProgress must be a function/);
+});
+
 test('a coinbase cannot claim more than the subsidy plus fees', () => {
   const alice = createWallet();
   const reward = subsidy(3);

@@ -767,11 +767,31 @@ export function merkleRoot(transactions) {
   return level[0].toString('hex');
 }
 
-export function mineBlock({ height, previousHash, transactions, bits = POW_LIMIT_BITS, timestamp = now() }) {
+const MINING_PROGRESS_INTERVAL = 8_192;
+const MINING_PROGRESS_MASK = MINING_PROGRESS_INTERVAL - 1;
+
+export function mineBlock({
+  height,
+  previousHash,
+  transactions,
+  bits = POW_LIMIT_BITS,
+  timestamp = now(),
+  onProgress,
+}) {
+  if (onProgress !== undefined && onProgress !== null && typeof onProgress !== 'function') {
+    throw new TypeError('onProgress must be a function');
+  }
   const merkle = merkleRoot(transactions);
+  const blockTimestamp = Math.max(timestamp, 0);
+  let tries = 0;
   for (let nonce = 0; ; nonce += 1) {
-    const block = { version: 1, height, previousHash, merkleRoot: merkle, timestamp: Math.max(timestamp, 0), bits, nonce, transactions };
-    if (meetsTarget(blockHash(block), bits)) return block;
+    tries += 1;
+    const block = { version: 1, height, previousHash, merkleRoot: merkle, timestamp: blockTimestamp, bits, nonce, transactions };
+    if (meetsTarget(blockHash(block), bits)) {
+      if (onProgress) onProgress(tries);
+      return block;
+    }
+    if (onProgress && (tries & MINING_PROGRESS_MASK) === 0) onProgress(tries);
   }
 }
 
