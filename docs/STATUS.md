@@ -13,6 +13,18 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Pinned issue #2 mining guidance (2026-12-27):** The maintainer edited pinned
+issue #2 (https://github.com/Coolblox/RevoCoin/issues/2) at 14:16:18 UTC; only
+lines 22 and 24 changed. Step 4 now keeps **Mine 1 block**, live progress, and
+**Stop mining**, and adds: "**Live-difficulty caveat:** keep mining for testing
+only. The current target is `0x1b00ffff`, about 2^48 hashes per block (roughly
+2^32 times the launch target), so one PC normally takes years to find a block,
+not minutes." The CLI miner lead now notes that progress prints every 5 seconds
+by default and `--progress-interval 0` disables it. This was a pinned-issue text
+update only; no code, consensus, relay policy, wallet, or live service changed.
+RVC has no exchange listing, no reliable price, unaudited software, intentionally
+easy proof-of-work, and is experimental currency, not an investment.
+
 **CLI mining progress (2026-12-27):** The maintainer added live hash progress
 to the JavaScript and C++ command-line miners in commit `2f03ae2`
 ("feat: add live mining progress to CLI miners"). Local and `--node` mining

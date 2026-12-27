@@ -149,6 +149,17 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **Pinned issue #2 mining guidance (2026-12-27):** edited pinned issue #2
+  (https://github.com/Coolblox/RevoCoin/issues/2) at 2026-12-27T14:16:18Z;
+  only lines 22 and 24 changed. Step 4 keeps **Mine 1 block**, live progress,
+  and **Stop mining**, and adds the live-difficulty caveat (`0x1b00ffff`, about
+  2^48 hashes per block, roughly 2^32 times the launch target, so one PC
+  normally takes years per block). The CLI miner lead notes progress prints
+  every 5 seconds by default and `--progress-interval 0` disables it. Text-only
+  issue edit; no code, release, relay, wallet, or live service change. Maintainer
+  update; RVC has no exchange listing, no reliable price, unaudited software,
+  intentionally easy proof-of-work, and is experimental currency, not an
+  investment.
 - **CLI mining progress (2026-12-27):** commit `2f03ae2` ("feat: add live
   mining progress to CLI miners") added optional progress callbacks to
   JavaScript `mineBlock`, `RevoNode.mine`, and `mineRemote` (called every
