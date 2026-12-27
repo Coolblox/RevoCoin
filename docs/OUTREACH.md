@@ -203,9 +203,10 @@ see [`FREE.md`](FREE.md).
 - Deposit detection can read the venue's private node via `revocoin address
   <addr> --data-dir <path>` or the local explorer JSON. Withdrawals are signed
   locally by the venue's own wallet; keys never leave the venue.
-- There is no JSON-RPC, no multi-address wallet API, and no mempool replacement
-  policy yet; the venue needs a small integration shim or manual operations.
-  State that plainly rather than overstating readiness.
+- There is no JSON-RPC, no multi-address wallet API, and no fee estimation or
+  inclusion guarantee. Nodes have an optional minimum fee rate and
+  replacement-by-fee rules, but the venue still needs a small integration shim
+  or manual operations. State that plainly rather than overstating readiness.
 
 ### Where to apply, in order
 

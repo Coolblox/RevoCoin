@@ -88,6 +88,33 @@ std::uint32_t rate_option(const std::vector<std::string>& args, const std::strin
     return static_cast<std::uint32_t>(number);
 }
 
+std::int64_t min_fee_rate_option(const std::vector<std::string>& args) {
+    auto text = option(args, "--min-fee-rate");
+    if (text.empty()) {
+        const char* value = std::getenv("REVOCOIN_MIN_FEE_RATE");
+        if (value != nullptr && *value != '\0') text = value;
+    }
+    if (text.empty()) return 0;
+    const std::string message =
+        "--min-fee-rate must be zero or a positive integer in atoms per byte (maximum 2100000000000000)";
+    if (!std::all_of(text.begin(), text.end(), [](unsigned char character) {
+            return std::isdigit(character) != 0;
+        }))
+        throw std::invalid_argument(message);
+    std::int64_t rate = 0;
+    try {
+        std::size_t parsed = 0;
+        rate = std::stoll(text, &parsed);
+        if (parsed != text.size()) throw std::invalid_argument(message);
+    } catch (const std::invalid_argument&) {
+        throw std::invalid_argument(message);
+    } catch (const std::out_of_range&) {
+        throw std::invalid_argument(message);
+    }
+    if (rate < 0 || rate > MAX_MONEY) throw std::invalid_argument(message);
+    return rate;
+}
+
 double progress_interval_seconds(const std::vector<std::string>& args) {
     const auto text = option(args, "--progress-interval", "5");
     double seconds = 0.0;
@@ -310,9 +337,9 @@ void mine_remote(const std::string& node, const std::string& address,
     std::cout << "Accepted " << accepted << " block(s) by " << node << "\n";
 }
 
-Blockchain load_or_create(const std::filesystem::path& path) {
-    if (std::filesystem::exists(path)) return Blockchain::load(path);
-    return Blockchain();
+Blockchain load_or_create(const std::filesystem::path& path, MempoolPolicy policy = {}) {
+    if (std::filesystem::exists(path)) return Blockchain::load(path, policy);
+    return Blockchain(policy);
 }
 
 void print_status(const Blockchain& chain) {
@@ -452,7 +479,7 @@ void usage() {
         "  revocoin selftest [--data FILE]\n"
         "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
         "  revocoin init [--data FILE]\n"
-        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--data FILE]\n"
+        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE] [--passphrase TEXT] [--hd] [--seed HEX]\n"
@@ -465,6 +492,7 @@ void usage() {
         "  revocoin balance ADDR [--data FILE]\n\n"
         "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
         "--progress-interval S prints live hash progress to stderr every S seconds (0 disables, default 5).\n"
+        "--min-fee-rate N (or REVOCOIN_MIN_FEE_RATE) rejects new transactions below N atoms per serialized byte (default 0).\n"
         "HD wallets derive m/44'/82'/0'/0/index and rotate receive addresses.\n"
         "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n"
         "Public relays accept validated POST /transactions and POST /blocks with per-client rate limits.\n"
@@ -496,7 +524,9 @@ int main(int argc, char** argv) {
             std::cout << "Initialized RevoCoin chain at " << data_path.string() << "\n";
             std::cout << "Genesis: " << hash_to_string(Blockchain::genesis_hash()) << "\n";
         } else if (command == "start") {
-            auto chain = load_or_create(data_path);
+            MempoolPolicy mempool_policy;
+            mempool_policy.min_fee_rate = min_fee_rate_option(args);
+            auto chain = load_or_create(data_path, mempool_policy);
             p2p::Server::Options server_options;
             const auto host = option(args, "--host", "127.0.0.1");
             server_options.host = host;

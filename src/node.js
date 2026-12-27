@@ -1,16 +1,72 @@
 import {
   COINBASE_MATURITY, MAX_BLOCK_BYTES, MAX_BLOCK_TRANSACTIONS, MAX_MEMPOOL_BYTES,
-  MAX_MEMPOOL_TRANSACTIONS, applyTransaction, blockHash, chainWork, createCoinbase,
-  createGenesis, decodeAddress, hash160, hashToDisplay, isAddress, isCoinbase,
-  medianTimePast, mineBlock, nextBits, now, outpointKey, serializeTransaction,
-  subsidy, txId, txIdDisplay, validateBlock, validateTransaction,
+  MAX_MEMPOOL_TRANSACTIONS, MAX_MONEY, applyTransaction, blockHash, chainWork,
+  createCoinbase, createGenesis, decodeAddress, hash160, hashToDisplay, isAddress,
+  isCoinbase, medianTimePast, mineBlock, nextBits, now, outpointKey,
+  serializeTransaction, subsidy, txId, txIdDisplay, validateBlock, validateTransaction,
 } from './core.js';
+
+// Divides a fee by a serialized size into an exact integer quotient and
+// remainder.  Floating-point division can round near an integer boundary when
+// the fee is huge, so the remainder is corrected with exact integer arithmetic.
+function divideFeeRate(fee, size) {
+  let quotient = Math.floor(fee / size);
+  let remainder = fee - quotient * size;
+  if (remainder < 0) {
+    quotient -= 1;
+    remainder += size;
+  } else if (remainder >= size) {
+    quotient += 1;
+    remainder -= size;
+  }
+  return { quotient, remainder };
+}
+
+// Compares two fee rates (fee / serialized size) exactly without multiplying a
+// large fee by a size, which can exceed JavaScript's exact integer range.
+function compareFeeRates(leftFee, leftSize, rightFee, rightSize) {
+  const left = divideFeeRate(leftFee, leftSize);
+  const right = divideFeeRate(rightFee, rightSize);
+  if (left.quotient !== right.quotient) return left.quotient < right.quotient ? -1 : 1;
+  const leftCross = left.remainder * rightSize;
+  const rightCross = right.remainder * leftSize;
+  return leftCross === rightCross ? 0 : leftCross < rightCross ? -1 : 1;
+}
 
 // A full local node.  It keeps the UTXO set for the active chain, validates
 // every transaction and block against consensus rules, and maintains a
 // dependency-ordered mempool.
+//
+// Admission policy (optional, enforced by addTransaction):
+// - minFeeRate: minimum fee in atoms per serialized byte (default 0).
+// - maxMempoolTransactions / maxMempoolBytes: size caps (defaults match the
+//   network constants).  When a cap would be exceeded, the lowest-fee-rate
+//   leaves are evicted, but only if the new transaction's fee rate is strictly
+//   higher than every evicted transaction's fee rate.
+// - A transaction that spends an outpoint already spent by a pending
+//   transaction replaces that transaction and all of its descendants if its fee
+//   strictly exceeds their summed fees and its fee rate strictly exceeds each
+//   replaced transaction's fee rate.
+// Saved mempool entries and transactions rechecked after a reorganization
+// bypass these policy rules so a stricter policy never prevents startup.
 export class RevoNode {
-  constructor({ chain, mempool } = {}) {
+  constructor({
+    chain,
+    mempool,
+    minFeeRate = 0,
+    maxMempoolTransactions = MAX_MEMPOOL_TRANSACTIONS,
+    maxMempoolBytes = MAX_MEMPOOL_BYTES,
+  } = {}) {
+    if (!Number.isSafeInteger(minFeeRate) || minFeeRate < 0 || minFeeRate > MAX_MONEY) {
+      throw new RangeError('minFeeRate must be a non-negative integer up to MAX_MONEY');
+    }
+    if (!Number.isSafeInteger(maxMempoolTransactions) || maxMempoolTransactions < 1) {
+      throw new RangeError('maxMempoolTransactions must be a positive integer');
+    }
+    if (!Number.isSafeInteger(maxMempoolBytes) || maxMempoolBytes < 1) {
+      throw new RangeError('maxMempoolBytes must be a positive integer');
+    }
+    this.mempoolPolicy = Object.freeze({ minFeeRate, maxMempoolTransactions, maxMempoolBytes });
     this.chain = [];
     this.utxos = new Map();
     this.mempool = new Map();
@@ -23,7 +79,9 @@ export class RevoNode {
     this.txIndex = new Map();
     this.txIds = new WeakMap();
     this.#loadChain(chain);
-    if (Array.isArray(mempool)) for (const transaction of mempool) this.addTransaction(transaction);
+    if (Array.isArray(mempool)) {
+      for (const transaction of mempool) this.#admitTransaction(transaction, false);
+    }
   }
 
   #txId(transaction) {
@@ -77,16 +135,181 @@ export class RevoNode {
   get tip() { return this.chain.at(-1); }
 
   addTransaction(transaction) {
+    return this.#admitTransaction(transaction, true);
+  }
+
+  // Shared by public submissions and internal loads.  `enforcePolicy` is false
+  // for saved mempool entries and transactions rechecked after a reorganization:
+  // those still must be valid against the UTXO set and free of conflicts, but
+  // the node's min fee rate, replacement rules, and mempool size limits are not
+  // applied again.
+  #admitTransaction(transaction, enforcePolicy) {
     const id = this.#txId(transaction);
     if (this.mempool.has(id) || this.knownTxids.has(id)) throw new Error('transaction is already known');
     const height = this.height + 1;
-    const view = new Map(this.utxos);
-    for (const pending of this.mempoolOrder) applyTransaction(this.mempool.get(pending), view, height);
-    validateTransaction(transaction, view, { height });
-    if (this.mempoolOrder.length >= MAX_MEMPOOL_TRANSACTIONS) throw new Error('mempool is full');
-    let bytes = 0;
-    for (const pending of this.mempoolOrder) bytes += serializeTransaction(this.mempool.get(pending)).length;
-    if (bytes + serializeTransaction(transaction).length > MAX_MEMPOOL_BYTES) throw new Error('mempool is full');
+    const size = serializeTransaction(transaction).length;
+    const policy = this.mempoolPolicy;
+
+    // Build the UTXO view with every pending transaction applied and index the
+    // mempool at the same time: which transaction spends each outpoint, each
+    // pending transaction's fee and size, and its age.
+    const spentBy = new Map();
+    const children = new Map();
+    const fees = new Map();
+    const sizes = new Map();
+    const orderIndex = new Map();
+    const fullView = new Map(this.utxos);
+    let mempoolBytes = 0;
+    this.mempoolOrder.forEach((pendingId, index) => {
+      const pending = this.mempool.get(pendingId);
+      const pendingSize = serializeTransaction(pending).length;
+      let inputTotal = 0;
+      for (const input of pending.inputs) {
+        const key = outpointKey(input.txId, input.outputIndex);
+        const coin = fullView.get(key);
+        if (coin === undefined) throw new Error('mempool contains an invalid transaction');
+        inputTotal += coin.amount;
+        spentBy.set(key, pendingId);
+        if (this.mempool.has(input.txId)) {
+          const siblings = children.get(input.txId);
+          if (siblings === undefined) children.set(input.txId, [pendingId]);
+          else siblings.push(pendingId);
+        }
+      }
+      let outputTotal = 0;
+      for (const output of pending.outputs) outputTotal += output.amount;
+      fees.set(pendingId, inputTotal - outputTotal);
+      sizes.set(pendingId, pendingSize);
+      orderIndex.set(pendingId, index);
+      mempoolBytes += pendingSize;
+      applyTransaction(pending, fullView, height);
+    });
+
+    // Direct conflicts are pending transactions that already spend one of the
+    // new transaction's inputs.  A replacement must also remove every descendant
+    // of those transactions, because their inputs come from a replaced parent.
+    const replaced = new Set();
+    if (enforcePolicy) {
+      for (const input of transaction.inputs) {
+        const spender = spentBy.get(outpointKey(input.txId, input.outputIndex));
+        if (spender !== undefined) replaced.add(spender);
+      }
+      if (replaced.size > 0) {
+        const queue = [...replaced];
+        while (queue.length > 0) {
+          const current = queue.pop();
+          for (const child of children.get(current) ?? []) {
+            if (replaced.has(child)) continue;
+            replaced.add(child);
+            queue.push(child);
+          }
+        }
+      }
+    }
+
+    // Replacement transactions are validated against the UTXO view with the
+    // conflicting transactions and all of their descendants left out.  Every
+    // other pending transaction stays applied.
+    let view = fullView;
+    if (replaced.size > 0) {
+      view = new Map(this.utxos);
+      for (const pendingId of this.mempoolOrder) {
+        if (!replaced.has(pendingId)) applyTransaction(this.mempool.get(pendingId), view, height);
+      }
+    }
+    const fee = validateTransaction(transaction, view, { height }).fee;
+
+    const evicted = new Set();
+    if (enforcePolicy) {
+      if (policy.minFeeRate > 0 && divideFeeRate(fee, size).quotient < policy.minFeeRate) {
+        throw new Error(`transaction fee rate is below the minimum of ${policy.minFeeRate} atoms per byte`);
+      }
+      if (replaced.size > 0) {
+        let replacedFees = 0;
+        for (const replacedId of replaced) {
+          replacedFees += fees.get(replacedId);
+          if (compareFeeRates(fee, size, fees.get(replacedId), sizes.get(replacedId)) <= 0) {
+            throw new Error("replacement fee rate must exceed every replaced transaction's fee rate");
+          }
+        }
+        if (fee <= replacedFees) {
+          throw new Error('replacement fee must exceed the combined fee of replaced transactions');
+        }
+      }
+
+      let remainingCount = this.mempoolOrder.length - replaced.size;
+      let remainingBytes = mempoolBytes;
+      for (const replacedId of replaced) remainingBytes -= sizes.get(replacedId);
+      if (remainingCount + 1 > policy.maxMempoolTransactions || remainingBytes + size > policy.maxMempoolBytes) {
+        const remaining = new Set();
+        for (const pendingId of this.mempoolOrder) {
+          if (!replaced.has(pendingId)) remaining.add(pendingId);
+        }
+        // Count each transaction's children that stay in the mempool.  A
+        // transaction is a leaf only when that count reaches zero.
+        const childCount = new Map();
+        for (const pendingId of remaining) childCount.set(pendingId, 0);
+        for (const pendingId of remaining) {
+          for (const input of this.mempool.get(pendingId).inputs) {
+            if (remaining.has(input.txId)) childCount.set(input.txId, childCount.get(input.txId) + 1);
+          }
+        }
+        // Ancestors of the new transaction cannot be evicted, because removing
+        // them would invalidate the transaction being admitted.
+        const ancestors = new Set();
+        const stack = [];
+        for (const input of transaction.inputs) {
+          if (remaining.has(input.txId) && !ancestors.has(input.txId)) {
+            ancestors.add(input.txId);
+            stack.push(input.txId);
+          }
+        }
+        while (stack.length > 0) {
+          const current = stack.pop();
+          for (const input of this.mempool.get(current).inputs) {
+            if (remaining.has(input.txId) && !ancestors.has(input.txId)) {
+              ancestors.add(input.txId);
+              stack.push(input.txId);
+            }
+          }
+        }
+        // Evict lowest-fee-rate leaves first; ties go to the oldest.  Nothing
+        // is removed until the loop finishes and all checks have passed.
+        while (remainingCount + 1 > policy.maxMempoolTransactions ||
+               remainingBytes + size > policy.maxMempoolBytes) {
+          let candidate = null;
+          for (const pendingId of remaining) {
+            if (ancestors.has(pendingId) || childCount.get(pendingId) !== 0) continue;
+            if (candidate === null) {
+              candidate = pendingId;
+              continue;
+            }
+            const comparison = compareFeeRates(
+              fees.get(pendingId), sizes.get(pendingId), fees.get(candidate), sizes.get(candidate));
+            if (comparison < 0 || (comparison === 0 && orderIndex.get(pendingId) < orderIndex.get(candidate))) {
+              candidate = pendingId;
+            }
+          }
+          if (candidate === null) throw new Error('mempool is full');
+          if (compareFeeRates(fee, size, fees.get(candidate), sizes.get(candidate)) <= 0) {
+            throw new Error('mempool is full: fee rate is too low to evict an existing transaction');
+          }
+          evicted.add(candidate);
+          remaining.delete(candidate);
+          remainingCount -= 1;
+          remainingBytes -= sizes.get(candidate);
+          for (const input of this.mempool.get(candidate).inputs) {
+            if (remaining.has(input.txId)) childCount.set(input.txId, childCount.get(input.txId) - 1);
+          }
+        }
+      }
+    }
+
+    if (replaced.size > 0 || evicted.size > 0) {
+      const removed = new Set([...replaced, ...evicted]);
+      for (const removedId of removed) this.mempool.delete(removedId);
+      this.mempoolOrder = this.mempoolOrder.filter((pendingId) => !removed.has(pendingId));
+    }
     this.mempool.set(id, transaction);
     this.mempoolOrder.push(id);
     return id;
@@ -193,7 +416,7 @@ export class RevoNode {
     this.mempoolOrder = [];
     for (const transaction of pending) {
       try {
-        this.addTransaction(transaction);
+        this.#admitTransaction(transaction, false);
       } catch {
         // The transaction conflicted with the winning branch.
       }

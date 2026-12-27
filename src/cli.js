@@ -45,9 +45,9 @@ const walletFile = option('--wallet', process.env.REVOCOIN_WALLET ?? 'data/walle
 
 const ensureParent = (file) => fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 
-function loadNode() {
-  if (!fs.existsSync(dataFile)) return new RevoNode();
-  return new RevoNode(JSON.parse(fs.readFileSync(dataFile, 'utf8')));
+function loadNode({ minFeeRate = 0 } = {}) {
+  if (!fs.existsSync(dataFile)) return new RevoNode({ minFeeRate });
+  return new RevoNode({ ...JSON.parse(fs.readFileSync(dataFile, 'utf8')), minFeeRate });
 }
 
 function saveNode(node) {
@@ -344,7 +344,14 @@ if (command === 'init') {
     console.log(`  saved demo chain:  ${out}`);
   }
 } else if (command === 'start') {
-  const node = loadNode();
+  const flagText = option('--min-fee-rate');
+  const envText = process.env.REVOCOIN_MIN_FEE_RATE;
+  const minFeeRateText = String(flagText ?? (envText !== undefined && envText !== '' ? envText : '0')).trim();
+  const minFeeRate = /^\d+$/.test(minFeeRateText) ? Number(minFeeRateText) : NaN;
+  if (!Number.isSafeInteger(minFeeRate) || minFeeRate > MAX_MONEY) {
+    throw new Error('--min-fee-rate must be zero or a positive integer in atoms per byte (maximum 2100000000000000)');
+  }
+  const node = loadNode({ minFeeRate });
   const port = Number(option('--port', process.env.PORT ?? '28444'));
   const host = option('--host', process.env.HOST ?? '127.0.0.1');
   const peers = options('--peer').map((peer) => peer.replace(/\/+$/, ''));
@@ -399,6 +406,7 @@ if (command === 'init') {
   console.log('  mine --address ADDR [--blocks N] [--progress-interval S]');
   console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE] [--progress-interval S]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
-  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N]');
+  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N]');
+  console.log('  --min-fee-rate N (or REVOCOIN_MIN_FEE_RATE): minimum atoms per serialized byte for new transactions (default 0)');
   process.exitCode = 1;
 }

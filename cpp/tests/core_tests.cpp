@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -57,6 +58,80 @@ bool meets_bits(const Hash256& hash, std::uint32_t bits) {
         if (hash[index] > target[index]) return false;
     }
     return true;
+}
+
+std::filesystem::path policy_test_path() {
+    return std::filesystem::temp_directory_path() / "revocoin-mempool-policy-test.dat";
+}
+
+Blockchain load_with_policy(const Blockchain& chain, MempoolPolicy policy = {}) {
+    const auto path = policy_test_path();
+    chain.save(path);
+    try {
+        auto loaded = Blockchain::load(path, policy);
+        std::filesystem::remove(path);
+        return loaded;
+    } catch (...) {
+        std::filesystem::remove(path);
+        throw;
+    }
+}
+
+SignedTransaction make_transaction(
+    const KeyPair& wallet,
+    const std::vector<std::pair<OutPoint, std::int64_t>>& inputs,
+    const std::vector<std::pair<std::string, std::int64_t>>& outputs) {
+    SignedTransaction transaction;
+    transaction.version = 1;
+    transaction.lock_time = 0;
+    for (const auto& [outpoint, amount] : inputs) {
+        (void)amount;
+        TxIn input;
+        input.previous_output = outpoint;
+        input.public_key.assign(wallet.public_key().begin(), wallet.public_key().end());
+        transaction.inputs.push_back(std::move(input));
+    }
+    for (const auto& [address, amount] : outputs) {
+        const auto decoded = decode_address(address);
+        if (!decoded.has_value()) throw std::runtime_error("invalid test destination address");
+        transaction.outputs.push_back(TxOut{amount, *decoded});
+    }
+    for (std::size_t i = 0; i < transaction.inputs.size(); ++i)
+        transaction.inputs[i].signature = wallet.sign(transaction.signature_hash(i));
+    return transaction;
+}
+
+SignedTransaction make_payment(const KeyPair& wallet, const OutPoint& outpoint, std::int64_t input_amount,
+                               const std::string& recipient, std::int64_t amount, std::int64_t fee) {
+    require(amount >= 0 && fee >= 0 && amount + fee <= input_amount, "invalid test payment");
+    std::vector<std::pair<std::string, std::int64_t>> outputs{{recipient, amount}};
+    const auto change = input_amount - amount - fee;
+    if (change > 0) outputs.push_back({wallet.address(), change});
+    return make_transaction(wallet, {{outpoint, input_amount}}, outputs);
+}
+
+struct PolicyFixture {
+    KeyPair alice;
+    Blockchain chain;
+};
+
+// 100 blocks mature the first coinbase (50 RVC) at the next block.  Spending
+// it in block 101 produces distinct smaller coins, while block 2's coinbase
+// reward becomes mature, giving eight spendable coins of different sizes.
+const PolicyFixture& policy_fixture() {
+    static const PolicyFixture fixture = [] {
+        PolicyFixture value{KeyPair::generate(), Blockchain()};
+        for (int i = 0; i < 100; ++i) value.chain.mine(value.alice.address());
+        std::vector<Payment> payments;
+        for (int amount = 1; amount <= 6; ++amount) payments.push_back({value.alice.address(), amount * COIN});
+        const auto split = create_transaction(value.chain, value.alice, payments, 1000);
+        std::string error;
+        if (!value.chain.submit_transaction(split, &error))
+            throw std::runtime_error("fixture split rejected: " + error);
+        value.chain.mine(value.alice.address());
+        return value;
+    }();
+    return fixture;
 }
 
 void crypto_vectors() {
@@ -196,11 +271,12 @@ void rejects_bad_transactions() {
     require(!chain.submit_transaction(wrong_key, &error), "input with the wrong public key entered the mempool");
 
     require(chain.submit_transaction(transaction, &error), "valid transaction rejected: " + error);
+    // Lowering the fee by one atom cannot replace the pending payment.
     auto double_spend = transaction;
-    double_spend.outputs.front().amount -= 1;
+    double_spend.outputs.front().amount += 1;
     for (std::size_t i = 0; i < double_spend.inputs.size(); ++i)
         double_spend.inputs[i].signature = alice.sign(double_spend.signature_hash(i));
-    require(!chain.submit_transaction(double_spend, &error), "double spend entered the mempool");
+    require(!chain.submit_transaction(double_spend, &error), "double spend with no fee bump entered the mempool");
 
     auto locked = transaction;
     locked.lock_time = chain.height() + 10;
@@ -1557,6 +1633,401 @@ void coinbase_fast_path_keeps_validation() {
     require(chain.validate_chain(&error), "chain invalid after connecting blocks: " + error);
 }
 
+void mempool_minimum_fee_policy() {
+    const auto& fixture = policy_fixture();
+    const auto& alice = fixture.alice;
+    const auto chain = fixture.chain;
+    const auto coins = chain.spendable_coins(alice.address());
+    require(coins.size() == 8, "fixture did not produce eight spendable coins");
+    const auto bob = KeyPair::generate();
+    const auto payment = make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), 10 * COIN,
+                                      12'345);
+    const auto fee_rate = 12'345 / static_cast<std::int64_t>(payment.serialized_size());
+    require(fee_rate > 0, "test setup: fee rate is zero");
+
+    std::string error;
+    auto strict = load_with_policy(chain, MempoolPolicy{fee_rate + 1, MAX_MEMPOOL_TRANSACTIONS,
+                                                        MAX_MEMPOOL_BYTES});
+    require(!strict.submit_transaction(payment, &error), "low-fee transaction was accepted");
+    require(error.find("below the minimum") != std::string::npos, "unexpected low-fee error: " + error);
+    require(strict.mempool().empty(), "rejected low-fee transaction entered the mempool");
+
+    auto threshold = load_with_policy(chain, MempoolPolicy{fee_rate, MAX_MEMPOOL_TRANSACTIONS,
+                                                          MAX_MEMPOOL_BYTES});
+    require(threshold.submit_transaction(payment, &error), "threshold fee transaction rejected: " + error);
+    require(threshold.mempool().contains(payment.id()), "threshold fee transaction missing from mempool");
+
+    auto plain = load_with_policy(chain);
+    const auto zero_fee = make_payment(alice, coins[1].first, coins[1].second.amount, bob.address(), COIN, 0);
+    require(plain.submit_transaction(zero_fee, &error), "default policy rejected zero-fee transaction: " + error);
+
+    // Saved mempool entries bypass admission policy even when the reloaded
+    // policy is stricter than both the fee floor and the size caps.
+    auto with_payment = load_with_policy(chain);
+    require(with_payment.submit_transaction(payment, &error), "reload setup payment rejected: " + error);
+    auto reloaded = load_with_policy(with_payment, MempoolPolicy{1'000'000, 1, 1});
+    require(reloaded.mempool().size() == 1 && reloaded.mempool().contains(payment.id()),
+            "saved mempool payment was dropped by a stricter policy");
+    require(reloaded.mempool_policy().min_fee_rate == 1'000'000 &&
+                reloaded.mempool_policy().max_transactions == 1 && reloaded.mempool_policy().max_bytes == 1,
+            "loaded mempool policy was not preserved");
+    require(!reloaded.submit_transaction(zero_fee, &error),
+            "zero-fee transaction accepted under strict reloaded policy");
+    require(error.find("below the minimum") != std::string::npos, "unexpected reloaded-policy error: " + error);
+    require(reloaded.mempool().size() == 1, "rejected transaction changed the reloaded mempool");
+    require(reloaded.validate_chain(&error), "reloaded chain invalid: " + error);
+
+    const auto rejects_policy = [](MempoolPolicy policy) {
+        try {
+            Blockchain rejected(policy);
+        } catch (const std::invalid_argument&) {
+            return true;
+        } catch (...) {
+        }
+        return false;
+    };
+    require(rejects_policy(MempoolPolicy{-1, MAX_MEMPOOL_TRANSACTIONS, MAX_MEMPOOL_BYTES}),
+            "negative minimum fee rate was accepted");
+    require(rejects_policy(MempoolPolicy{MAX_MONEY + 1, MAX_MEMPOOL_TRANSACTIONS, MAX_MEMPOOL_BYTES}),
+            "minimum fee rate above MAX_MONEY was accepted");
+    require(rejects_policy(MempoolPolicy{0, 0, MAX_MEMPOOL_BYTES}), "zero transaction limit was accepted");
+    require(rejects_policy(MempoolPolicy{0, MAX_MEMPOOL_TRANSACTIONS, 0}), "zero byte limit was accepted");
+}
+
+void mempool_replacement_policy() {
+    const auto& fixture = policy_fixture();
+    const auto& alice = fixture.alice;
+    const auto bob = KeyPair::generate();
+    const auto carol = KeyPair::generate();
+
+    // Single conflict: fee and fee rate must both strictly improve.
+    {
+        auto node = load_with_policy(fixture.chain);
+        const auto coins = node.spendable_coins(alice.address());
+        const auto funding = coins[0];
+        std::string error;
+        const auto original =
+            make_payment(alice, funding.first, funding.second.amount, bob.address(), 10 * COIN, 2'000);
+        require(node.submit_transaction(original, &error), "original payment rejected: " + error);
+        const auto original_id = original.id();
+
+        // One output gives a higher fee rate with a lower total fee.
+        const auto smaller = make_payment(alice, funding.first, funding.second.amount, bob.address(),
+                                          funding.second.amount - 1'990, 1'990);
+        require(smaller.outputs.size() == 1, "test setup: smaller should have no change");
+        require(1'990 * original.serialized_size() > 2'000 * smaller.serialized_size(),
+                "test setup: smaller should have the higher fee rate");
+        require(!node.submit_transaction(smaller, &error), "replacement with a lower total fee was accepted");
+        require(error.find("replacement fee must exceed the combined fee") != std::string::npos,
+                "unexpected lower-fee replacement error: " + error);
+        require(node.mempool().size() == 1 && node.mempool().contains(original_id),
+                "failed replacement changed the mempool");
+
+        // A higher total fee spread over many more bytes loses on fee rate.
+        std::vector<std::pair<std::string, std::int64_t>> bulky_outputs{{carol.address(), COIN}};
+        for (int i = 0; i < 20; ++i) bulky_outputs.push_back({bob.address(), 1'000});
+        bulky_outputs.push_back({alice.address(), funding.second.amount - COIN - 20 * 1'000 - 2'500});
+        const auto bulky = make_transaction(alice, {{funding.first, funding.second.amount}}, bulky_outputs);
+        require(2'500 * original.serialized_size() < 2'000 * bulky.serialized_size(),
+                "test setup: bulky should have the lower fee rate");
+        require(!node.submit_transaction(bulky, &error), "replacement with a lower fee rate was accepted");
+        require(error.find("replacement fee rate must exceed every replaced transaction") != std::string::npos,
+                "unexpected low-rate replacement error: " + error);
+        require(node.mempool().size() == 1 && node.mempool().contains(original_id),
+                "failed rate replacement changed the mempool");
+
+        const auto better = make_payment(alice, funding.first, funding.second.amount, carol.address(), 20 * COIN,
+                                         3'000);
+        require(node.submit_transaction(better, &error), "valid replacement rejected: " + error);
+        require(node.mempool().size() == 1 && node.mempool().contains(better.id()),
+                "replacement did not replace the original transaction");
+        require(!node.mempool().contains(original_id), "original remained after replacement");
+        const auto block = node.mine(alice.address());
+        require(block.transactions.size() == 2, "block did not include just coinbase and replacement");
+        require(node.balance(carol.address()) == 20 * COIN, "replacement payment missing after mining");
+        require(node.balance(bob.address()) == 0, "replaced payment was confirmed");
+        require(node.validate_chain(&error), "chain invalid after replacement: " + error);
+    }
+
+    // Conflict with a parent also replaces every descendant, and the combined
+    // fee plus each replaced transaction's fee rate must be beaten.
+    {
+        auto node = load_with_policy(fixture.chain);
+        const auto coins = node.spendable_coins(alice.address());
+        const auto funding = coins[0];
+        std::string error;
+        const auto parent =
+            make_payment(alice, funding.first, funding.second.amount, bob.address(), 10 * COIN, 1'000);
+        const auto parent_id = parent.id();
+        require(node.submit_transaction(parent, &error), "parent payment rejected: " + error);
+        const auto parent_change = funding.second.amount - 10 * COIN - 1'000;
+        const auto child = make_payment(alice, OutPoint{parent_id, 1}, parent_change, carol.address(), 20 * COIN,
+                                        20'000);
+        const auto child_id = child.id();
+        require(node.submit_transaction(child, &error), "child payment rejected: " + error);
+        require(node.mempool().size() == 2, "parent and child are not both pending");
+        const auto child_size = child.serialized_size();
+        const std::int64_t combined = 21'000;
+
+        // Beats each individual fee rate and the parent's fee, but not their sum.
+        const auto almost = make_payment(alice, funding.first, funding.second.amount, carol.address(), 20 * COIN,
+                                         combined - 100);
+        require((combined - 100) * parent.serialized_size() > 1'000 * almost.serialized_size(),
+                "test setup: almost should beat the parent fee rate");
+        require((combined - 100) * child_size > 20'000 * almost.serialized_size(),
+                "test setup: almost should beat the child fee rate");
+        require(!node.submit_transaction(almost, &error),
+                "replacement without beating the combined fee was accepted");
+        require(error.find("replacement fee must exceed the combined fee") != std::string::npos,
+                "unexpected combined-fee error: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(parent_id) &&
+                    node.mempool().contains(child_id),
+                "failed combined-fee replacement changed the mempool");
+
+        // Beats the combined fee, but its bulky size drops the rate below the
+        // high-rate child: rejected without removing anything.
+        std::vector<std::pair<std::string, std::int64_t>> bulky_outputs{{carol.address(), 20 * COIN}};
+        for (int i = 0; i < 24; ++i) bulky_outputs.push_back({bob.address(), 1'000});
+        bulky_outputs.push_back({alice.address(), funding.second.amount - 20 * COIN - 24 * 1'000 - 25'000});
+        const auto low_rate = make_transaction(alice, {{funding.first, funding.second.amount}}, bulky_outputs);
+        require(25'000 > combined, "test setup: low rate fee should beat the combined fee");
+        require(25'000 * child_size < 20'000 * low_rate.serialized_size(),
+                "test setup: low rate should lose to the child fee rate");
+        require(!node.submit_transaction(low_rate, &error), "low-rate descendant replacement was accepted");
+        require(error.find("replacement fee rate must exceed every replaced transaction") != std::string::npos,
+                "unexpected low-rate descendant error: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(parent_id) &&
+                    node.mempool().contains(child_id),
+                "failed low-rate replacement changed the mempool");
+
+        const auto replacement =
+            make_payment(alice, funding.first, funding.second.amount, carol.address(), 30 * COIN, combined + 500);
+        require(node.submit_transaction(replacement, &error), "descendant replacement rejected: " + error);
+        require(node.mempool().size() == 1 && node.mempool().contains(replacement.id()),
+                "descendant replacement did not replace parent and child");
+        require(!node.mempool().contains(parent_id) && !node.mempool().contains(child_id),
+                "replaced parent or child remained in the mempool");
+        const auto block = node.mine(alice.address());
+        require(block.transactions.size() == 2, "block did not include just coinbase and replacement");
+        require(node.balance(bob.address()) == 0, "replaced parent or child payment was confirmed");
+        require(node.balance(carol.address()) == 30 * COIN, "descendant replacement payment missing");
+        require(node.validate_chain(&error), "chain invalid after descendant replacement: " + error);
+    }
+}
+
+void mempool_eviction_policy() {
+    const auto& fixture = policy_fixture();
+    const auto& alice = fixture.alice;
+    const auto bob = KeyPair::generate();
+
+    // Transaction-count limit: a fee rate that cannot beat the lowest leaf is
+    // rejected; a higher one evicts just that leaf.
+    {
+        auto node = load_with_policy(fixture.chain, MempoolPolicy{0, 2, MAX_MEMPOOL_BYTES});
+        const auto coins = node.spendable_coins(alice.address());
+        std::string error;
+        const auto low = make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), COIN, 100);
+        const auto medium =
+            make_payment(alice, coins[1].first, coins[1].second.amount, bob.address(), COIN, 2'000);
+        require(node.submit_transaction(low, &error), "low-rate setup payment rejected: " + error);
+        require(node.submit_transaction(medium, &error), "medium-rate setup payment rejected: " + error);
+
+        const auto too_low = make_payment(alice, coins[2].first, coins[2].second.amount, bob.address(), COIN, 50);
+        require(50 * low.serialized_size() < 100 * too_low.serialized_size(),
+                "test setup: too-low should lose to the low leaf fee rate");
+        require(!node.submit_transaction(too_low, &error), "too-low fee transaction was accepted");
+        require(error.find("mempool is full: fee rate is too low") != std::string::npos,
+                "unexpected full-mempool error: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(low.id()) &&
+                    node.mempool().contains(medium.id()),
+                "failed count-limit admission changed the mempool");
+
+        const auto high = make_payment(alice, coins[2].first, coins[2].second.amount, bob.address(), COIN, 5'000);
+        require(node.submit_transaction(high, &error), "high-rate transaction rejected: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(medium.id()) &&
+                    node.mempool().contains(high.id()),
+                "count-limit eviction did not keep the two highest-rate transactions");
+        require(!node.mempool().contains(low.id()), "lowest-rate leaf was not evicted");
+    }
+
+    // Equal fee rates evict the oldest leaf first.
+    {
+        auto node = load_with_policy(fixture.chain, MempoolPolicy{0, 2, MAX_MEMPOOL_BYTES});
+        const auto coins = node.spendable_coins(alice.address());
+        struct Candidate {
+            std::size_t coin;
+            SignedTransaction transaction;
+        };
+        std::map<std::size_t, std::vector<Candidate>> by_size;
+        std::optional<SignedTransaction> first;
+        std::optional<SignedTransaction> second;
+        for (int offset = 0; offset < 400 && !second.has_value(); ++offset) {
+            const auto coin_index = static_cast<std::size_t>(offset) % 4;
+            const auto transaction =
+                make_payment(alice, coins[coin_index].first, coins[coin_index].second.amount, bob.address(),
+                             2 * COIN + offset, 10'000);
+            auto& group = by_size[transaction.serialized_size()];
+            for (const auto& candidate : group) {
+                if (candidate.coin == coin_index) continue;
+                first = candidate.transaction;
+                second = transaction;
+                break;
+            }
+            if (!second.has_value()) group.push_back(Candidate{coin_index, transaction});
+        }
+        require(first.has_value() && second.has_value(),
+                "could not build equal-fee-rate test payments for the tie test");
+        require(first->serialized_size() == second->serialized_size(),
+                "tie test setup transactions differ in size");
+        std::string error;
+        require(node.submit_transaction(*first, &error), "first tie payment rejected: " + error);
+        require(node.submit_transaction(*second, &error), "second tie payment rejected: " + error);
+        const auto higher = make_payment(alice, coins[4].first, coins[4].second.amount, bob.address(), 3 * COIN,
+                                         30'000);
+        require(30'000 * second->serialized_size() > 10'000 * higher.serialized_size(),
+                "test setup: higher should beat the tied fee rate");
+        require(node.submit_transaction(higher, &error), "higher-rate payment rejected: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(second->id()) &&
+                    node.mempool().contains(higher.id()),
+                "equal-rate eviction did not keep the newer leaf and higher-rate transaction");
+        require(!node.mempool().contains(first->id()), "oldest equal-rate leaf was not evicted");
+    }
+
+    // Byte limit: evicts the lowest-fee-rate leaf when the new transaction does
+    // not fit in the remaining byte budget.
+    {
+        const auto coins = fixture.chain.spendable_coins(alice.address());
+        const auto tx_a = make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), COIN, 100);
+        const auto tx_b = make_payment(alice, coins[1].first, coins[1].second.amount, bob.address(), COIN, 5'000);
+        const auto tx_c = make_payment(alice, coins[2].first, coins[2].second.amount, bob.address(), COIN, 2'000);
+        const auto size_a = tx_a.serialized_size();
+        const auto size_b = tx_b.serialized_size();
+        const auto size_c = tx_c.serialized_size();
+        require(size_c > 10 && size_c <= size_a + 10, "test setup: unexpected byte-limit sizes");
+        require(2'000 * size_a > 100 * size_c, "test setup: byte test tx C should beat tx A");
+        require(2'000 * size_b < 5'000 * size_c, "test setup: byte test tx B should beat tx C");
+        std::string error;
+        auto pre = load_with_policy(fixture.chain);
+        require(pre.submit_transaction(tx_a, &error), "byte-limit setup tx A rejected: " + error);
+        require(pre.submit_transaction(tx_b, &error), "byte-limit setup tx B rejected: " + error);
+        auto node = load_with_policy(pre, MempoolPolicy{0, MAX_MEMPOOL_TRANSACTIONS, size_a + size_b + 10});
+        require(node.mempool().size() == 2, "byte-limit preloaded mempool was not retained");
+        require(node.submit_transaction(tx_c, &error), "byte-limit transaction rejected: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(tx_b.id()) &&
+                    node.mempool().contains(tx_c.id()),
+                "byte-limit eviction kept the wrong transactions");
+        require(!node.mempool().contains(tx_a.id()), "byte-limit eviction did not remove the lowest-rate leaf");
+    }
+
+    // Evictions are staged: if a later required eviction fails the fee-rate
+    // check, removing the earlier leaf is not committed.
+    {
+        const auto coins = fixture.chain.spendable_coins(alice.address());
+        const auto tx_a = make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), COIN, 100);
+        const auto tx_b = make_payment(alice, coins[1].first, coins[1].second.amount, bob.address(), COIN, 20'000);
+        const auto tx_c = make_payment(alice, coins[2].first, coins[2].second.amount, bob.address(), COIN, 2'000);
+        require(2'000 * tx_b.serialized_size() < 20'000 * tx_c.serialized_size(),
+                "test setup: atomic tx C should lose to tx B");
+        std::string error;
+        auto pre = load_with_policy(fixture.chain);
+        require(pre.submit_transaction(tx_a, &error), "atomic setup tx A rejected: " + error);
+        require(pre.submit_transaction(tx_b, &error), "atomic setup tx B rejected: " + error);
+        auto node = load_with_policy(pre, MempoolPolicy{0, 1, MAX_MEMPOOL_BYTES});
+        require(node.mempool().size() == 2, "atomic test setup did not retain both loaded transactions");
+        require(!node.submit_transaction(tx_c, &error), "tx C accepted despite failing the second required eviction");
+        require(error.find("fee rate is too low") != std::string::npos, "unexpected atomic eviction error: " + error);
+        require(node.mempool().size() == 2 && node.mempool().contains(tx_a.id()) &&
+                    node.mempool().contains(tx_b.id()),
+                "failed eviction was not atomic");
+        require(!node.mempool().contains(tx_c.id()), "rejected tx C entered the mempool");
+    }
+
+    // Ancestors of the new transaction cannot be evicted, even though they are
+    // leaves with lower fee rates than the independent leaf.
+    {
+        auto node = load_with_policy(fixture.chain, MempoolPolicy{0, 3, MAX_MEMPOOL_BYTES});
+        const auto coins = node.spendable_coins(alice.address());
+        std::string error;
+        const auto parent =
+            make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), 10 * COIN, 1'000);
+        const auto parent_id = parent.id();
+        require(node.submit_transaction(parent, &error), "ancestor parent rejected: " + error);
+        const auto parent_change = coins[0].second.amount - 10 * COIN - 1'000;
+        const auto middle = make_payment(alice, OutPoint{parent_id, 1}, parent_change, bob.address(), 10 * COIN,
+                                         1'000);
+        const auto middle_id = middle.id();
+        require(node.submit_transaction(middle, &error), "ancestor middle rejected: " + error);
+        const auto middle_change = parent_change - 10 * COIN - 1'000;
+        const auto leaf =
+            make_payment(alice, coins[1].first, coins[1].second.amount, bob.address(), 10 * COIN, 12'000);
+        const auto leaf_id = leaf.id();
+        require(node.submit_transaction(leaf, &error), "independent leaf rejected: " + error);
+        require(node.mempool_transactions().size() == 3, "ancestor test setup mempool size is wrong");
+
+        const auto low_child = make_payment(alice, OutPoint{middle_id, 1}, middle_change, bob.address(), 10 * COIN,
+                                            5'000);
+        require(5'000 * leaf.serialized_size() < 12'000 * low_child.serialized_size(),
+                "test setup: low child should lose to leaf fee rate");
+        require(!node.submit_transaction(low_child, &error), "low-rate child was accepted");
+        require(error.find("fee rate is too low") != std::string::npos, "unexpected ancestor error: " + error);
+        require(node.mempool().size() == 3, "failed child admission changed the mempool");
+
+        const auto good_child = make_payment(alice, OutPoint{middle_id, 1}, middle_change, bob.address(), 10 * COIN,
+                                             20'000);
+        require(20'000 * leaf.serialized_size() > 12'000 * good_child.serialized_size(),
+                "test setup: good child should beat leaf fee rate");
+        require(node.submit_transaction(good_child, &error), "high-rate child rejected: " + error);
+        require(node.mempool().size() == 3 && node.mempool().contains(parent_id) &&
+                    node.mempool().contains(middle_id) && node.mempool().contains(good_child.id()),
+                "high-rate child evicted an ancestor or missed admission");
+        require(!node.mempool().contains(leaf_id), "independent leaf was not evicted");
+        const auto block = node.mine(alice.address());
+        require(block.transactions.size() == 4, "block did not include coinbase, parent, middle and child");
+        require(node.balance(bob.address()) == 30 * COIN, "pending chain payments missing after mining");
+        require(node.validate_chain(&error), "chain invalid after ancestor-protected eviction: " + error);
+    }
+}
+
+void mempool_policy_reorganization() {
+    const auto& fixture = policy_fixture();
+    const auto& alice = fixture.alice;
+    const auto bob = KeyPair::generate();
+    auto base = load_with_policy(fixture.chain);
+    const auto coins = base.spendable_coins(alice.address());
+    std::string error;
+    const auto payment = make_payment(alice, coins[0].first, coins[0].second.amount, bob.address(), COIN, 0);
+    require(base.submit_transaction(payment, &error), "zero-fee setup payment rejected: " + error);
+    const auto payment_id = payment.id();
+    auto strict = load_with_policy(base, MempoolPolicy{1'000'000, 1, MAX_MEMPOOL_BYTES});
+    require(strict.mempool().size() == 1 && strict.mempool().contains(payment_id),
+            "strict load did not retain the saved payment");
+
+    // A competing branch forks before the split block and keeps the block 2
+    // coinbase that the pending payment spends.
+    Blockchain branch;
+    for (std::size_t i = 1; i <= 100; ++i)
+        require(branch.accept_block(strict.chain()[i], &error), "branch replay block rejected: " + error);
+    for (int i = 0; i < 4; ++i) branch.mine(bob.address());
+    require(branch.height() == 104, "competing branch has the wrong height");
+    for (std::size_t i = 101; i <= 104; ++i)
+        require(strict.accept_block(branch.chain()[i], &error), "competing branch block rejected: " + error);
+    require(strict.height() == 104, "strict node did not reorganize to the longer branch");
+    require(strict.mempool().size() == 1 && strict.mempool().contains(payment_id),
+            "valid pending payment was dropped during reorganization under strict policy");
+    require(strict.mempool_policy().min_fee_rate == 1'000'000 &&
+                strict.mempool_policy().max_transactions == 1,
+            "reorganization changed the node's mempool policy");
+
+    // New admissions on the reorganized node still enforce the strict policy.
+    const auto remaining = strict.spendable_coins(alice.address());
+    require(!remaining.empty(), "reorganized node has no spendable coin for admission check");
+    const auto cheap = make_payment(alice, remaining[0].first, remaining[0].second.amount, bob.address(), COIN, 0);
+    require(!strict.submit_transaction(cheap, &error), "new zero-fee payment accepted after reorganization");
+    require(error.find("below the minimum") != std::string::npos, "unexpected post-reorg error: " + error);
+    require(strict.mempool().size() == 1, "rejected payment changed the post-reorg mempool");
+    require(strict.validate_chain(&error), "reorganized chain invalid: " + error);
+}
+
 } // namespace
 
 int main() {
@@ -1598,6 +2069,10 @@ int main() {
     run("http peer transport", http_peer_transport);
     run("public relay mode", public_relay_mode);
     run("public relay accepts transactions", public_relay_accepts_transactions);
+    run("mempool minimum fee policy", mempool_minimum_fee_policy);
+    run("mempool replacement policy", mempool_replacement_policy);
+    run("mempool eviction policy", mempool_eviction_policy);
+    run("mempool policy across reorganization", mempool_policy_reorganization);
     if (failures != 0) {
         std::cout << failures << " test(s) failed\n";
         return 1;

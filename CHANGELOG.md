@@ -14,6 +14,26 @@ All notable changes to RevoCoin are documented here.
   `0` disables it. `mineBlock`, `RevoNode.mine`, and `mineRemote` accept
   optional progress callbacks (reported every 8,192 hashes and at solve); the
   Qt wallet's existing progress behavior is unchanged.
+- Mempool admission policy in the JavaScript and C++ nodes:
+  - an optional minimum fee rate, `--min-fee-rate N` or
+    `REVOCOIN_MIN_FEE_RATE`, in atoms per serialized byte (integer `0` to
+    `2100000000000000`, default `0`, so zero-fee transactions are still
+    accepted while there is room);
+  - replacement by fee: a transaction spending an outpoint already spent by a
+    pending transaction replaces that transaction and all of its descendants
+    only when its total fee strictly exceeds their combined fees and its fee
+    rate strictly exceeds each replaced transaction's fee rate;
+  - fee-rate eviction when the 5,000-transaction or 10,000,000-byte limit
+    would be exceeded: lowest-fee-rate childless leaves are evicted first
+    (oldest first on a tie), ancestors of the incoming transaction are never
+    evicted, the new fee rate must strictly exceed every evicted leaf's rate,
+    and all removals are committed only if every check passes.
+
+  Saved mempool entries and transactions rechecked after a chain
+  reorganization bypass these admission checks so a strict policy never blocks
+  startup or a valid reorganization. `RevoNode` accepts `minFeeRate`,
+  `maxMempoolTransactions`, and `maxMempoolBytes`; C++ adds `MempoolPolicy` to
+  `Blockchain` construction and `Blockchain::load`.
 
 ## [0.7.6] - 2026-12-25
 

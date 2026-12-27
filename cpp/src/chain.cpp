@@ -376,6 +376,25 @@ Block make_genesis_block() {
 // prevents an accidental parameter change from silently creating a new chain.
 constexpr char PINNED_GENESIS_HASH[] = "00000137f68ad3fbb13a7966b7a48b27653d3db611a294b381e990bc031948b0";
 
+// Compares fee rates (fee / serialized size) without multiplying a large fee
+// by a size, which could overflow 64-bit integers.
+int compare_fee_rates(std::int64_t left_fee, std::size_t left_size,
+                      std::int64_t right_fee, std::size_t right_size) {
+    if (left_fee < 0 || right_fee < 0 || left_size == 0 || right_size == 0)
+        throw std::logic_error("invalid fee rate comparison");
+    const auto left_divisor = static_cast<std::int64_t>(left_size);
+    const auto right_divisor = static_cast<std::int64_t>(right_size);
+    const auto left_quotient = left_fee / left_divisor;
+    const auto left_remainder = left_fee % left_divisor;
+    const auto right_quotient = right_fee / right_divisor;
+    const auto right_remainder = right_fee % right_divisor;
+    if (left_quotient != right_quotient) return left_quotient < right_quotient ? -1 : 1;
+    const auto left_cross = static_cast<std::uint64_t>(left_remainder) * static_cast<std::uint64_t>(right_size);
+    const auto right_cross = static_cast<std::uint64_t>(right_remainder) * static_cast<std::uint64_t>(left_size);
+    if (left_cross == right_cross) return 0;
+    return left_cross < right_cross ? -1 : 1;
+}
+
 } // namespace
 
 bool SignedTransaction::is_coinbase() const {
@@ -451,7 +470,11 @@ const Block& Blockchain::genesis_block() {
 
 Hash256 Blockchain::genesis_hash() { return genesis_block().header.hash(); }
 
-Blockchain::Blockchain() {
+Blockchain::Blockchain(MempoolPolicy policy) : mempool_policy_(policy) {
+    if (policy.min_fee_rate < 0 || policy.min_fee_rate > MAX_MONEY)
+        throw std::invalid_argument("min_fee_rate must be between 0 and MAX_MONEY");
+    if (policy.max_transactions == 0 || policy.max_bytes == 0)
+        throw std::invalid_argument("mempool limits must be positive");
     chain_.push_back(genesis_block());
     known_txids_.insert(genesis_block().transactions.front().id());
     const auto& genesis = chain_.front();
@@ -635,19 +658,196 @@ void Blockchain::connect_block(const Block& block) {
 }
 
 bool Blockchain::submit_transaction(const SignedTransaction& transaction, std::string* error) {
+    return admit_transaction(transaction, true, error);
+}
+
+// Shared by public submissions and internal loads.  `enforce_policy` is false
+// for saved mempool entries and transactions rechecked after a reorganization:
+// those still must be valid against the UTXO set and free of conflicts, but
+// the node's min fee rate, replacement rules, and mempool size limits are not
+// applied again.
+bool Blockchain::admit_transaction(const SignedTransaction& transaction, bool enforce_policy,
+                                   std::string* error) {
     try {
         if (transaction.is_coinbase()) throw std::runtime_error("coinbase cannot enter the mempool");
         const auto id = transaction.id();
         if (mempool_.contains(id) || known_txids_.contains(id))
             throw std::runtime_error("transaction is already known");
         const auto height = this->height() + 1;
-        auto view = utxos_;
-        for (const auto& txid : mempool_order_) apply_transaction_to(view, mempool_.at(txid), height);
-        validate_transaction(transaction, height, view, true, nullptr);
-        if (mempool_order_.size() >= MAX_MEMPOOL_TRANSACTIONS) throw std::runtime_error("mempool is full");
-        std::size_t bytes = 0;
-        for (const auto& txid : mempool_order_) bytes += mempool_.at(txid).serialized_size();
-        if (bytes + transaction.serialized_size() > MAX_MEMPOOL_BYTES) throw std::runtime_error("mempool is full");
+        const auto size = transaction.serialized_size();
+        const auto& policy = mempool_policy_;
+
+        // Build the UTXO view with every pending transaction applied and index
+        // the mempool: outpoint spenders, parent -> children, fees, sizes, age.
+        std::map<OutPoint, Hash256> spent_by;
+        std::map<Hash256, std::vector<Hash256>> children;
+        std::map<Hash256, std::int64_t> fees;
+        std::map<Hash256, std::size_t> sizes;
+        std::map<Hash256, std::size_t> order_index;
+        auto full_view = utxos_;
+        std::size_t mempool_bytes = 0;
+        for (std::size_t index = 0; index < mempool_order_.size(); ++index) {
+            const auto& pending_id = mempool_order_[index];
+            const auto& pending = mempool_.at(pending_id);
+            const auto pending_size = pending.serialized_size();
+            std::int64_t input_total = 0;
+            for (const auto& input : pending.inputs) {
+                const auto found = full_view.find(input.previous_output);
+                if (found == full_view.end())
+                    throw std::runtime_error("mempool contains an invalid transaction");
+                input_total += found->second.amount;
+                spent_by[input.previous_output] = pending_id;
+                if (mempool_.contains(input.previous_output.txid))
+                    children[input.previous_output.txid].push_back(pending_id);
+            }
+            std::int64_t output_total = 0;
+            for (const auto& output : pending.outputs) output_total += output.amount;
+            fees[pending_id] = input_total - output_total;
+            sizes[pending_id] = pending_size;
+            order_index[pending_id] = index;
+            mempool_bytes += pending_size;
+            apply_transaction_to(full_view, pending, height);
+        }
+
+        // Direct conflicts are pending transactions that already spend one of
+        // the new transaction's inputs.  A replacement must also remove every
+        // descendant of those transactions.
+        std::set<Hash256> replaced;
+        if (enforce_policy) {
+            for (const auto& input : transaction.inputs) {
+                const auto spender = spent_by.find(input.previous_output);
+                if (spender != spent_by.end()) replaced.insert(spender->second);
+            }
+            if (!replaced.empty()) {
+                std::vector<Hash256> queue(replaced.begin(), replaced.end());
+                while (!queue.empty()) {
+                    const auto current = queue.back();
+                    queue.pop_back();
+                    const auto found = children.find(current);
+                    if (found == children.end()) continue;
+                    for (const auto& child : found->second) {
+                        if (replaced.insert(child).second) queue.push_back(child);
+                    }
+                }
+            }
+        }
+
+        // Replacement transactions are validated against the UTXO view with
+        // the conflicting transactions and all of their descendants left out.
+        std::map<OutPoint, Coin> replaced_view;
+        const std::map<OutPoint, Coin>* validation_view = &full_view;
+        if (!replaced.empty()) {
+            replaced_view = utxos_;
+            for (const auto& pending_id : mempool_order_) {
+                if (replaced.contains(pending_id)) continue;
+                apply_transaction_to(replaced_view, mempool_.at(pending_id), height);
+            }
+            validation_view = &replaced_view;
+        }
+        std::int64_t fee = 0;
+        validate_transaction(transaction, height, *validation_view, true, &fee);
+
+        std::set<Hash256> evicted;
+        if (enforce_policy) {
+            if (policy.min_fee_rate > 0 &&
+                fee / static_cast<std::int64_t>(size) < policy.min_fee_rate) {
+                throw std::runtime_error("transaction fee rate is below the minimum of " +
+                                         std::to_string(policy.min_fee_rate) + " atoms per byte");
+            }
+            if (!replaced.empty()) {
+                std::int64_t replaced_fees = 0;
+                for (const auto& replaced_id : replaced) {
+                    const auto replaced_fee = fees.at(replaced_id);
+                    if (compare_fee_rates(fee, size, replaced_fee, sizes.at(replaced_id)) <= 0)
+                        throw std::runtime_error(
+                            "replacement fee rate must exceed every replaced transaction's fee rate");
+                    if (replaced_fees > MAX_MONEY - replaced_fee)
+                        throw std::runtime_error("replaced transaction fees overflow");
+                    replaced_fees += replaced_fee;
+                }
+                if (fee <= replaced_fees)
+                    throw std::runtime_error(
+                        "replacement fee must exceed the combined fee of replaced transactions");
+            }
+
+            auto remaining_count = mempool_order_.size() - replaced.size();
+            auto remaining_bytes = mempool_bytes;
+            for (const auto& replaced_id : replaced) remaining_bytes -= sizes.at(replaced_id);
+            if (remaining_count + 1 > policy.max_transactions || remaining_bytes + size > policy.max_bytes) {
+                std::set<Hash256> remaining;
+                std::map<Hash256, std::size_t> child_count;
+                for (const auto& pending_id : mempool_order_) {
+                    if (replaced.contains(pending_id)) continue;
+                    remaining.insert(pending_id);
+                    child_count[pending_id] = 0;
+                }
+                // Count each transaction's children that stay in the mempool.
+                // A transaction is a leaf only when that count reaches zero.
+                for (const auto& pending_id : remaining) {
+                    for (const auto& input : mempool_.at(pending_id).inputs) {
+                        if (remaining.contains(input.previous_output.txid))
+                            child_count[input.previous_output.txid] += 1;
+                    }
+                }
+                // Ancestors of the new transaction cannot be evicted, because
+                // removing them would invalidate the transaction being admitted.
+                std::set<Hash256> ancestors;
+                std::vector<Hash256> stack;
+                const auto add_ancestor = [&](const Hash256& txid) {
+                    if (remaining.contains(txid) && ancestors.insert(txid).second) stack.push_back(txid);
+                };
+                for (const auto& input : transaction.inputs) add_ancestor(input.previous_output.txid);
+                while (!stack.empty()) {
+                    const auto current = stack.back();
+                    stack.pop_back();
+                    for (const auto& input : mempool_.at(current).inputs) add_ancestor(input.previous_output.txid);
+                }
+                // Evict lowest-fee-rate leaves first; ties go to the oldest.
+                // Nothing is removed until the loop finishes and checks pass.
+                while (remaining_count + 1 > policy.max_transactions ||
+                       remaining_bytes + size > policy.max_bytes) {
+                    std::optional<Hash256> candidate;
+                    for (const auto& pending_id : remaining) {
+                        if (ancestors.contains(pending_id) || child_count.at(pending_id) != 0) continue;
+                        if (!candidate.has_value()) {
+                            candidate = pending_id;
+                            continue;
+                        }
+                        const auto comparison = compare_fee_rates(
+                            fees.at(pending_id), sizes.at(pending_id), fees.at(*candidate), sizes.at(*candidate));
+                        if (comparison < 0 ||
+                            (comparison == 0 && order_index.at(pending_id) < order_index.at(*candidate))) {
+                            candidate = pending_id;
+                        }
+                    }
+                    if (!candidate.has_value()) throw std::runtime_error("mempool is full");
+                    if (compare_fee_rates(fee, size, fees.at(*candidate), sizes.at(*candidate)) <= 0)
+                        throw std::runtime_error(
+                            "mempool is full: fee rate is too low to evict an existing transaction");
+                    evicted.insert(*candidate);
+                    remaining.erase(*candidate);
+                    --remaining_count;
+                    remaining_bytes -= sizes.at(*candidate);
+                    for (const auto& input : mempool_.at(*candidate).inputs) {
+                        if (remaining.contains(input.previous_output.txid))
+                            child_count[input.previous_output.txid] -= 1;
+                    }
+                }
+            }
+        }
+
+        if (!replaced.empty() || !evicted.empty()) {
+            const auto removed = [&](const Hash256& txid) {
+                return replaced.contains(txid) || evicted.contains(txid);
+            };
+            std::vector<Hash256> kept;
+            kept.reserve(mempool_order_.size());
+            for (const auto& txid : mempool_order_) {
+                if (removed(txid)) mempool_.erase(txid);
+                else kept.push_back(txid);
+            }
+            mempool_order_ = std::move(kept);
+        }
         mempool_.emplace(id, transaction);
         mempool_order_.push_back(id);
         return true;
@@ -902,7 +1102,7 @@ void Blockchain::activate_tip(const Block& candidate_tip) {
     mempool_order_.clear();
     for (auto& transaction : pending) {
         std::string ignored;
-        submit_transaction(transaction, &ignored);
+        admit_transaction(transaction, false, &ignored);
     }
 }
 
@@ -1042,7 +1242,7 @@ void Blockchain::save(const std::filesystem::path& path) const {
     std::filesystem::rename(temporary, path);
 }
 
-Blockchain Blockchain::load(const std::filesystem::path& path) {
+Blockchain Blockchain::load(const std::filesystem::path& path, MempoolPolicy policy) {
     const auto bytes = read_file(path);
     Reader reader(bytes);
     reader.magic();
@@ -1078,11 +1278,11 @@ Blockchain Blockchain::load(const std::filesystem::path& path) {
     if (blocks.empty() || blocks.front().header.hash() != genesis_hash())
         throw std::runtime_error("chain file starts from the wrong genesis block");
 
-    Blockchain result;
+    Blockchain result(policy);
     for (std::size_t i = 1; i < blocks.size(); ++i) result.connect_block(blocks[i]);
     for (const auto& transaction : mempool) {
         std::string error;
-        if (!result.submit_transaction(transaction, &error))
+        if (!result.admit_transaction(transaction, false, &error))
             throw std::runtime_error("invalid transaction in mempool: " + error);
     }
     return result;

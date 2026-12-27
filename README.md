@@ -80,6 +80,9 @@ node, not a VPS](docs/NODES.md)** and add it to the relay registry.
   search are served locally without a database.
 - **Bitcoin-style fork choice:** both nodes follow the branch with the most
   cumulative proof-of-work and reorganize when a better branch arrives.
+- **Mempool admission policy:** an optional minimum fee rate, replacement by
+  fee for conflicting transactions and their descendants, and fee-rate eviction
+  when the mempool is full.
 - **A desktop wallet that can do the work:** send and receive with payment
   requests, rotate HD addresses, manage contacts, mine, sync with peers, export
   activity, and configure an optional real market feed.
@@ -265,11 +268,15 @@ expose the writable node. See [docs/DEPLOY.md](docs/DEPLOY.md) and
 
 Valid `POST /transactions` submissions return `201` with `txId` and
 `txIdDisplay`, enter the relay's mempool, and are broadcast to peers. Invalid or
-duplicate transactions return `400`; public relays apply a separate per-client
-transaction limit (`--tx-rate-limit` / `REVOCOIN_TX_RATE_LIMIT`, default `60`
-per minute) and return `429` with `Retry-After` when exceeded. The request limit
-(default `240/min`) and block-submission limit (default `30/min`) are separate
-buckets. `POST /mine` returns `403`: mining stays local, and a miner still
+duplicate transactions, and transactions rejected by the node's optional
+minimum fee rate or replacement/eviction policy, return `400`. Public relays
+apply a separate per-client transaction limit (`--tx-rate-limit` /
+`REVOCOIN_TX_RATE_LIMIT`, default `60` per minute) and return `429` with
+`Retry-After` when exceeded. The request limit (default `240/min`) and
+block-submission limit (default `30/min`) are separate buckets. See [mempool
+admission policy](docs/MINING.md#mempool-admission-policy) for
+`--min-fee-rate` / `REVOCOIN_MIN_FEE_RATE`. `POST /mine` returns `403`: mining
+stays local, and a miner still
 submits only the finished block.
 
 `POST /blocks` only accepts the next block on the relay's active tip. A block
@@ -412,6 +419,7 @@ every registered relay against the pinned genesis.
 | Transaction size limit | 100,000 bytes |
 | Block transaction limit | 10,000 |
 | Mempool limits | 5,000 transactions / 10,000,000 bytes |
+| Mempool admission policy | Optional minimum fee rate (`--min-fee-rate` / `REVOCOIN_MIN_FEE_RATE`, default 0 atoms/byte); replacement by fee; fee-rate leaf eviction |
 | Median-time-past window | last 11 blocks |
 | Future timestamp tolerance | 2 hours |
 | Initial subsidy | 50 RVC |
@@ -495,7 +503,11 @@ Other commands:
   with per-client rate limits while keeping `/mine` local-only.
   `--trust-proxy` enables `CF-Connecting-IP`/`X-Forwarded-For` rate-limit keys;
   `--rate-limit`, `--block-rate-limit`, and `--tx-rate-limit` tune the public
-  request, block, and transaction limits.
+  request, block, and transaction limits. `--min-fee-rate N` (or
+  `REVOCOIN_MIN_FEE_RATE`) rejects new transactions below `N` atoms per
+  serialized byte (default `0`) and enables the replacement and eviction rules
+  described under [mempool admission
+  policy](docs/MINING.md#mempool-admission-policy).
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
@@ -531,7 +543,11 @@ node src/cli.js start --port 28444
 node src/cli.js start --public --port 28446 --data data/public-relay.json
 ```
 
-`--peer URL` may be repeated when starting a node. `--passphrase` (or
+`--peer URL` may be repeated when starting a node. `--min-fee-rate N` (or
+`REVOCOIN_MIN_FEE_RATE`, default `0`) sets the minimum atoms per serialized
+byte for new mempool transactions; conflicting spends and full-mempool
+admission follow the [mempool admission
+policy](docs/MINING.md#mempool-admission-policy). `--passphrase` (or
 `REVOCOIN_PASSPHRASE`) encrypts a wallet with scrypt and AES-256-GCM.
 `send` uses the same pending-aware, size-capped coin selection as C++:
 pending payments lock their inputs out of `spendable`, and `wallet info` prints

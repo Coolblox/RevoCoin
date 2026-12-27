@@ -102,6 +102,7 @@ REVOCOIN_PUBLIC=1
 REVOCOIN_RATE_LIMIT=240
 REVOCOIN_BLOCK_RATE_LIMIT=30
 REVOCOIN_TX_RATE_LIMIT=60
+REVOCOIN_MIN_FEE_RATE=0
 ```
 
 Set any limit to `0` to disable it. When a trusted proxy is the only path to
@@ -112,9 +113,19 @@ enable it for Tailscale Funnel, which is not a Cloudflare proxy.
 
 A valid `POST /transactions` returns `201` with `txId` and `txIdDisplay`, adds
 the transaction to the mempool, and broadcasts it to peers. Invalid or duplicate
-transactions return `400`. Exceeding the transaction limit returns `429` with
-`Retry-After`. `POST /mine` returns `403`: mining stays local, and a miner still
-submits only the finished block.
+transactions, and transactions rejected by the node's optional minimum fee rate
+or replacement/eviction policy, return `400`. Exceeding the transaction limit
+returns `429` with `Retry-After`. `POST /mine` returns `403`: mining stays
+local, and a miner still submits only the finished block.
+
+Set an optional minimum fee rate with `--min-fee-rate N` or
+`REVOCOIN_MIN_FEE_RATE=N` (integer `0` to `2100000000000000` atoms per
+serialized byte; default `0`). Conflicting transactions can replace pending
+transactions and their descendants, and a full mempool evicts the lowest-fee-rate
+childless leaves, under the rules in [mempool admission
+policy](MINING.md#mempool-admission-policy). Saved mempool entries bypass
+admission policy on load and after a chain reorganization, so a stricter policy
+never prevents startup. There is no fee market or inclusion guarantee.
 
 Read-only and public nodes send `Access-Control-Allow-Origin: *` on `GET`
 responses. That lets a static explorer on another origin read `/status`,

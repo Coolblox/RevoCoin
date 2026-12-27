@@ -18,6 +18,9 @@ A RevoCoin node is one process with one chain file. It can:
   `spendable`, `pendingLocked`, `immature`), and `/utxos/:address` (each coin
   includes `pendingSpent`);
 - validate and store blocks mined anywhere;
+- apply an optional mempool admission policy: minimum fee rate, replacement by
+  fee for conflicting transactions and their descendants, and fee-rate eviction
+  of leaves when the mempool is full;
 - sync from peers with `--peer`.
 
 A **relay** is a node in `--public` mode. It also accepts validated signed
@@ -69,6 +72,13 @@ tailscale funnel status
 
 That prints an HTTPS URL such as `https://your-machine.your-tailnet.ts.net`.
 Use that URL. Do not forward a port on the router.
+
+Add `--min-fee-rate N` (or `REVOCOIN_MIN_FEE_RATE=N`, default `0`) to reject
+new transactions below `N` atoms per serialized byte. Replacement by fee and
+fee-rate eviction apply whenever a conflicting transaction arrives or the
+mempool is full; see [mempool admission
+policy](MINING.md#mempool-admission-policy). Saved mempool entries bypass the
+policy on load, so raising the minimum later does not prevent startup.
 
 Linux is the same binary and flags:
 

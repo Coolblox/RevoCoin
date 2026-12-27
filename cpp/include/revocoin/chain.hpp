@@ -49,6 +49,15 @@ constexpr std::uint32_t MAX_TX_OUTPUTS = 1'000;
 constexpr std::size_t MAX_MEMPOOL_BYTES = 10'000'000;
 constexpr std::size_t MAX_MEMPOOL_TRANSACTIONS = 5'000;
 
+// Admission policy for new mempool transactions.  Defaults keep zero-fee
+// transactions accepted while there is room, matching earlier releases.
+// min_fee_rate is in atoms per serialized byte.
+struct MempoolPolicy {
+    std::int64_t min_fee_rate = 0;
+    std::size_t max_transactions = MAX_MEMPOOL_TRANSACTIONS;
+    std::size_t max_bytes = MAX_MEMPOOL_BYTES;
+};
+
 struct OutPoint {
     Hash256 txid{};
     std::uint32_t index{};
@@ -108,9 +117,9 @@ struct Coin {
 
 class Blockchain {
 public:
-    Blockchain();
+    explicit Blockchain(MempoolPolicy policy = {});
 
-    static Blockchain load(const std::filesystem::path& path);
+    static Blockchain load(const std::filesystem::path& path, MempoolPolicy policy = {});
     void save(const std::filesystem::path& path) const;
 
     [[nodiscard]] const Block& tip() const { return chain_.back(); }
@@ -118,6 +127,7 @@ public:
     [[nodiscard]] const std::vector<Block>& chain() const { return chain_; }
     [[nodiscard]] const std::map<OutPoint, Coin>& utxos() const { return utxos_; }
     [[nodiscard]] const std::map<Hash256, SignedTransaction>& mempool() const { return mempool_; }
+    [[nodiscard]] const MempoolPolicy& mempool_policy() const { return mempool_policy_; }
     // Mempool transactions in dependency order (parents before children).
     [[nodiscard]] std::vector<SignedTransaction> mempool_transactions() const;
     // True for any known block, including a side branch that is not active.
@@ -138,7 +148,10 @@ public:
     [[nodiscard]] std::int64_t total_unspent() const;
 
     // Adds a signed transaction to the mempool.  The transaction is validated
-    // against the current UTXO set plus all earlier mempool transactions.
+    // against the current UTXO set plus all earlier mempool transactions, then
+    // checked against the node's mempool policy: minimum fee rate, replacement
+    // of conflicting transactions and their descendants, and fee-rate eviction
+    // of leaves when a size limit would be exceeded.
     bool submit_transaction(const SignedTransaction& transaction, std::string* error = nullptr);
 
     // Mines one block, including the highest-fee valid mempool transactions.
@@ -174,6 +187,7 @@ private:
     std::map<Hash256, SignedTransaction> mempool_;
     std::vector<Hash256> mempool_order_;
     std::set<Hash256> known_txids_;
+    MempoolPolicy mempool_policy_;
     // Every block we have seen, including branches that are not active.  Side
     // branches are kept in memory; the on-disk format stores the active chain.
     std::map<Hash256, Block> blocks_;
@@ -181,6 +195,8 @@ private:
 
     void connect_block(const Block& block);
     void activate_tip(const Block& candidate_tip);
+    bool admit_transaction(const SignedTransaction& transaction, bool enforce_policy,
+                           std::string* error = nullptr);
     [[nodiscard]] std::uint32_t median_time_past_for(const Block& block) const;
     [[nodiscard]] std::uint32_t expected_bits_for(const Block& block) const;
     void prune_mempool();

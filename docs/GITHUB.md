@@ -155,8 +155,8 @@ formats are unchanged.
 - RVC has no exchange listing, market maker, or reliable market price today.
 - The software has not been audited. Proof-of-work is intentionally easy compared
   with Bitcoin and is not a store of value.
-- A pending payment locks its inputs until a miner includes it; there is no
-  replacement policy, fee market, or inclusion guarantee.
+- A pending payment locks its inputs until a miner includes it; v0.7.6 has no
+  replacement policy or fee market, and there is no inclusion guarantee.
 - The maximum single payment depends on coin sizes: with 50 RVC coinbase outputs
   it is 670 inputs or 33,500 RVC including fee.
 ```

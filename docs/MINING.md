@@ -100,6 +100,7 @@ REVOCOIN_TRUST_PROXY=1
 REVOCOIN_RATE_LIMIT=240
 REVOCOIN_BLOCK_RATE_LIMIT=30
 REVOCOIN_TX_RATE_LIMIT=60
+REVOCOIN_MIN_FEE_RATE=0
 ```
 
 `REVOCOIN_READ_ONLY=1` and `REVOCOIN_PUBLIC=1` are mutually exclusive. If both are
@@ -247,8 +248,40 @@ the public tip. Its own `POST /mine` endpoint mines locally and broadcasts the
 finished block to the relay through `POST /blocks`.
 
 The public host still has no keys to steal and no wallet RPC to abuse, and
-transactions wait for a miner just as they do on any node. There is no mempool
-replacement policy or fee market yet, and relay rate limits apply per client.
+transactions wait for a miner just as they do on any node. There is no fee
+market or inclusion guarantee, and relay rate limits apply per client.
+
+## Mempool admission policy
+
+Both nodes check each new transaction against a local admission policy before
+adding it to the mempool. Saved mempool entries and transactions rechecked after
+a chain reorganization bypass these checks, so a stricter policy never prevents
+startup or drops a valid pending transaction during a reorganization.
+
+- **Minimum fee rate:** `--min-fee-rate N` (or `REVOCOIN_MIN_FEE_RATE`) rejects a
+  new transaction whose fee divided by its serialized size, rounded down, is
+  below `N` atoms per byte. `N` is an integer from `0` to `2100000000000000`;
+  the default is `0`, so zero-fee transactions remain accepted while there is
+  room.
+- **Replacement by fee:** a new transaction may spend an outpoint that a pending
+  transaction already spends. It replaces that transaction and all of its
+  descendants only when its total fee strictly exceeds the sum of their fees
+  and its fee rate strictly exceeds every replaced transaction's fee rate. If
+  either check fails, the new transaction is rejected and nothing is removed.
+- **Fee-rate eviction:** the mempool limits remain 5,000 transactions and
+  10,000,000 bytes. When a new transaction would exceed either limit, the node
+  evicts the lowest-fee-rate transactions that have no children in the mempool
+  (leaves), oldest first on a tie. Ancestors of the new transaction are never
+  evicted. The new transaction's fee rate must strictly exceed every evicted
+  leaf's fee rate; otherwise it is rejected and no evictions are applied. All
+  removals are staged and committed only if every check passes.
+
+The policy is enforced by both `POST /transactions` and peer transaction
+submission; a rejected transaction gets `400` with the reason. There is still
+no fee estimation service, fee market, or guarantee that a miner will include a
+pending transaction. The default policy keeps the earlier behavior of accepting
+zero-fee transactions while there is room, except that conflicting transactions
+and full-mempool admission now follow the replacement and eviction rules above.
 
 ## Rate limits and abuse controls
 
