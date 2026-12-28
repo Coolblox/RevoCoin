@@ -13,6 +13,90 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Wallet coin inspection (2026-12-28):** The maintainer added coin-level wallet
+inspection to the JavaScript and C++ command-line tools in commit `4907c4b`
+("feat: add wallet coin inspection"). `wallet coins` (alias `wallet utxos`)
+lists the wallet's confirmed coins with state `spendable`, `pending-spent`
+(spent by a pending mempool payment), or `immature`, plus amount,
+`coinbase`/`regular` type, mined height, confirmations, transaction outpoint,
+and for immature coinbase rewards the maturity height. Coins locked by a
+pending payment are shown as `pending-spent` rather than hidden; pending mempool
+outputs are not confirmed UTXOs and are not listed until a block confirms them.
+HD reports scan the same receive window as `wallet info` and spending (indices
+`0..nextIndex+19`) and add `addressIndex` and `path`; `--json` emits
+`{ wallet, height, summary: { balance, spendable, pendingSpent, immature }, coins }`.
+`README.md`, `docs/MINING.md`, `docs/START-HERE.md`, `docs/ROADMAP.md`, and
+`CHANGELOG.md` `[Unreleased]` were updated. Local checks passed: `node --test`
+(90/90, with `REVOCOIN_BIN` pointing to a fresh C++ build in a temporary
+directory because the running relay holds `build\Release\revocoin.exe`), C++
+`ctest` (1/1), `revocoin.exe selftest`, `node scripts/check-site.mjs`,
+`node scripts/check-relays.mjs --strict` (1 entry, height 34,388, public,
+accepts blocks), and `git diff --check`. CI run `52282218336` for `4907c4b`
+passed the C++ build, self-test, and unit suite but failed the JavaScript test
+step (88/90) on two pre-existing flaky tests: the wallet tamper test wrote `00`
+as the tampered last ciphertext byte (a no-op when the ciphertext already ended
+in `00`, 1/256 of runs), and a mining-progress assertion expected a line from a
+fast C++ block that solved inside the 1 ms throttle interval. Both were fixed in
+commit `8ff1df3` ("test: make wallet tamper and mining progress checks
+reliable"): the tamper test now flips the last ciphertext byte with XOR `0xff`,
+and the CLI progress tests mine five blocks and accept any throttled progress
+line. CI run `52284937836` for `8ff1df3` completed success at
+2026-12-28T11:32:53Z with all steps green; the full local `node --test` also
+passed 90/90 after the fixes. The wallet coin change was committed before the
+v0.7.7 version bump; no tag, release asset,
+consensus, wallet-file format, chain-file format, or live service changed, and
+the running relay and explorer remained on v0.7.6. RVC has no exchange listing,
+no reliable price, unaudited software, intentionally easy proof-of-work, and is
+experimental currency, not an investment.
+
+**v0.7.7 release prep (2026-12-28):** The maintainer prepared v0.7.7 for
+approval in commit `c0d1320` ("release: prepare v0.7.7 mempool policy, wallet
+coin inspection, and mining progress"): `package.json`, `CMakeLists.txt`, and
+the C++ CLI and Qt version fallbacks were bumped to `0.7.7`; `CHANGELOG.md` was
+finalized as `[0.7.7] - 2026-12-28`; new release notes were added at
+`docs/releases/v0.7.7.md`; and `docs/GITHUB.md`, `docs/ROADMAP.md`,
+`docs/WHITEPAPER.md` (version 0.7.7 plus a paragraph on the local mempool
+admission policy), and `docs/LAUNCH.md` (announcement template) were updated.
+`docs/GITHUB.md` labels v0.7.7 as "Prepared release: v0.7.7 (not yet
+published)", notes that the latest published release remains v0.7.6, and leaves
+the tag/publish checklist item unchecked pending maintainer approval. Local
+checks on the rebuilt 0.7.7 binary passed: `revocoin.exe help` prints
+"RevoCoin 0.7.7"; `node --test` (90/90), C++ `ctest` (1/1), `selftest`,
+`node scripts/check-site.mjs`, `node scripts/check-relays.mjs --strict`
+(1 entry, height 34,388, public, accepts blocks), and `git diff --check`. CI run
+`52283217673` for `c0d1320` completed success at 2026-12-28T11:23:48Z with all
+steps green. No tag, GitHub release, asset upload, announcement, or live-service
+restart was made; the running relay and explorer remain on v0.7.6 and the
+registry remains at 1 relay. Tagging, publishing, and announcements await
+explicit maintainer approval. RVC has no exchange listing, no reliable price,
+unaudited software, intentionally easy proof-of-work, and is experimental
+currency, not an investment.
+
+**Mempool admission policy (2026-12-27):** The maintainer added a local mempool
+admission policy to both nodes in commit `72cc501` ("feat: add mempool admission
+policy"). New transactions can be held to an optional minimum fee rate
+(`--min-fee-rate N` or `REVOCOIN_MIN_FEE_RATE`, in atoms per serialized byte,
+default `0`, so zero-fee transactions remain accepted while there is room); a
+conflicting transaction replaces a pending transaction and all of its
+descendants only when its total fee strictly exceeds the sum of their fees and
+its fee rate strictly exceeds every replaced transaction's rate; and when the
+5,000-transaction or 10,000,000-byte limit would be exceeded, the node evicts
+childless leaves with the lowest fee rate (oldest first on a tie), never evicts
+ancestors of the incoming transaction, requires the incoming fee rate to
+strictly exceed every evicted leaf's rate, and commits removals only if every
+check passes. Saved mempool entries and transactions rechecked after a
+reorganization bypass admission, and rejected transactions return `400` with
+the reason. These are local node policies, not consensus rules. `README.md`,
+`docs/MINING.md`, `docs/NODES.md`, `docs/DEPLOY.md`, `docs/OUTREACH.md`,
+`docs/GITHUB.md`, `docs/releases/v0.7.6.md` (noting that v0.7.6 itself has no
+replacement policy), and `CHANGELOG.md` `[Unreleased]` were updated. Local
+checks passed: `node --test` (85/85). CI run `52124948631` for `72cc501`
+completed success at 2026-12-27T14:54:04Z with all steps green. This was an
+unreleased change: no version bump, tag, release asset, consensus, wallet, or
+live service changed; the running relay and explorer remained on v0.7.6. RVC
+has no exchange listing, no reliable price, unaudited software, intentionally
+easy proof-of-work, and is experimental currency, not an investment.
+
 **Pinned issue #2 mining guidance (2026-12-27):** The maintainer edited pinned
 issue #2 (https://github.com/Coolblox/RevoCoin/issues/2) at 14:16:18 UTC; only
 lines 22 and 24 changed. Step 4 now keeps **Mine 1 block**, live progress, and
