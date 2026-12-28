@@ -34,6 +34,19 @@ All notable changes to RevoCoin are documented here.
   startup or a valid reorganization. `RevoNode` accepts `minFeeRate`,
   `maxMempoolTransactions`, and `maxMempoolBytes`; C++ adds `MempoolPolicy` to
   `Blockchain` construction and `Blockchain::load`.
+- Wallet coin inspection in both CLIs: `wallet coins` (alias `wallet utxos`)
+  lists confirmed UTXOs owned by a wallet with state `spendable`,
+  `pending-spent`, or `immature`, plus amount, coinbase/regular type, mined
+  height, confirmations, transaction outpoint, and maturity height for
+  immature rewards. HD reports scan the same receive window as `wallet info`
+  and spending (indices `0..nextIndex+19`) and add each coin's receive index
+  and derivation path. `--json` emits
+  `{ wallet, height, summary: { balance, spendable, pendingSpent, immature }, coins }`.
+  Coins already used by a mempool transaction are shown as `pending-spent`;
+  pending mempool outputs are not confirmed coins and are not listed. Adds
+  `inspectWalletCoins`, `hdWalletCoins`, and `formatWalletCoinReport` in
+  JavaScript and `inspect_wallet_coins`, `hd_wallet_coins`,
+  `wallet_account_json`, and `format_wallet_account` in C++.
 
 ## [0.7.6] - 2026-12-25
 

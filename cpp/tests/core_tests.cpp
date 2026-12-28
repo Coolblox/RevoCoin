@@ -784,6 +784,297 @@ void hd_transaction_selection_respects_size_limit() {
     require(chain.mempool().size() == 1, "maximum HD payment did not enter the mempool");
 }
 
+void wallet_coin_inspection() {
+    auto wallet = HdWallet::from_seed_hex(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    const auto receive = wallet.address(0);
+    const auto bob = KeyPair::generate();
+    Blockchain chain;
+    for (int i = 0; i < 101; ++i) chain.mine(receive);
+
+    const auto single = inspect_wallet_coins(chain, {WalletCoinTarget{receive, std::nullopt, {}}});
+    require(single.height == 101, "wrong coin listing height");
+    require(single.coins.size() == 101, "wrong confirmed coin count");
+    require(single.summary.coin_count == 101, "wrong coin count in summary");
+    require(single.summary.balance == 101 * INITIAL_SUBSIDY, "wrong inspected balance");
+    require(single.summary.spendable == 2 * INITIAL_SUBSIDY, "wrong inspected spendable balance");
+    require(single.summary.pending_spent == 0, "unexpected pending-spent total");
+    require(single.summary.immature == 99 * INITIAL_SUBSIDY, "wrong inspected immature total");
+    require(wallet_coin_state_name(WalletCoinState::Spendable) == std::string("spendable"), "spendable state name");
+    require(wallet_coin_state_name(WalletCoinState::PendingSpent) == std::string("pending-spent"),
+            "pending-spent state name");
+    require(wallet_coin_state_name(WalletCoinState::Immature) == std::string("immature"), "immature state name");
+
+    const auto& first = single.coins.front();
+    require(first.state == WalletCoinState::Spendable && first.amount == 50 * COIN && first.coinbase,
+            "first coin should be a mature coinbase reward");
+    require(first.height == 2 && first.confirmations == 100, "first coin height or confirmations wrong");
+    require(!first.matures_at.has_value() && !first.address_index.has_value(),
+            "single-key spendable coin has HD or maturity metadata");
+    require(first.address == receive && first.outpoint.index == 0, "first coin address or output index wrong");
+    const auto& second = single.coins[1];
+    require(second.state == WalletCoinState::Spendable && second.height == 1 && second.confirmations == 101,
+            "second coin should be the older spendable reward");
+    for (std::size_t i = 2; i < single.coins.size(); ++i) {
+        const auto& coin = single.coins[i];
+        require(coin.state == WalletCoinState::Immature, "immature coin was not classified immature");
+        require(coin.height == static_cast<std::uint32_t>(103 - i), "immature coins are not sorted by height");
+        require(coin.confirmations == single.height - coin.height + 1, "immature confirmations wrong");
+        require(coin.matures_at.has_value() && *coin.matures_at == coin.height + COINBASE_MATURITY,
+                "immature coin lacks its maturity height");
+    }
+
+    const std::vector<WalletCoinTarget> bob_target = {WalletCoinTarget{bob.address(), std::nullopt, {}}};
+    const auto none = inspect_wallet_coins(chain, bob_target);
+    require(none.coins.empty() && none.summary.balance == 0 && none.summary.coin_count == 0,
+            "unrelated address has confirmed coins");
+
+    const auto before = hd_wallet_coins(chain, wallet);
+    require(before.next_index == 0 && before.addresses == 20, "wrong HD scan window");
+    require(before.listing.height == 101 && before.listing.coins.size() == 101, "HD listing count wrong");
+    for (const auto& coin : before.listing.coins) {
+        require(coin.address == receive && coin.address_index.has_value() && *coin.address_index == 0,
+                "HD coin index or address wrong");
+        require(coin.path == "m/44'/82'/0'/0/0", "HD coin derivation path wrong");
+    }
+    require(before.listing.summary.balance == wallet.balance(chain) &&
+                before.listing.summary.spendable == wallet.spendable_balance(chain),
+            "HD listing summary disagrees with wallet balances");
+
+    std::uint32_t next = wallet.next_index();
+    const auto payment = create_hd_transaction(chain, wallet, {{bob.address(), 10 * COIN}}, 100'000, &next);
+    std::string error;
+    require(chain.submit_transaction(payment, &error), "pending payment rejected: " + error);
+    require(next == 1, "HD change did not advance the receive index");
+    wallet.set_next_index(next);
+
+    const auto pending = inspect_wallet_coins(chain, {WalletCoinTarget{receive, std::nullopt, {}}});
+    require(pending.summary.balance == 101 * INITIAL_SUBSIDY, "pending spend changed confirmed balance");
+    require(pending.summary.spendable == INITIAL_SUBSIDY, "pending spend did not lock its input");
+    require(pending.summary.pending_spent == INITIAL_SUBSIDY, "pending-spent summary wrong");
+    require(pending.summary.immature == 99 * INITIAL_SUBSIDY, "pending spend changed immature total");
+    require(pending.coins.size() == 101, "pending output appeared in confirmed coins");
+    require(pending.coins[0].state == WalletCoinState::Spendable, "remaining spendable coin is not first");
+    require(pending.coins[1].state == WalletCoinState::PendingSpent, "pending-spent coin is not second");
+    require(pending.coins[0].height + pending.coins[1].height == 3, "pending spend selected an unexpected coin");
+    require(!pending.coins[1].matures_at.has_value(), "pending-spent coin should not list a maturity height");
+    require(inspect_wallet_coins(chain, bob_target).coins.empty(),
+            "pending incoming payment was listed as a confirmed coin");
+
+    const auto pending_hd = hd_wallet_coins(chain, wallet);
+    require(pending_hd.next_index == 1 && pending_hd.addresses == 21,
+            "HD scan window did not grow with next index");
+    require(pending_hd.listing.summary.spendable == INITIAL_SUBSIDY &&
+                pending_hd.listing.summary.pending_spent == INITIAL_SUBSIDY,
+            "HD pending-spend summary wrong");
+    require(pending_hd.listing.coins[1].address_index.has_value() &&
+                *pending_hd.listing.coins[1].address_index == 0 &&
+                pending_hd.listing.coins[1].path == "m/44'/82'/0'/0/0",
+            "pending HD coin lost its receive index or path");
+
+    chain.mine(receive);
+    const auto confirmed = hd_wallet_coins(chain, wallet);
+    require(confirmed.listing.height == 102, "confirmed listing height wrong");
+    require(confirmed.listing.summary.balance == wallet.balance(chain) &&
+                confirmed.listing.summary.spendable == wallet.spendable_balance(chain),
+            "confirmed HD listing summary disagrees with wallet balances");
+    bool found_change = false;
+    for (const auto& coin : confirmed.listing.coins) {
+        if (!coin.coinbase && coin.amount == 50 * COIN - 10 * COIN - 100'000) {
+            found_change = true;
+            require(coin.state == WalletCoinState::Spendable && coin.address == receive &&
+                        coin.address_index.has_value() && *coin.address_index == 0 &&
+                        coin.path == "m/44'/82'/0'/0/0",
+                    "confirmed HD change coin metadata wrong");
+        }
+    }
+    require(found_change, "confirmed HD change coin was not listed");
+
+    std::uint32_t next_two = wallet.next_index();
+    const auto second_payment =
+        create_hd_transaction(chain, wallet, {{bob.address(), 20 * COIN}}, 200'000, &next_two);
+    require(next_two == 2, "second HD change did not advance the receive index");
+    require(chain.submit_transaction(second_payment, &error), "second pending payment rejected: " + error);
+    wallet.set_next_index(next_two);
+    chain.mine(receive);
+
+    const auto final = hd_wallet_coins(chain, wallet);
+    require(final.next_index == 2 && final.addresses == 22, "final HD scan window wrong");
+    require(final.listing.summary.balance == wallet.balance(chain) &&
+                final.listing.summary.spendable == wallet.spendable_balance(chain),
+            "final HD listing summary disagrees with wallet balances");
+    require(final.listing.summary.balance == 101 * INITIAL_SUBSIDY + 70 * COIN,
+            "final inspected balance is wrong");
+    std::size_t index_one_coins = 0;
+    for (const auto& coin : final.listing.coins) {
+        if (!coin.address_index.has_value()) continue;
+        if (*coin.address_index == 1) {
+            ++index_one_coins;
+            require(coin.address == wallet.address(1) && coin.path == "m/44'/82'/0'/0/1",
+                    "index 1 coin address or path wrong");
+            require(coin.amount == 50 * COIN - 20 * COIN - 200'000 && !coin.coinbase &&
+                        coin.state == WalletCoinState::Spendable && coin.height == 103,
+                    "index 1 change coin fields wrong");
+        }
+        if (coin.state == WalletCoinState::Immature) {
+            require(coin.matures_at.has_value() && *coin.matures_at == coin.height + COINBASE_MATURITY,
+                    "immature HD coin lacks maturity height");
+        }
+    }
+    require(index_one_coins == 1, "expected exactly one coin on receive index 1");
+    require(chain.validate_chain(&error), "chain invalid after wallet coin inspection: " + error);
+}
+
+void wallet_account_report() {
+    const auto repeat = [](const std::string& text, std::size_t count) {
+        std::string result;
+        for (std::size_t i = 0; i < count; ++i) result += text;
+        return result;
+    };
+    const std::string ab = repeat("ab", 32);
+    const std::string cd = repeat("cd", 32);
+    const std::string ef = repeat("ef", 32);
+
+    WalletCoin first;
+    first.outpoint.txid.fill(0xab);
+    first.outpoint.index = 0;
+    first.address = "aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY";
+    first.amount = 5'000'000'000;
+    first.height = 5;
+    first.confirmations = 97;
+    first.coinbase = true;
+    first.state = WalletCoinState::Spendable;
+    first.address_index = 0;
+    first.path = "m/44'/82'/0'/0/0";
+
+    WalletCoin second;
+    second.outpoint.txid.fill(0xcd);
+    second.outpoint.index = 1;
+    second.address = "aMrVarerwN9DzK6RterWEpNW2bpEz5dpfi";
+    second.amount = 1'000'000'000;
+    second.height = 4;
+    second.confirmations = 98;
+    second.coinbase = false;
+    second.state = WalletCoinState::PendingSpent;
+    second.address_index = 1;
+    second.path = "m/44'/82'/0'/0/1";
+
+    WalletCoin third;
+    third.outpoint.txid.fill(0xef);
+    third.outpoint.index = 2;
+    third.address = "aKWeVx7RPhkFmJhv9i2XsyJRX2sxgt3fbU";
+    third.amount = 500;
+    third.height = 100;
+    third.confirmations = 2;
+    third.coinbase = true;
+    third.state = WalletCoinState::Immature;
+    third.matures_at = 200;
+    third.address_index = 2;
+    third.path = "m/44'/82'/0'/0/2";
+
+    WalletAccount hd;
+    hd.type = "hd";
+    hd.next_index = 1;
+    hd.addresses = 21;
+    hd.listing.height = 101;
+    hd.listing.summary = WalletCoinSummary{6'000'000'500, 5'000'000'000, 1'000'000'000, 500, 3};
+    hd.listing.coins = {first, second, third};
+
+    std::string expected_hd =
+        "Wallet: data/hd.dat (HD, next receive index 1)\n"
+        "Chain height: 101\n"
+        "Addresses scanned: 21 (receive indices 0..20)\n"
+        "Coins: 3 (1 spendable, 1 pending-spent, 1 immature)\n"
+        "\n"
+        "  spendable          50.00000000 RVC  coinbase  mined #5  index 0 aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY  ";
+    expected_hd += ab + ":0\n";
+    expected_hd +=
+        "  pending-spent      10.00000000 RVC  regular   mined #4  index 1 aMrVarerwN9DzK6RterWEpNW2bpEz5dpfi  ";
+    expected_hd += cd + ":1  (locked by a pending payment)\n";
+    expected_hd +=
+        "  immature            0.00000500 RVC  coinbase  mined #100  index 2 aKWeVx7RPhkFmJhv9i2XsyJRX2sxgt3fbU  ";
+    expected_hd += ef + ":2  (matures at #200)\n";
+    expected_hd +=
+        "\n"
+        "Summary:\n"
+        "  balance:           60.00000500 RVC\n"
+        "  spendable:         50.00000000 RVC\n"
+        "  pending-spent:     10.00000000 RVC\n"
+        "  immature:           0.00000500 RVC\n";
+    require(format_wallet_account(hd, "data/hd.dat") == expected_hd,
+            "HD wallet account text does not match the JavaScript format");
+
+    const std::string hd_text = wallet_account_json(hd);
+    require(!hd_text.empty() && hd_text.back() == '\n', "wallet account JSON should end with a newline");
+    const auto hd_json = nlohmann::json::parse(hd_text);
+    require(hd_json["wallet"] == nlohmann::json{{"type", "hd"}, {"nextIndex", 1}, {"addresses", 21}},
+            "HD wallet JSON metadata wrong");
+    require(!hd_json["wallet"].contains("address"), "HD wallet JSON should not include a single address");
+    require(hd_json["height"] == 101, "listing height JSON wrong");
+    require(hd_json["summary"] == nlohmann::json{{"balance", 6'000'000'500LL},
+                                                 {"spendable", 5'000'000'000LL},
+                                                 {"pendingSpent", 1'000'000'000LL},
+                                                 {"immature", 500LL}},
+            "summary JSON wrong");
+    const auto& coins = hd_json["coins"];
+    require(coins.is_array() && coins.size() == 3, "coin JSON array wrong");
+    require(coins[0]["txId"] == ab && coins[0]["outputIndex"] == 0 &&
+                coins[0]["amount"] == 5'000'000'000LL &&
+                coins[0]["address"] == "aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY" &&
+                coins[0]["addressIndex"] == 0 && coins[0]["path"] == "m/44'/82'/0'/0/0" &&
+                coins[0]["height"] == 5 && coins[0]["confirmations"] == 97 &&
+                coins[0]["coinbase"] == true && coins[0]["pendingSpent"] == false &&
+                coins[0]["state"] == "spendable" && !coins[0].contains("maturesAt"),
+            "spendable coin JSON wrong");
+    require(coins[1]["txId"] == cd && coins[1]["state"] == "pending-spent" &&
+                coins[1]["pendingSpent"] == true && coins[1]["coinbase"] == false &&
+                coins[1]["addressIndex"] == 1 && coins[1]["path"] == "m/44'/82'/0'/0/1" &&
+                !coins[1].contains("maturesAt"),
+            "pending-spent coin JSON wrong");
+    require(coins[2]["txId"] == ef && coins[2]["state"] == "immature" &&
+                coins[2]["pendingSpent"] == false && coins[2]["maturesAt"] == 200 &&
+                coins[2]["confirmations"] == 2 && coins[2]["addressIndex"] == 2,
+            "immature coin JSON wrong");
+
+    WalletAccount single;
+    single.type = "single-key";
+    single.address = "aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY";
+    single.listing.height = 3;
+    const std::string expected_single =
+        "Wallet: data/wallet.dat (single-key)\n"
+        "Address: aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY\n"
+        "Chain height: 3\n"
+        "Coins: 0 (0 spendable, 0 pending-spent, 0 immature)\n"
+        "\n"
+        "Summary:\n"
+        "  balance:            0.00000000 RVC\n"
+        "  spendable:          0.00000000 RVC\n"
+        "  pending-spent:      0.00000000 RVC\n"
+        "  immature:           0.00000000 RVC\n";
+    require(format_wallet_account(single, "data/wallet.dat") == expected_single,
+            "single-key wallet account text does not match the JavaScript format");
+    const auto single_json = nlohmann::json::parse(wallet_account_json(single));
+    require(single_json["wallet"] ==
+                nlohmann::json{{"type", "single-key"}, {"address", "aCaSYttyJyQTbmnsQaectZyKrxS1cC1QDY"}},
+            "single-key wallet JSON wrong");
+    require(single_json["coins"].is_array() && single_json["coins"].empty(),
+            "empty listing should have no coins");
+
+    WalletCoin plain = first;
+    plain.address_index.reset();
+    plain.path.clear();
+    single.listing.coins = {plain};
+    single.listing.summary = WalletCoinSummary{5'000'000'000, 5'000'000'000, 0, 0, 1};
+    const auto single_coin_json = nlohmann::json::parse(wallet_account_json(single));
+    require(!single_coin_json["coins"][0].contains("addressIndex") &&
+                !single_coin_json["coins"][0].contains("path"),
+            "single-key coin JSON should omit HD-only fields");
+    require(single_coin_json["coins"][0]["state"] == "spendable" &&
+                single_coin_json["coins"][0]["pendingSpent"] == false &&
+                single_coin_json["summary"]["spendable"] == 5'000'000'000LL,
+            "single-key coin JSON wrong");
+}
+
 void merkle_commitment() {
     const auto alice = KeyPair::generate();
     Blockchain chain;
@@ -2058,6 +2349,8 @@ int main() {
     run("transaction selection respects size limit", transaction_selection_respects_size_limit);
     run("HD pending spends leave spendable", hd_pending_spends_leave_spendable);
     run("HD transaction selection respects size limit", hd_transaction_selection_respects_size_limit);
+    run("wallet coin inspection", wallet_coin_inspection);
+    run("wallet account report", wallet_account_report);
     run("payment request URIs", payment_request_roundtrip);
     run("market quote parsing", market_quote_parsing);
     run("chain import", chain_import_roundtrip);

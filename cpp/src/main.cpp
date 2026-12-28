@@ -484,6 +484,7 @@ void usage() {
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE] [--passphrase TEXT] [--hd] [--seed HEX]\n"
         "  revocoin wallet info [--wallet FILE] [--data FILE] [--passphrase TEXT]\n"
+        "  revocoin wallet coins [--wallet FILE] [--data FILE] [--passphrase TEXT] [--json]  (alias: utxos)\n"
         "  revocoin wallet encrypt [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin wallet seed [--wallet FILE] [--passphrase TEXT]\n"
         "  revocoin mine --address ADDR [--blocks N] [--progress-interval S] [--data FILE]\n"
@@ -635,6 +636,31 @@ int main(int argc, char** argv) {
                         std::cout << "Balance: 0.00000000 RVC (no chain file yet)\n";
                     }
                 }
+            } else if (subcommand == "coins" || subcommand == "utxos") {
+                if (!std::filesystem::exists(wallet_path))
+                    throw std::runtime_error("wallet file does not exist: " + wallet_path.string());
+                if (!std::filesystem::exists(data_path))
+                    throw std::runtime_error("chain file does not exist; mine first");
+                const auto passphrase = wallet_passphrase(args);
+                const auto chain = Blockchain::load(data_path);
+                WalletAccount account;
+                if (HdWallet::is_hd(wallet_path)) {
+                    const auto wallet = HdWallet::load(wallet_path, passphrase);
+                    auto hd = hd_wallet_coins(chain, wallet);
+                    account.type = "hd";
+                    account.next_index = hd.next_index;
+                    account.addresses = hd.addresses;
+                    account.listing = std::move(hd.listing);
+                } else {
+                    const auto wallet = Wallet::load(wallet_path, passphrase);
+                    WalletCoinTarget target;
+                    target.address = wallet.address();
+                    account.type = "single-key";
+                    account.address = wallet.address();
+                    account.listing = inspect_wallet_coins(chain, {target});
+                }
+                if (has_option(args, "--json")) std::cout << wallet_account_json(account);
+                else std::cout << format_wallet_account(account, wallet_path.string());
             } else if (subcommand == "encrypt") {
                 if (!std::filesystem::exists(wallet_path))
                     throw std::runtime_error("wallet file does not exist: " + wallet_path.string());

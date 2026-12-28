@@ -256,6 +256,25 @@ std::int64_t HdWallet::spendable_balance(const Blockchain& chain) const {
     return total;
 }
 
+HdWalletCoinListing hd_wallet_coins(const Blockchain& chain, const HdWallet& wallet) {
+    HdWalletCoinListing result;
+    result.next_index = wallet.next_index();
+    if (result.next_index > HD_HARDENED - HD_GAP_LIMIT)
+        throw std::runtime_error("wallet receive index is exhausted");
+    result.addresses = static_cast<std::size_t>(result.next_index) + HD_GAP_LIMIT;
+    std::vector<WalletCoinTarget> targets;
+    targets.reserve(result.addresses);
+    for (std::uint32_t index = 0; index < result.next_index + HD_GAP_LIMIT; ++index) {
+        WalletCoinTarget target;
+        target.address = wallet.address(index);
+        target.index = index;
+        target.path = std::string(HD_RECEIVE_PATH_PREFIX) + "/" + std::to_string(index);
+        targets.push_back(std::move(target));
+    }
+    result.listing = inspect_wallet_coins(chain, targets);
+    return result;
+}
+
 std::int64_t max_single_transaction_value(const Blockchain& chain, const HdWallet& wallet,
                                           std::size_t payment_outputs) {
     if (payment_outputs == 0) throw std::invalid_argument("at least one payment output is required");

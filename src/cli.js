@@ -15,8 +15,9 @@ import { createBatchedSaver, saveNodeFile } from './saver.js';
 import { isEncryptedWallet, readWalletFile, writeWalletFile } from './wallet.js';
 import {
   DEFAULT_HD_PATH, createHdPayment, createHdWallet, deriveReceiveWallet, deriveWallet,
-  encryptHdData, hdWalletSummary, isHdWallet, readHdWallet, receivePath, writeHdWallet,
+  encryptHdData, hdWalletCoins, hdWalletSummary, isHdWallet, readHdWallet, receivePath, writeHdWallet,
 } from './hd.js';
+import { formatWalletCoinReport, inspectWalletCoins } from './wallet-inspect.js';
 
 const [command, ...args] = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -195,6 +196,26 @@ if (command === 'init') {
       const wallet = deriveReceiveWallet(seed, index);
       console.log(`${index}\t${wallet.address}\t${receivePath(index)}`);
     }
+  } else if (subcommand === 'coins' || subcommand === 'utxos') {
+    const file = option('--wallet', positional(1) ?? walletFile);
+    if (!fs.existsSync(file)) throw new Error(`wallet does not exist: ${file}`);
+    if (!fs.existsSync(dataFile)) throw new Error('chain file does not exist; mine first');
+    const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
+    const node = loadNode();
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    let report;
+    if (isHdWallet(stored)) {
+      const { seed, data } = readHdWallet(file, passphrase);
+      report = hdWalletCoins(node, seed, data);
+    } else {
+      const { wallet } = readWalletFile(file, passphrase);
+      report = {
+        wallet: { type: 'single-key', address: wallet.address },
+        ...inspectWalletCoins(node, [{ address: wallet.address }]),
+      };
+    }
+    if (args.includes('--json')) console.log(JSON.stringify(report, null, 2));
+    else process.stdout.write(formatWalletCoinReport(report, file));
   } else if (subcommand === 'encrypt') {
     const file = option('--wallet', positional(1) ?? walletFile);
     const passphrase = option('--passphrase', process.env.REVOCOIN_PASSPHRASE);
@@ -218,7 +239,7 @@ if (command === 'init') {
       }
     }
   } else {
-    console.log('Usage: revocoin wallet <create|hd-create|info|derive|addresses|encrypt> [file] [--passphrase PASS]');
+    console.log('Usage: revocoin wallet <create|hd-create|info|derive|addresses|coins|encrypt> [file] [--passphrase PASS]');
     process.exitCode = 1;
   }
 } else if (command === 'mine') {
@@ -401,6 +422,8 @@ if (command === 'init') {
   console.log('  wallet info [file] [--passphrase PASS]');
   console.log('  wallet derive [file] [--index N] [--path PATH] [--passphrase PASS]');
   console.log('  wallet addresses [file] [--count N] [--passphrase PASS]');
+  console.log('  wallet coins [file] [--passphrase PASS] [--data FILE] [--json]');
+  console.log('  wallet utxos is an alias of wallet coins');
   console.log('  wallet encrypt [file] [--passphrase PASS]');
   console.log('  demo [--out FILE]');
   console.log('  mine --address ADDR [--blocks N] [--progress-interval S]');

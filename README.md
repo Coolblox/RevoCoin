@@ -451,6 +451,10 @@ Defaults: `--data data/revocoin-chain.dat`, `--wallet data/wallet.dat`.
 .\build\Release\revocoin.exe wallet seed --wallet data/hd.dat --passphrase "correct horse"
 .\build\Release\revocoin.exe wallet info --wallet data/hd.dat --passphrase "correct horse" --data data/revocoin-chain.dat
 
+# List confirmed coins with their spendable / pending-spent / immature state.
+.\build\Release\revocoin.exe wallet coins --wallet data/hd.dat --passphrase "correct horse" --data data/revocoin-chain.dat
+.\build\Release\revocoin.exe wallet coins --wallet data/hd.dat --passphrase "correct horse" --data data/revocoin-chain.dat --json
+
 # Serve the node, optionally pulling from one or more peers.
 .\build\Release\revocoin.exe start --port 28447 --peer http://127.0.0.1:28444 --data data/revocoin-chain.dat
 
@@ -479,6 +483,15 @@ the JavaScript implementation uses. `wallet info` scans the receive chain with a
 from any derived address and sends change to the next receive address, so the
 wallet advances its receive index after every payment. `wallet seed` prints the
 32-byte seed that restores the whole chain; treat it like the wallet itself.
+
+`wallet coins` (alias `wallet utxos`) lists the wallet's confirmed coins and
+marks each one `spendable`, `pending-spent` (locked by a mempool payment), or
+`immature` (coinbase reward that has not reached 100 confirmations, with its
+maturity height). `--json` prints
+`{ wallet, height, summary: { balance, spendable, pendingSpent, immature }, coins }`;
+HD reports include `addressIndex` and `path` for each coin and scan receive
+indices `0..nextIndex+19`. Pending mempool outputs are not confirmed coins and
+are not listed.
 
 Spending uses only mature coins that are not already locked by a pending
 payment. Coin selection is capped so the signed transaction fits the
@@ -516,6 +529,11 @@ Other commands:
   and HD wallet files.
 - `wallet seed` prints an HD wallet's raw 32-byte backup seed after
   authentication. Single-key wallets have no seed and are backed up as files.
+- `wallet coins` (alias `wallet utxos`) lists confirmed UTXOs with state,
+  amount, type, mined height, confirmations, outpoint, and maturity; `--json`
+  emits the machine-readable report. Coins locked by a pending payment are
+  reported as `pending-spent` rather than hidden, and incoming pending outputs
+  are not included until a block confirms them.
 
 The chain file stores the full block history and mempool in a versioned binary
 format (`RVCC`). Loading replays and validates every block before accepting the
@@ -529,6 +547,7 @@ Defaults: `--data data/revocoin-node.json`, `--wallet data/wallet.json`.
 node src/cli.js init
 node src/cli.js wallet create --wallet data/alice.json
 node src/cli.js wallet create --wallet data/bob.json
+node src/cli.js wallet coins --wallet data/alice.json --data data/revocoin-node.json
 node src/cli.js demo
 
 node src/cli.js mine --address ADDR --blocks 101 --data data/revocoin-node.json
@@ -552,6 +571,9 @@ policy](docs/MINING.md#mempool-admission-policy). `--passphrase` (or
 `send` uses the same pending-aware, size-capped coin selection as C++:
 pending payments lock their inputs out of `spendable`, and `wallet info` prints
 `Spendable` and `Max single payment (incl. fee)` for single-key and HD wallets.
+`wallet coins` (alias `wallet utxos`) prints the same confirmed coin list and
+summary as C++ (`spendable`, `pending-spent`, `immature`); add `--json` for the
+structured report. HD wallets scan receive indices `0..nextIndex+19`.
 
 `mine --node URL` fetches and validates the relay's chain, mines locally, and
 submits only the finished block. `--blocks 0` mines until interrupted, and
@@ -569,6 +591,7 @@ HD wallets use a domain-separated BIP32-style scheme with coin type `82`:
 ```powershell
 node src/cli.js wallet hd-create --wallet data/hd.json --passphrase "correct horse"
 node src/cli.js wallet addresses --wallet data/hd.json --count 5 --passphrase "correct horse"
+node src/cli.js wallet coins --wallet data/hd.json --passphrase "correct horse" --data data/revocoin-node.json --json
 node src/cli.js send --wallet data/hd.json --passphrase "correct horse" --to ADDR --amount 10
 ```
 
@@ -686,8 +709,8 @@ supports it, but this is not a hardware wallet or secure key store.
   proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence,
   cumulative-work fork choice, and reorganization.
 - `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, and gossip.
-- `cpp/src/wallet.cpp` — single-key wallet files, coin selection, transaction
-  construction.
+- `cpp/src/wallet.cpp` — single-key wallet files, coin inspection, coin
+  selection, transaction construction.
 - `cpp/src/wallet_crypto.cpp` — shared PBKDF2 + AES-256-GCM wallet encryption
   and atomic file replacement.
 - `cpp/src/hd.cpp` — domain-separated HD derivation, encrypted seed storage,
@@ -702,6 +725,8 @@ supports it, but this is not a hardware wallet or secure key store.
 - `src/server.js` — local HTTP transport, explorer, public relay, peer sync.
 - `src/miner.js` — standalone remote miner: fetch, validate, mine, submit.
 - `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
+- `src/wallet-inspect.js` — confirmed coin classification, ordering, and report
+  formatting shared by `wallet coins` and HD coin reports.
 - `src/hd.js` — BIP32-style HD derivation and HD payments.
 - `src/cli.js` — JavaScript CLI and launch demo.
 - `site/` — static GitHub Pages site: HTML, CSS, optional live-status client,

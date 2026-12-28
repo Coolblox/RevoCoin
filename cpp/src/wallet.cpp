@@ -2,16 +2,21 @@
 
 #include "wallet_crypto.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <fstream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
 
 namespace revocoin {
 namespace {
+
+using json = nlohmann::json;
 
 constexpr std::string_view WALLET_V1_HEADER = "RevoCoin wallet v1";
 constexpr std::string_view WALLET_V2_HEADER = "RevoCoin wallet v2";
@@ -150,6 +155,184 @@ std::int64_t max_single_transaction_value(const Blockchain& chain, const std::st
     for (std::size_t i = 0; i < coins.size() && i < max_inputs; ++i)
         total = checked_add(total, coins[i].second.amount);
     return total;
+}
+
+const char* wallet_coin_state_name(WalletCoinState state) {
+    switch (state) {
+    case WalletCoinState::Spendable: return "spendable";
+    case WalletCoinState::PendingSpent: return "pending-spent";
+    case WalletCoinState::Immature: return "immature";
+    }
+    return "spendable";
+}
+
+WalletCoinListing inspect_wallet_coins(const Blockchain& chain, const std::vector<WalletCoinTarget>& targets) {
+    WalletCoinListing listing;
+    listing.height = chain.height();
+
+    std::set<OutPoint> pending_spends;
+    for (const auto& [txid, transaction] : chain.mempool()) {
+        (void)txid;
+        for (const auto& input : transaction.inputs) pending_spends.insert(input.previous_output);
+    }
+    const auto next_height = chain.height() + 1;
+
+    for (const auto& target : targets) {
+        for (const auto& [outpoint, coin] : chain.coins_for_address(target.address)) {
+            WalletCoin entry;
+            entry.outpoint = outpoint;
+            entry.address = target.address;
+            entry.amount = coin.amount;
+            entry.height = coin.height;
+            entry.confirmations = chain.height() - coin.height + 1;
+            entry.coinbase = coin.coinbase;
+            const bool pending = pending_spends.contains(outpoint);
+            const bool immature = coin.coinbase &&
+                                  (next_height < coin.height ||
+                                   next_height - coin.height < COINBASE_MATURITY);
+            entry.state = pending ? WalletCoinState::PendingSpent
+                                  : (immature ? WalletCoinState::Immature : WalletCoinState::Spendable);
+            if (entry.state == WalletCoinState::Immature) entry.matures_at = coin.height + COINBASE_MATURITY;
+            if (target.index.has_value()) {
+                entry.address_index = target.index;
+                entry.path = target.path;
+            }
+            listing.summary.balance = checked_add(listing.summary.balance, coin.amount);
+            if (entry.state == WalletCoinState::Spendable)
+                listing.summary.spendable = checked_add(listing.summary.spendable, coin.amount);
+            else if (entry.state == WalletCoinState::PendingSpent)
+                listing.summary.pending_spent = checked_add(listing.summary.pending_spent, coin.amount);
+            else
+                listing.summary.immature = checked_add(listing.summary.immature, coin.amount);
+            listing.coins.push_back(std::move(entry));
+        }
+    }
+    listing.summary.coin_count = listing.coins.size();
+
+    const auto state_rank = [](WalletCoinState state) {
+        switch (state) {
+        case WalletCoinState::Spendable: return 0;
+        case WalletCoinState::PendingSpent: return 1;
+        case WalletCoinState::Immature: return 2;
+        }
+        return 3;
+    };
+    std::sort(listing.coins.begin(), listing.coins.end(), [&state_rank](const WalletCoin& left, const WalletCoin& right) {
+        if (state_rank(left.state) != state_rank(right.state)) return state_rank(left.state) < state_rank(right.state);
+        if (left.amount != right.amount) return left.amount > right.amount;
+        if (left.height != right.height) return left.height > right.height;
+        if (left.address_index.value_or(0) != right.address_index.value_or(0))
+            return left.address_index.value_or(0) < right.address_index.value_or(0);
+        if (left.address != right.address) return left.address < right.address;
+        const auto left_txid = hex(left.outpoint.txid);
+        const auto right_txid = hex(right.outpoint.txid);
+        if (left_txid != right_txid) return left_txid < right_txid;
+        return left.outpoint.index < right.outpoint.index;
+    });
+    return listing;
+}
+
+std::string wallet_account_json(const WalletAccount& account) {
+    json wallet;
+    if (account.type == "hd") {
+        wallet = json{{"type", "hd"}, {"nextIndex", account.next_index}, {"addresses", account.addresses}};
+    } else {
+        wallet = json{{"type", "single-key"}, {"address", account.address}};
+    }
+    json coins = json::array();
+    for (const auto& coin : account.listing.coins) {
+        json entry = json{
+            {"txId", hex(coin.outpoint.txid)},
+            {"outputIndex", coin.outpoint.index},
+            {"amount", coin.amount},
+            {"address", coin.address},
+        };
+        if (coin.address_index.has_value()) {
+            entry["addressIndex"] = *coin.address_index;
+            entry["path"] = coin.path;
+        }
+        entry["height"] = coin.height;
+        entry["confirmations"] = coin.confirmations;
+        entry["coinbase"] = coin.coinbase;
+        entry["pendingSpent"] = coin.state == WalletCoinState::PendingSpent;
+        entry["state"] = wallet_coin_state_name(coin.state);
+        if (coin.matures_at.has_value()) entry["maturesAt"] = *coin.matures_at;
+        coins.push_back(std::move(entry));
+    }
+    const json report = json{
+        {"wallet", wallet},
+        {"height", account.listing.height},
+        {"summary", json{
+            {"balance", account.listing.summary.balance},
+            {"spendable", account.listing.summary.spendable},
+            {"pendingSpent", account.listing.summary.pending_spent},
+            {"immature", account.listing.summary.immature},
+        }},
+        {"coins", std::move(coins)},
+    };
+    return report.dump(2) + "\n";
+}
+
+std::string format_wallet_account(const WalletAccount& account, const std::string& source) {
+    const auto& listing = account.listing;
+    const bool hd = account.type == "hd";
+    const auto pad_right = [](std::string text, std::size_t width) {
+        if (text.size() < width) text.append(width - text.size(), ' ');
+        return text;
+    };
+    const auto pad_left = [](std::string text, std::size_t width) {
+        if (text.size() < width) text.insert(0, width - text.size(), ' ');
+        return text;
+    };
+
+    std::size_t spendable = 0;
+    std::size_t pending_spent = 0;
+    std::size_t immature = 0;
+    for (const auto& coin : listing.coins) {
+        if (coin.state == WalletCoinState::Spendable) ++spendable;
+        else if (coin.state == WalletCoinState::PendingSpent) ++pending_spent;
+        else ++immature;
+    }
+
+    std::ostringstream out;
+    if (hd) {
+        out << "Wallet: " << source << " (HD, next receive index " << account.next_index << ")\n";
+        out << "Chain height: " << listing.height << "\n";
+        out << "Addresses scanned: " << account.addresses << " (receive indices 0..";
+        if (account.addresses > 0) out << account.addresses - 1;
+        out << ")\n";
+    } else {
+        out << "Wallet: " << source << " (single-key)\n";
+        out << "Address: " << account.address << "\n";
+        out << "Chain height: " << listing.height << "\n";
+    }
+    out << "Coins: " << listing.coins.size() << " (" << spendable << " spendable, " << pending_spent
+        << " pending-spent, " << immature << " immature)\n";
+    if (!listing.coins.empty()) {
+        out << "\n";
+        for (const auto& coin : listing.coins) {
+            out << "  " << pad_right(wallet_coin_state_name(coin.state), 13) << "  "
+                << pad_left(format_amount(coin.amount), 15) << " RVC  "
+                << pad_right(coin.coinbase ? "coinbase" : "regular", 8) << "  mined #" << coin.height << "  ";
+            if (hd) out << "index " << coin.address_index.value_or(0) << " " << coin.address << "  ";
+            out << hex(coin.outpoint.txid) << ":" << coin.outpoint.index;
+            if (coin.state == WalletCoinState::PendingSpent)
+                out << "  (locked by a pending payment)";
+            else if (coin.state == WalletCoinState::Immature)
+                out << "  (matures at #" << coin.matures_at.value_or(0) << ")";
+            out << "\n";
+        }
+    }
+    out << "\nSummary:\n";
+    const std::pair<const char*, std::int64_t> summary_rows[] = {
+        {"balance:", listing.summary.balance},
+        {"spendable:", listing.summary.spendable},
+        {"pending-spent:", listing.summary.pending_spent},
+        {"immature:", listing.summary.immature},
+    };
+    for (const auto& [label, amount] : summary_rows)
+        out << "  " << pad_right(label, 14) << " " << pad_left(format_amount(amount), 15) << " RVC\n";
+    return out.str();
 }
 
 SignedTransaction create_transaction(const Blockchain& chain, const KeyPair& wallet,

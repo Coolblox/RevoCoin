@@ -17,6 +17,7 @@ namespace revocoin {
 constexpr std::uint32_t HD_COIN_TYPE = 0x52;
 constexpr std::uint32_t HD_HARDENED = 0x8000'0000;
 constexpr const char* DEFAULT_HD_PATH = "m/44'/82'/0'/0/0";
+constexpr const char* HD_RECEIVE_PATH_PREFIX = "m/44'/82'/0'/0";
 
 class HdWallet {
 public:
@@ -63,6 +64,17 @@ private:
     Node master_;
     std::uint32_t next_index_{};
 };
+
+struct HdWalletCoinListing {
+    std::uint32_t next_index{};
+    std::size_t addresses{};
+    WalletCoinListing listing;
+};
+
+// Confirmed coins across the receive chain plus the 20-address lookahead
+// (indices 0..next_index+19), matching hdWalletCoins in src/hd.js.  Every coin
+// carries its receive index and derivation path.
+[[nodiscard]] HdWalletCoinListing hd_wallet_coins(const Blockchain& chain, const HdWallet& wallet);
 
 // Largest total input value (payment plus fee) that can move in a single HD
 // transaction with `payment_outputs` recipient outputs and optional change.

@@ -7,6 +7,7 @@ import {
   CURVE_ORDER, publicKeyFromScalar, walletFromScalar,
 } from './core.js';
 import { decryptText, encryptText } from './wallet.js';
+import { inspectWalletCoins } from './wallet-inspect.js';
 
 // RevoCoin's HD scheme is BIP32-style but domain-separated: it uses its own
 // master seed string and coin type (0x52) instead of Bitcoin's.  The resulting
@@ -170,6 +171,24 @@ export function hdWalletSummary(node, seed, data) {
     balance,
     spendable: coins.reduce((total, coin) => total + coin.amount, 0),
     maxSingle: maxSingleTransactionValue(coins, 1),
+  };
+}
+
+// Coin-level inspection across the same receive-chain window used for spending
+// and hdWalletSummary: indices 0 through nextIndex + 19.  Each coin carries its
+// address index and receive path; pending receives are not confirmed UTXOs and
+// are not listed.
+export function hdWalletCoins(node, seed, data) {
+  const nextIndex = Math.max(0, Number(data.nextIndex) || 0);
+  const wallets = hdReceiveWallets(seed, nextIndex);
+  const targets = wallets.map((wallet, index) => ({
+    address: wallet.address,
+    index,
+    path: receivePath(index),
+  }));
+  return {
+    wallet: { type: 'hd', nextIndex, addresses: wallets.length },
+    ...inspectWalletCoins(node, targets),
   };
 }
 

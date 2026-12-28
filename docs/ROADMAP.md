@@ -16,7 +16,7 @@ does not claim a market price, adoption, or an audit.
 | Second implementation | JavaScript Node.js reference with byte-compatible consensus |
 | First transaction demo | `npm run demo` mines, pays, confirms, and verifies |
 | Fair launch | Genesis output is zero and unspendable; no premine or founder allocation |
-| Wallets | Create, receive, balance, send, history, coin selection, change; encrypted wallets and HD wallets with address rotation in both implementations |
+| Wallets | Create, receive, balance, send, history, coin selection, change, and coin inspection; encrypted wallets and HD wallets with address rotation in both implementations |
 | Mining | SHA-256d proof-of-work, nonce search, coinbase subsidy and fees |
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
@@ -243,9 +243,32 @@ does not claim a market price, adoption, or an audit.
   pill, with a maturity-only fallback for older relays.
 - C++ CLI and Qt accept `--fee 0` or an omitted fee through `parse_fee`.
 
+### v0.7.7 — Mempool admission policy, wallet coin inspection, and mining progress (unreleased)
+
+- Live proof-of-work progress for the JavaScript and C++ command-line miners:
+  `mine` prints throttled progress to stderr every 5 seconds by default with
+  block ordinal, height, hashes tried, and hash rate; `--progress-interval
+  SECONDS` changes the cadence (fractions are allowed) and `0` disables it.
+  Start, `Mined`, and `Accepted` lines stay on stdout; `mineBlock`,
+  `RevoNode.mine`, and `mineRemote` accept optional progress callbacks.
+- Mempool admission policy in both nodes: optional minimum fee rate
+  (`--min-fee-rate N` / `REVOCOIN_MIN_FEE_RATE`, atoms per serialized byte,
+  default 0); replacement by fee only when the replacement pays strictly more
+  total fee than the replaced transaction and all descendants and a strictly
+  higher fee rate than each; fee-rate leaf eviction at the 5,000-transaction or
+  10,000,000-byte limits with transaction ancestors protected. Saved mempool
+  entries and reorg rechecks bypass admission so a strict policy never blocks
+  startup or a valid reorganization.
+- Wallet coin inspection in both CLIs: `wallet coins` (alias `wallet utxos`)
+  lists confirmed UTXOs classified `spendable`, `pending-spent`, or `immature`
+  with amount, coinbase/regular type, mined height, confirmations, maturity
+  height, and outpoint. HD reports scan receive indices `0..nextIndex+19` and
+  add `addressIndex` and `path`. `--json` emits
+  `{ wallet, height, summary: { balance, spendable, pendingSpent, immature }, coins }`.
+  Pending mempool outputs are not confirmed coins and are not listed.
+
 Next up:
 
-- Better mempool policy: minimum fee, replacement rules, eviction.
 - Peer discovery via a small bootstrap list and address gossip.
 - SPV wallet using the existing Merkle proof helpers.
 - Header-first synchronization and checkpoint support.

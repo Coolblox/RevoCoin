@@ -198,6 +198,11 @@ node src/cli.js wallet create --wallet data/miner.json --passphrase "a long uniq
 node src/cli.js wallet info --wallet data/miner.json --passphrase "a long unique passphrase"
 ```
 
+Once you have a local chain file (for example the `--data` file written by a
+local `mine` or accepted remote block), list the wallet's confirmed coins with
+`node src/cli.js wallet coins --wallet data/miner.json --passphrase "a long unique passphrase" --data data/miner-chain.json`.
+`wallet coins` (alias `wallet utxos`) marks each coin `spendable`,
+`pending-spent`, or `immature`; add `--json` for machine-readable output.
 Coinbase rewards mature after 100 blocks. A miner that finds one block cannot
 spend the reward until 100 more blocks have been added. At the current
 difficulty those 100 blocks depend on other miners adding blocks; see [Current

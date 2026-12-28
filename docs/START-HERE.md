@@ -219,7 +219,11 @@ years, so pending payments normally confirm when a miner with more hashpower
 finds the next block. The recipient syncs and can spend the output immediately
 after confirmation; only coinbase rewards have the 100-block maturity. The fee
 goes to the miner. For ordinary mempool propagation without mining yourself,
-connect a writable node and the public relay; see [`MINING.md`](MINING.md).
+connect a writable node and the public relay; see [`MINING.md`](MINING.md). To
+see which confirmed coins a wallet owns in a local chain file, including any
+coins locked by an unconfirmed payment or still maturing, run
+`node src/cli.js wallet coins my-wallet.json --data data/miner.json` (add
+`--json` for machine-readable output).
 
 ### Pending payments lock their inputs
 
