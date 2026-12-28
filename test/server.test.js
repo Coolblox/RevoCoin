@@ -557,7 +557,10 @@ test('the explorer renders charts, QR codes, mempool fees, stats, and CSV export
 
   response = await fetch(`${base}/export/address/${alice.address}.csv`);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-disposition'), /revocoin-address-a/);
+  assert.match(
+    response.headers.get('content-disposition'),
+    new RegExp(`revocoin-address-${alice.address.slice(0, 12)}\\.csv`),
+  );
   const addressCsv = (await response.text()).trim().split('\r\n');
   assert.equal(addressCsv[0], 'txid,status,block_height,timestamp,utc_time,received_atoms,received_rvc,spent_atoms,spent_rvc,net_atoms,net_rvc');
   assert.equal(addressCsv.length, 103); // header + 101 coinbases + 1 pending spend
