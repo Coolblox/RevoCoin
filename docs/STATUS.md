@@ -13,6 +13,47 @@ The next log is due one week after the previous one. Use the template in
 [`ANNOUNCE.md`](ANNOUNCE.md) and refresh the numbers from the relay's `/status`
 and `/chain` first. Report only what the data shows; if nothing changed, say so.
 
+**Peer discovery via bootstrap seeds and address gossip (2026-12-28):** The
+maintainer added bounded peer discovery to the JavaScript and C++ nodes in
+commit `08b3440` ("feat: add peer discovery via bootstrap seeds and address
+gossip"): repeatable `--bootstrap URL` and `--bootstrap-file FILE` (one base
+URL per line; blank lines and `#` comments ignored) seed discovery; static and
+bootstrap peer URLs are validated and normalized to an `http://`/`https://`
+origin with no credentials, path, query, or fragment before listening;
+`GET /api/peers` now returns `{ peers, configured, discovered }` with
+`cache-control: no-store`; reachable peers are asked for `/api/peers` at most
+once per minute; gossip learns public HTTPS hostnames from any peer and
+plain-HTTP local-network addresses (`localhost`, `[::1]`, `*.localhost`,
+`*.local`, loopback and private `10/8`, `172.16/12`, `192.168/16` IPv4) only
+from a plain-HTTP local advertiser, rejects IP literals, public plain-HTTP,
+and `.internal`/`.lan`/`.home`/`.arpa` names, deduplicates against
+configured/bootstrap peers, and keeps at most 8 learned peers in memory (first
+64 candidates per response) without evicting configured peers. Sync,
+broadcasts, and the peer count include learned peers. `src/peers.js` holds the
+JavaScript rules; C++ adds matching helpers and server state in
+`cpp/include/revocoin/p2p.hpp` and `cpp/src/p2p.cpp`; tests were added in
+`test/peers.test.js` (5 tests) and `cpp/tests/core_tests.cpp` (3 tests).
+`README.md`, `SECURITY.md`, `docs/NODES.md`, `docs/MINING.md`,
+`docs/WHITEPAPER.md`, `docs/ROADMAP.md` (new unreleased v0.7.8 section),
+`docs/ANNOUNCE.md`, `site/index.html`, and `CHANGELOG.md` `[Unreleased]` were
+updated. Commit `3ef42d1` ("test: match address CSV filename to the generated
+wallet address") fixed the pre-existing explorer CSV test, which assumed every
+wallet address starts with `a` (about 1% start with `Z`); the docs-only CI run
+`52286344528` for `7525398` failed on that flake (1/95). Local checks on the
+rebuilt temporary 0.7.7 binary: `node --test` (95/95 with `REVOCOIN_BIN`), C++
+`revocoin_tests.exe` and `ctest` (1/1), `selftest`, `node
+scripts/check-site.mjs`, `node scripts/check-relays.mjs --strict` (1 entry,
+height 34,388, public, accepts blocks), and `git diff --check`. CI run
+`52289015748` for `08b3440` and run `52289328385` for `3ef42d1` completed
+success (the latter at 2026-12-28T12:03:44Z), and the Pages run `52289015674`
+for `08b3440` also succeeded. No version bump, tag, release asset,
+announcement, consensus, chain/wallet-file format, or live-service change was
+made; the running relay and explorer remain on v0.7.6, the registry remains at
+1 relay, the operator peer URL stays out of the repository, and
+`docs/relays.json` still has 1 entry. RVC has no exchange listing, no reliable
+price, unaudited software, intentionally easy proof-of-work, and is
+experimental currency, not an investment.
+
 **Wallet coin inspection (2026-12-28):** The maintainer added coin-level wallet
 inspection to the JavaScript and C++ command-line tools in commit `4907c4b`
 ("feat: add wallet coin inspection"). `wallet coins` (alias `wallet utxos`)

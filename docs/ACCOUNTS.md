@@ -149,6 +149,34 @@ intentionally easy proof-of-work, experimental currency and not an investment.
 
 ## Release updates
 
+- **Peer discovery via bootstrap seeds and address gossip (2026-12-28):**
+  commit `08b3440` ("feat: add peer discovery via bootstrap seeds and address
+  gossip") added `--bootstrap URL` (repeatable) and `--bootstrap-file FILE` to
+  both nodes, normalized and validated peer URLs, the `GET /api/peers`
+  `{ peers, configured, discovered }` response with `cache-control: no-store`,
+  and bounded in-memory address gossip (public HTTPS hostnames from any peer;
+  plain-HTTP local addresses only from a plain-HTTP local advertiser; at most 8
+  learned peers from the first 64 candidates; polled at most once per minute
+  per peer; sync and broadcasts include learned peers; configured and bootstrap
+  peers are never evicted). Added `src/peers.js`, `test/peers.test.js`
+  (5 tests), C++ helpers/server state and 3 tests in
+  `cpp/tests/core_tests.cpp`, and updated `README.md`, `SECURITY.md`,
+  `docs/NODES.md`, `docs/MINING.md`, `docs/WHITEPAPER.md`, `docs/ROADMAP.md`
+  (new unreleased v0.7.8 section), `docs/ANNOUNCE.md`, `site/index.html`, and
+  `CHANGELOG.md` `[Unreleased]`. Commit `3ef42d1` ("test: match address CSV
+  filename to the generated wallet address") fixed a pre-existing flaky CSV
+  filename assertion (wallet addresses start with `a` about 99% of the time and
+  `Z` about 1%). Local checks: `node --test` (95/95, temporary `REVOCOIN_BIN`),
+  C++ `revocoin_tests.exe` and `ctest` (1/1), `selftest`, `node
+  scripts/check-site.mjs`, `node scripts/check-relays.mjs --strict` (1 entry,
+  height 34,388, public, accepts blocks), and `git diff --check`. CI runs
+  `52289015748` (`08b3440`) and `52289328385` (`3ef42d1`) completed success;
+  the Pages run `52289015674` for `08b3440` also succeeded. No version bump,
+  tag, release asset, announcement, or live-service change; the running relay
+  and explorer remain on v0.7.6 and the registry remains at 1 relay. Maintainer
+  update; RVC has no exchange listing, no reliable price, unaudited software,
+  intentionally easy proof-of-work, and is experimental currency, not an
+  investment.
 - **v0.7.7 release prep (2026-12-28):** commit `c0d1320` ("release: prepare
   v0.7.7 mempool policy, wallet coin inspection, and mining progress") bumped
   `package.json`, `CMakeLists.txt`, and the C++ CLI/Qt version fallbacks to
