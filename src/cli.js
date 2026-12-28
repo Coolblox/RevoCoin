@@ -18,6 +18,7 @@ import {
   encryptHdData, hdWalletCoins, hdWalletSummary, isHdWallet, readHdWallet, receivePath, writeHdWallet,
 } from './hd.js';
 import { formatWalletCoinReport, inspectWalletCoins } from './wallet-inspect.js';
+import { loadBootstrapPeers } from './peers.js';
 
 const [command, ...args] = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -376,6 +377,7 @@ if (command === 'init') {
   const port = Number(option('--port', process.env.PORT ?? '28444'));
   const host = option('--host', process.env.HOST ?? '127.0.0.1');
   const peers = options('--peer').map((peer) => peer.replace(/\/+$/, ''));
+  const bootstrapPeers = loadBootstrapPeers(options('--bootstrap'), option('--bootstrap-file'));
   const readOnly = args.includes('--read-only') || envFlag('REVOCOIN_READ_ONLY');
   const publicMode = args.includes('--public') || envFlag('REVOCOIN_PUBLIC');
   if (readOnly && publicMode) throw new Error('--read-only and --public cannot be combined');
@@ -398,6 +400,7 @@ if (command === 'init') {
     port,
     host,
     peers,
+    bootstrapPeers,
     readOnly,
     publicMode,
     trustProxy,
@@ -429,7 +432,8 @@ if (command === 'init') {
   console.log('  mine --address ADDR [--blocks N] [--progress-interval S]');
   console.log('  mine --node URL --address ADDR [--blocks N] [--interval S] [--data FILE] [--progress-interval S]');
   console.log('  send --wallet FILE --to ADDR --amount RVC [--fee RVC]');
-  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N]');
+  console.log('  start [--port PORT] [--host HOST] [--peer URL]... [--bootstrap URL]... [--bootstrap-file FILE] [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N]');
   console.log('  --min-fee-rate N (or REVOCOIN_MIN_FEE_RATE): minimum atoms per serialized byte for new transactions (default 0)');
+  console.log('  --bootstrap / --bootstrap-file seed peer discovery; peers exchange addresses via GET /api/peers, learned peers are in-memory only');
   process.exitCode = 1;
 }

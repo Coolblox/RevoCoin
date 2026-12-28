@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <optional>
@@ -113,6 +114,45 @@ std::int64_t min_fee_rate_option(const std::vector<std::string>& args) {
     }
     if (rate < 0 || rate > MAX_MONEY) throw std::invalid_argument(message);
     return rate;
+}
+
+std::string trim_text(std::string text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+// Reads repeatable --bootstrap URLs plus an optional --bootstrap-file (one URL
+// per line; blank lines and lines starting with # are ignored).  Every value is
+// validated and normalized before the node starts listening.
+std::vector<std::string> bootstrap_peer_options(const std::vector<std::string>& args) {
+    struct Entry {
+        std::string source;
+        std::string value;
+    };
+    std::vector<Entry> entries;
+    for (const auto& value : options(args, "--bootstrap")) entries.push_back({"--bootstrap", value});
+    const auto file = option(args, "--bootstrap-file");
+    if (!file.empty()) {
+        std::ifstream input(std::filesystem::path(file), std::ios::binary);
+        if (!input) throw std::runtime_error("cannot read bootstrap file " + file);
+        std::string line;
+        while (std::getline(input, line)) {
+            const auto trimmed = trim_text(line);
+            if (trimmed.empty() || trimmed.front() == '#') continue;
+            entries.push_back({file, trimmed});
+        }
+        if (input.bad()) throw std::runtime_error("cannot read bootstrap file " + file);
+    }
+    std::vector<std::string> peers;
+    for (const auto& entry : entries) {
+        const auto normalized = p2p::normalize_peer_url(entry.value);
+        if (normalized.empty())
+            throw std::invalid_argument("invalid bootstrap peer URL (" + entry.source + "): " + entry.value);
+        if (std::find(peers.begin(), peers.end(), normalized) == peers.end()) peers.push_back(normalized);
+    }
+    return peers;
 }
 
 double progress_interval_seconds(const std::vector<std::string>& args) {
@@ -479,7 +519,7 @@ void usage() {
         "  revocoin selftest [--data FILE]\n"
         "  revocoin compat [--secret HEX] [--digest HEX] [--check-signature HEX --check-public-key HEX]\n"
         "  revocoin init [--data FILE]\n"
-        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N] [--data FILE]\n"
+        "  revocoin start [--port PORT] [--host HOST] [--peer URL]... [--bootstrap URL]... [--bootstrap-file FILE] [--read-only | --public] [--trust-proxy] [--rate-limit N] [--block-rate-limit N] [--tx-rate-limit N] [--min-fee-rate N] [--data FILE]\n"
         "  revocoin status [--data FILE]\n"
         "  revocoin validate [--data FILE]\n"
         "  revocoin wallet create [--wallet FILE] [--passphrase TEXT] [--hd] [--seed HEX]\n"
@@ -494,6 +534,7 @@ void usage() {
         "Defaults: --data data/revocoin-chain.dat, --wallet data/wallet.dat\n"
         "--progress-interval S prints live hash progress to stderr every S seconds (0 disables, default 5).\n"
         "--min-fee-rate N (or REVOCOIN_MIN_FEE_RATE) rejects new transactions below N atoms per serialized byte (default 0).\n"
+        "--bootstrap URL / --bootstrap-file FILE seed peer discovery; peers exchange addresses via GET /api/peers, learned peers are in-memory only.\n"
         "HD wallets derive m/44'/82'/0'/0/index and rotate receive addresses.\n"
         "Set REVOCOIN_PASSPHRASE instead of --passphrase to keep it out of the command line.\n"
         "Public relays accept validated POST /transactions and POST /blocks with per-client rate limits.\n"
@@ -534,7 +575,10 @@ int main(int argc, char** argv) {
             const auto port = std::stoi(option(args, "--port", "28447"));
             if (port < 0 || port > 65'535) throw std::invalid_argument("--port is out of range");
             server_options.port = port;
-            server_options.peers = options(args, "--peer");
+            const auto peer_list = options(args, "--peer");
+            const auto bootstrap_list = bootstrap_peer_options(args);
+            server_options.peers = peer_list;
+            server_options.bootstrap_peers = bootstrap_list;
             const bool read_only = has_option(args, "--read-only") || env_flag("REVOCOIN_READ_ONLY");
             const bool public_relay = has_option(args, "--public") || env_flag("REVOCOIN_PUBLIC");
             if (read_only && public_relay)
@@ -567,7 +611,9 @@ int main(int argc, char** argv) {
             else if (host == "0.0.0.0")
                 std::cout << "Warning: bound to all interfaces with mutation endpoints enabled; "
                              "use --read-only, --public, or a firewall.\n";
-            for (const auto& peer : options(args, "--peer")) std::cout << "  peer: " << peer << "\n";
+            for (const auto& peer : peer_list)
+                std::cout << "  peer: " << p2p::normalize_peer_url(peer) << "\n";
+            for (const auto& peer : bootstrap_list) std::cout << "  bootstrap: " << peer << "\n";
             server.wait();
         } else if (command == "status") {
             const auto chain = load_or_create(data_path);

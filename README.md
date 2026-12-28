@@ -86,9 +86,12 @@ node, not a VPS](docs/NODES.md)** and add it to the relay registry.
 - **A desktop wallet that can do the work:** send and receive with payment
   requests, rotate HD addresses, manage contacts, mine, sync with peers, export
   activity, and configure an optional real market feed.
-- **Honest limits:** no scripting language, no SPV wallet, no automatic peer
-  discovery, no production hardening, no audit, no exchange listing, and no
-  reliable market price.
+- **Bounded peer discovery:** static `--peer` and bootstrap
+  `--bootstrap`/`--bootstrap-file` seeds can exchange addresses through
+  `GET /api/peers`, learning at most 8 extra peers in memory.
+- **Honest limits:** no scripting language, no SPV wallet, no DNS seeds, no
+  production hardening, no audit, no exchange listing, and no reliable market
+  price.
 
 ## Quick start
 
@@ -240,7 +243,8 @@ JSON endpoints:
 - `GET /balance/:address` — `balance`, `spendable`, `pendingLocked`, `immature`
 - `GET /utxos/:address` — confirmed coins, each with `pendingSpent`
 - `GET /api/block/:id`, `GET /api/tx/:id`, `GET /api/address/:address`
-- `GET /api/peers`
+- `GET /api/peers` — `{ peers, configured, discovered }`; configured and
+  bootstrap peers first, then learned peers; `cache-control: no-store`
 - `POST /transactions`, `POST /blocks`, `POST /mine` (writable only; a public
   relay accepts validated `POST /transactions` and `POST /blocks` with per-client
   rate limits and rejects `POST /mine`)
@@ -372,7 +376,7 @@ node src/cli.js start --port 28444 --data data/node-a.json
 
 Point either implementation at the other and they converge. Both nodes:
 
-- pull `/chain` from each configured peer;
+- pull `/chain` from each known peer (configured, bootstrap, and learned);
 - validate the candidate chain from genesis;
 - switch to it only when it has more cumulative proof-of-work;
 - revalidate pending transactions against the winning branch;
@@ -382,14 +386,47 @@ Point either implementation at the other and they converge. Both nodes:
 import, and verifies that a block mined on the C++ node is accepted by the
 JavaScript node.
 
-Peers are static; there is no automatic discovery, NAT traversal, TLS,
-authentication, or public-network hardening. A public relay is a convenience
-seed and transaction/block submission endpoint, not a trusted service: wallets
-validate the chain they download, and miners fetch and validate the chain
-locally before submitting only their finished block. The Qt wallet can pull
-`/chain` from the same peers, import the best-work branch, and broadcast locally
-signed transactions and blocks to the node selected on Send. It only makes
-outbound requests.
+### Bootstrap seeds and address gossip
+
+Static `--peer URL` entries are not the only way to find peers. Both nodes also
+accept repeatable `--bootstrap URL` flags and `--bootstrap-file FILE` (one peer
+base URL per line; blank lines and lines starting with `#` are ignored). Every
+peer URL is normalized to `http://host[:port]` or `https://host[:port]` with no
+credentials, path, query, or fragment, and an invalid URL stops the node before
+it starts listening:
+
+```powershell
+node src/cli.js start --port 28444 --bootstrap https://seed.example.com --bootstrap-file peers.txt --data data/node-a.json
+```
+
+A node that can reach a peer asks it for `GET /api/peers`, which now returns
+`{ peers, configured, discovered }` with `cache-control: no-store`:
+
+- **Public HTTPS hostnames** may be introduced by any peer.
+- **Plain-HTTP local addresses** (`http://localhost`, `http://[::1]`,
+  `http://*.localhost`, `http://*.local`, and loopback or private `10/8`,
+  `172.16/12`, `192.168/16` IPv4) are learned only when the advertising peer is
+  itself a plain-HTTP local peer, so a public relay cannot introduce a LAN or
+  loopback target to a local node.
+- IP literals, public plain-HTTP addresses, and `.internal`, `.lan`, `.home`,
+  and `.arpa` names are never learned through gossip. Public IP-literal relays
+  and private LAN peers can still be configured explicitly with `--peer` or
+  `--bootstrap`.
+- At most 8 learned peers are kept, in memory only, and at most the first 64
+  candidates in a response are considered. Configured and bootstrap peers are
+  never evicted. Learned peers are forgotten on restart.
+- Gossip is polled per peer at most once per minute and is skipped when the
+  chain request fails, so an offline peer does not double its timeout. Sync and
+  broadcasts include learned peers.
+
+Peer discovery is deliberately small: there are no DNS seeds, DHT, NAT
+traversal, TLS termination, authentication, or public-network hardening. A
+public relay is a convenience seed and transaction/block submission endpoint,
+not a trusted service: wallets validate the chain they download, and miners
+fetch and validate the chain locally before submitting only their finished
+block. The Qt wallet can pull `/chain` from the same peers, import the
+best-work branch, and broadcast locally signed transactions and blocks to the
+node selected on Send. It only makes outbound requests.
 
 One relay is a single machine that can be switched off. More independent
 operators are the only real fix, and a paid VPS is not required:
@@ -520,7 +557,10 @@ Other commands:
   `REVOCOIN_MIN_FEE_RATE`) rejects new transactions below `N` atoms per
   serialized byte (default `0`) and enables the replacement and eviction rules
   described under [mempool admission
-  policy](docs/MINING.md#mempool-admission-policy).
+  policy](docs/MINING.md#mempool-admission-policy). `--peer URL` may be
+  repeated; `--bootstrap URL` (repeatable) and `--bootstrap-file FILE` add
+  discovery seeds described under [bootstrap seeds and address
+  gossip](#bootstrap-seeds-and-address-gossip).
 - `compat` prints fixed vectors for the JavaScript parity test and can verify a
   supplied signature:
   `revocoin compat --digest HEX [--check-signature HEX --check-public-key HEX]`.
@@ -562,7 +602,8 @@ node src/cli.js start --port 28444
 node src/cli.js start --public --port 28446 --data data/public-relay.json
 ```
 
-`--peer URL` may be repeated when starting a node. `--min-fee-rate N` (or
+`--peer URL` may be repeated when starting a node; repeatable `--bootstrap URL`
+and `--bootstrap-file FILE` add discovery seeds. `--min-fee-rate N` (or
 `REVOCOIN_MIN_FEE_RATE`, default `0`) sets the minimum atoms per serialized
 byte for new mempool transactions; conflicting spends and full-mempool
 admission follow the [mempool admission
@@ -619,9 +660,10 @@ npm.cmd test
 - a fixed transaction's signature hash, unsigned txid, signature, and signed
   txid.
 
-The JavaScript suite also covers the explorer, peer sync, gossip, cumulative-work
-fork choice, chain reorganization, encrypted/HD wallets, public-relay policy,
-per-IP rate limiting, proxy-header handling, CORS, and remote mining.
+The JavaScript suite also covers the explorer, peer sync, gossip, bootstrap peer
+lists, address-gossip discovery and filtering, cumulative-work fork choice,
+chain reorganization, encrypted/HD wallets, public-relay policy, per-IP rate
+limiting, proxy-header handling, CORS, and remote mining.
 `npm.cmd run check:site` verifies the static site's local assets, anchors, CSP,
 social metadata, 404 page, manifest, sitemap, and relay configuration. Both suites
 contain the same fixed HD derivation vector, so a change that breaks
@@ -708,7 +750,8 @@ supports it, but this is not a hardware wallet or secure key store.
 - `cpp/src/chain.cpp` — serialization, signatures, blocks, Merkle roots,
   proof-of-work, retargeting, UTXO set, mempool, mining, validation, persistence,
   cumulative-work fork choice, and reorganization.
-- `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, and gossip.
+- `cpp/src/p2p.cpp` — HTTP/JSON peer transport, chain pull, block/transaction
+  gossip, and bounded peer discovery.
 - `cpp/src/wallet.cpp` — single-key wallet files, coin inspection, coin
   selection, transaction construction.
 - `cpp/src/wallet_crypto.cpp` — shared PBKDF2 + AES-256-GCM wallet encryption
@@ -722,7 +765,10 @@ supports it, but this is not a hardware wallet or secure key store.
 - `cpp/tests/core_tests.cpp` — C++ test suite.
 - `src/core.js` — JavaScript consensus and cryptography.
 - `src/node.js` — JavaScript chain, UTXO set, mempool, reorgs, explorer lookups.
-- `src/server.js` — local HTTP transport, explorer, public relay, peer sync.
+- `src/peers.js` — peer URL normalization, address-gossip policy, and bootstrap
+  list parsing shared by the JavaScript node and CLI.
+- `src/server.js` — local HTTP transport, explorer, public relay, peer sync, and
+  address gossip.
 - `src/miner.js` — standalone remote miner: fetch, validate, mine, submit.
 - `src/wallet.js` — scrypt/AES-256-GCM wallet encryption.
 - `src/wallet-inspect.js` — confirmed coin classification, ordering, and report
@@ -752,9 +798,11 @@ This is experimental currency software, not an audited payment network:
 - No independent security audit, fuzzing, or formal verification.
 - No hardware signing or mnemonic backup flow. Both implementations support
   passphrase encryption; HD backups are seed files.
-- No automatic peer discovery, block submission incentives, eclipse/DoS
-  defenses, or public-network hardening. Peers are supplied explicitly with
-  `--peer`.
+- Peer discovery is bounded and seed-based: there are no DNS seeds, DHT,
+  block submission incentives, eclipse/DoS defenses, or public-network
+  hardening. Peers come from `--peer`, `--bootstrap`/`--bootstrap-file`, and up
+  to 8 in-memory gossip-learned peers; learned peers never displace configured
+  or bootstrap peers.
 - Both HTTP nodes are local development transports with no authentication or TLS.
   Publish a read-only explorer or a public relay behind a reverse proxy. Public
   mode rate limits are per process and are not a complete DoS defense.

@@ -21,7 +21,7 @@ does not claim a market price, adoption, or an audit.
 | Difficulty | 2,016-block retarget with 4x clamp and median-time-past rules |
 | Halving | 210,000-block interval, 21,000,000 RVC cap |
 | Block explorer | Built-in HTML explorer, JSON API, read-only mode, and public relay mode |
-| Peer sync | Static peers, chain pull, gossip POST, cumulative-work fork choice, and reorganization in both C++ and JavaScript |
+| Peer sync | Static/bootstrap peers, chain pull, bounded address gossip discovery, gossip POST, cumulative-work fork choice, and reorganization in both C++ and JavaScript |
 | Remote mining | Standalone JavaScript miner and C++ `mine --node`: fetch, validate, mine locally, submit a finished block |
 | Persistence | Binary C++ chain/wallet files; JSON JavaScript chain/wallet files |
 | Compatibility tests | Genesis, addresses, deterministic signatures, sighash, txids, block JSON, and live cross-language sync |
@@ -267,9 +267,23 @@ does not claim a market price, adoption, or an audit.
   `{ wallet, height, summary: { balance, spendable, pendingSpent, immature }, coins }`.
   Pending mempool outputs are not confirmed coins and are not listed.
 
+### v0.7.8 — Peer discovery via bootstrap seeds and address gossip (unreleased)
+
+- Bootstrap peer lists and address gossip in both nodes: repeatable
+  `--bootstrap URL` and `--bootstrap-file FILE` (one URL per line; blank lines
+  and `#` comments ignored) seed peer discovery; static and bootstrap peer URLs
+  are normalized and validated before listening.
+- `GET /api/peers` returns `{ peers, configured, discovered }` with
+  `cache-control: no-store`. Each reachable peer is asked for its peers at most
+  once per minute; public HTTPS hostnames are accepted from any peer and
+  plain-HTTP local-network peers only from an advertising plain-HTTP local peer.
+  Learned peers stay in memory, are capped at 8 (first 64 candidates examined
+  per response), deduplicate against configured/bootstrap peers, and are never
+  evicted by new discoveries. Sync, broadcasts, and the peer count include
+  learned peers.
+
 Next up:
 
-- Peer discovery via a small bootstrap list and address gossip.
 - SPV wallet using the existing Merkle proof helpers.
 - Header-first synchronization and checkpoint support.
 - Chain pruning and compact storage.

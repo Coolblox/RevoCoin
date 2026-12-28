@@ -15,13 +15,15 @@ relay is a source, not an authority.
 A RevoCoin node is one process with one chain file. It can:
 
 - serve `/status`, `/chain`, `/mempool`, `/balance/:address` (`balance`,
-  `spendable`, `pendingLocked`, `immature`), and `/utxos/:address` (each coin
-  includes `pendingSpent`);
+  `spendable`, `pendingLocked`, `immature`), `/utxos/:address` (each coin
+  includes `pendingSpent`), and `/api/peers` (`peers`, `configured`,
+  `discovered`);
 - validate and store blocks mined anywhere;
 - apply an optional mempool admission policy: minimum fee rate, replacement by
   fee for conflicting transactions and their descendants, and fee-rate eviction
   of leaves when the mempool is full;
-- sync from peers with `--peer`.
+- sync from peers with `--peer`, seed peer discovery with `--bootstrap` /
+  `--bootstrap-file`, and learn bounded peers through address gossip.
 
 A **relay** is a node in `--public` mode. It also accepts validated signed
 transactions over `POST /transactions` and finished blocks over `POST /blocks`,
@@ -119,6 +121,42 @@ The checker reads `docs/relays.json`, fetches every `/status`, and compares the
 genesis hash. Structural mistakes and wrong-chain relays fail. An offline relay
 is a warning; `--strict` turns warnings into a failure for CI or a release check.
 
+## Find peers with bootstrap seeds and address gossip
+
+A node syncs from every `--peer URL` it is given, and both implementations can
+also discover peers:
+
+- `--bootstrap URL` (repeatable) and `--bootstrap-file FILE` (one base URL per
+  line; blank lines and `#` comments are ignored) add bootstrap peers. They are
+  synced like configured peers and are never evicted. Invalid URLs fail before
+  the node starts listening.
+- When a peer answers `/chain`, the node asks it for `GET /api/peers`, which
+  returns `{ "peers": [...], "configured": N, "discovered": M }` with
+  `cache-control: no-store`.
+- Gossip only learns public HTTPS hostnames from any peer, or plain-HTTP local
+  addresses (`localhost`, `[::1]`, `*.localhost`, `*.local`, loopback and
+  private `10/8`, `172.16/12`, `192.168/16` IPv4) from a peer that is itself a
+  plain-HTTP local peer. IP literals, public plain-HTTP addresses, and
+  `.internal`, `.lan`, `.home`, and `.arpa` names are ignored.
+- A node keeps at most 8 learned peers in memory, considers at most the first
+  64 candidates in each `/api/peers` response, polls each peer for gossip at
+  most once per minute, and forgets learned peers on restart.
+
+A local example:
+
+```powershell
+# Node A: local node seeded from a public relay
+node src/cli.js start --port 28444 --bootstrap https://your-machine.your-tailnet.ts.net --data data/node-a.json
+
+# Node B: seeded only with Node A; it learns Node A's other peers via gossip
+node src/cli.js start --port 28445 --bootstrap http://127.0.0.1:28444 --data data/node-b.json
+```
+
+Nodes on the same LAN can advertise plain-HTTP LAN addresses
+(`http://192.168.x.x:port`) to other local plain-HTTP peers without a tunnel.
+The registry is still maintained by hand; gossip does not add entries to
+`relays.json`.
+
 ## Add your relay to the registry
 
 Edit [`relays.json`](relays.json) and add one entry:
@@ -156,9 +194,11 @@ Rules:
 
 ## Limits, stated plainly
 
-- Peers are static. There are no DNS seeds or automatic discovery yet, so this
-  registry is a stopgap. A relay that disappears is a relay your wallet must
-  remove by hand.
+- Peer discovery is limited to explicit `--peer`, `--bootstrap`, and
+  `--bootstrap-file` entries plus in-memory address gossip capped at 8 learned
+  peers. There are no DNS seeds or DHT, learned peers are forgotten on restart,
+  and this registry is a stopgap: a relay that disappears must be removed by
+  hand.
 - The node has no built-in TLS or authentication. Terminate TLS at Tailscale
   Funnel, Cloudflare Tunnel, or a reverse proxy you control.
 - Two independent relays is progress. Ten is a network. One is still a single

@@ -337,8 +337,8 @@ test('gossip delivers a mined block to a connected peer', async (t) => {
   });
 
   // The peer knows the server, so mining on the peer broadcasts the block to
-  // the server.  Peers are static in this transport; there is no inbound-peer
-  // gossip registry yet.
+  // the server.  Block/transaction gossip is POSTed to known peers; address
+  // discovery through GET /api/peers is covered in test/peers.test.js.
   const response = await fetch(`${baseUrl(peerServer)}/mine`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

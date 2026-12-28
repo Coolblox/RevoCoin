@@ -10,6 +10,8 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,6 +20,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -1168,6 +1171,224 @@ void http_peer_transport() {
     require(chain_c.height() == 0, "read-only peer mined a block");
     server_c.stop();
     server_b.stop();
+}
+
+void peer_address_rules() {
+    require(p2p::normalize_peer_url(" https://relay.example/ ") == "https://relay.example",
+            "HTTPS peer URL was not normalized");
+    require(p2p::normalize_peer_url("https://Relay.Example:443//") == "https://relay.example",
+            "default HTTPS port was not stripped");
+    require(p2p::normalize_peer_url("http://relay.example:80") == "http://relay.example",
+            "default HTTP port was not stripped");
+    require(p2p::normalize_peer_url("http://127.0.0.1:28444/") == "http://127.0.0.1:28444",
+            "loopback peer URL was not normalized");
+    require(p2p::normalize_peer_url("http://[::1]:28444") == "http://[::1]:28444",
+            "IPv6 loopback peer URL was not normalized");
+    for (const std::string bad : {"ftp://relay.example", "https://relay.example/path",
+                                  "https://relay.example?x=1", "https://user:pass@relay.example",
+                                  "https://relay.example#frag", "relay.example", "", "not a url"}) {
+        require(p2p::normalize_peer_url(bad).empty(), "accepted invalid peer URL: " + bad);
+    }
+
+    // Public HTTPS hostnames are accepted from any peer.
+    require(p2p::gossip_peer_allowed("https://other.example", "https://relay.example") ==
+                "https://other.example",
+            "public HTTPS gossip candidate was rejected");
+    require(p2p::gossip_peer_allowed("https://sub.other.example:8443/", "http://127.0.0.1:28444") ==
+                "https://sub.other.example:8443",
+            "public HTTPS gossip candidate was not normalized");
+    // A public HTTPS peer never introduces HTTP, loopback, LAN, or IP-literal peers.
+    for (const std::string candidate : {"http://other.example", "http://127.0.0.1:28444",
+                                        "http://localhost:28444", "https://127.0.0.1",
+                                        "https://localhost", "https://box.local",
+                                        "https://node.internal", "https://intranet", "https://[::1]",
+                                        "https://169.254.169.254", "https://10.0.0.5",
+                                        "https://224.0.0.1"}) {
+        require(p2p::gossip_peer_allowed(candidate, "https://relay.example").empty(),
+                "public advertiser introduced unsafe candidate: " + candidate);
+    }
+
+    // Plain-HTTP local candidates are learned only from plain-HTTP local peers.
+    const std::string local = "http://127.0.0.1:28444";
+    for (const std::string candidate :
+         {"http://127.0.0.1:28445", "http://localhost:28445", "http://192.168.1.9:28445",
+          "http://10.1.2.3:28445", "http://172.20.1.1:28445", "http://[::1]:28445",
+          "http://node.local:28444"}) {
+        require(p2p::gossip_peer_allowed(candidate, local) == p2p::normalize_peer_url(candidate),
+                "local advertiser failed to introduce local candidate: " + candidate);
+    }
+    for (const std::string candidate :
+         {"http://169.254.169.254:80", "http://8.8.8.8:80", "http://example.com",
+          "https://127.0.0.1:28444", "ftp://127.0.0.1:28444", "http://127.0.0.1:28444/path"}) {
+        require(p2p::gossip_peer_allowed(candidate, local).empty(),
+                "local advertiser introduced unsafe candidate: " + candidate);
+    }
+
+    // Constructing a server rejects invalid static and bootstrap peers.
+    Blockchain chain;
+    p2p::Server::Options invalid_peer;
+    invalid_peer.port = 0;
+    invalid_peer.auto_sync = false;
+    invalid_peer.peers = {"not a url"};
+    bool rejected = false;
+    try {
+        p2p::Server server(chain, invalid_peer);
+    } catch (const std::invalid_argument& exception) {
+        rejected = std::string(exception.what()) == "invalid peer URL: not a url";
+    }
+    require(rejected, "invalid static peer URL was not rejected");
+    p2p::Server::Options invalid_bootstrap;
+    invalid_bootstrap.port = 0;
+    invalid_bootstrap.auto_sync = false;
+    invalid_bootstrap.bootstrap_peers = {"not a url"};
+    rejected = false;
+    try {
+        p2p::Server server(chain, invalid_bootstrap);
+    } catch (const std::invalid_argument& exception) {
+        rejected = std::string(exception.what()) == "invalid bootstrap peer URL: not a url";
+    }
+    require(rejected, "invalid bootstrap peer URL was not rejected");
+}
+
+void peer_gossip_discovery() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    std::string error;
+
+    Blockchain chain_a;
+    chain_a.mine(alice.address());
+    chain_a.mine(alice.address());
+    p2p::Server::Options options_a;
+    options_a.port = 0;
+    options_a.auto_sync = false;
+    p2p::Server server_a(chain_a, options_a);
+    require(server_a.start(&error), "origin peer failed to start: " + error);
+    const auto url_a = "http://127.0.0.1:" + std::to_string(server_a.port());
+
+    // The middle node only knows the origin, so its /api/peers names it.
+    Blockchain chain_b;
+    p2p::Server::Options options_b;
+    options_b.port = 0;
+    options_b.auto_sync = false;
+    options_b.peers = {url_a};
+    p2p::Server server_b(chain_b, options_b);
+    require(server_b.start(&error), "middle peer failed to start: " + error);
+    const auto url_b = "http://127.0.0.1:" + std::to_string(server_b.port());
+
+    // The discovery node is seeded only with the middle node and must reach
+    // the origin through address gossip.
+    Blockchain chain_c;
+    p2p::Server::Options options_c;
+    options_c.port = 0;
+    options_c.auto_sync = false;
+    options_c.bootstrap_peers = {url_b};
+    p2p::Server server_c(chain_c, options_c);
+    require(server_c.start(&error), "discovery peer failed to start: " + error);
+    const auto url_c = "http://127.0.0.1:" + std::to_string(server_c.port());
+
+    (void)server_c.sync_once();
+    require(chain_c.height() == 0, "discovery peer imported data from a node with an empty chain");
+    require(server_c.sync_once(), "gossip-learned peer did not deliver the chain");
+    require(chain_c.height() == 2, "discovery peer did not sync the gossip-learned peer");
+    require(chain_c.tip().hash() == chain_a.tip().hash(), "gossip discovery ended on the wrong tip");
+
+    httplib::Client client_c(url_c);
+    const auto listed_c = client_c.Get("/api/peers");
+    require(listed_c && listed_c->status == 200, "discovery peer did not serve /api/peers");
+    require(listed_c->get_header_value("Cache-Control") == "no-store",
+            "/api/peers is missing Cache-Control: no-store");
+    const auto peers_c = nlohmann::json::parse(listed_c->body);
+    require(peers_c.at("configured") == 1 && peers_c.at("discovered") == 1,
+            "/api/peers has the wrong configured or discovered count");
+    require(peers_c.at("peers") == nlohmann::json::array({url_b, url_a}),
+            "/api/peers did not list bootstrap and learned peers in order");
+
+    httplib::Client client_b(url_b);
+    const auto listed_b = client_b.Get("/api/peers");
+    require(listed_b && listed_b->status == 200, "middle peer did not serve /api/peers");
+    const auto peers_b = nlohmann::json::parse(listed_b->body);
+    require(peers_b.at("configured") == 1 && peers_b.at("discovered") == 0,
+            "middle peer should keep only its configured peer");
+    require(peers_b.at("peers") == nlohmann::json::array({url_a}),
+            "middle peer /api/peers has the wrong peers");
+
+    // Mining on the discovery node broadcasts to its gossip-learned peers.
+    const auto mined = client_c.Post("/mine", "{\"address\":\"" + bob.address() + "\"}",
+                                     "application/json");
+    require(mined && mined->status == 201, "discovery peer did not mine over HTTP");
+    require(chain_a.height() == 3, "broadcast did not reach the gossip-learned peer");
+    require(chain_a.tip().hash() == chain_c.tip().hash(), "broadcast left origin on another tip");
+    require(chain_a.balance(bob.address()) == INITIAL_SUBSIDY, "origin does not see the mined reward");
+
+    server_c.stop();
+    server_b.stop();
+    server_a.stop();
+}
+
+void peer_gossip_filtering_and_cap() {
+    const auto learned = [] {
+        std::vector<std::string> peers;
+        for (int index = 0; index < 12; ++index)
+            peers.push_back("http://127.0.0.1:" + std::to_string(31000 + index));
+        return peers;
+    }();
+    std::atomic<int> chain_hits{0};
+    std::atomic<int> gossip_hits{0};
+    httplib::Server fake;
+    fake.Get("/chain", [&](const httplib::Request&, httplib::Response& response) {
+        ++chain_hits;
+        response.set_content(R"({"chain":[],"mempool":[]})", "application/json");
+    });
+    fake.Get("/api/peers", [&](const httplib::Request&, httplib::Response& response) {
+        ++gossip_hits;
+        nlohmann::json candidates = nlohmann::json::array();
+        for (const std::string& candidate : {"https://127.0.0.1:443", "http://169.254.169.254:80",
+                                             "http://example.com", "https://localhost",
+                                             "https://[::1]", "not a peer url"})
+            candidates.push_back(candidate);
+        candidates.push_back(42);
+        candidates.push_back(learned[0]);
+        candidates.push_back(learned[0]);
+        for (std::size_t index = 1; index < learned.size(); ++index)
+            candidates.push_back(learned[index]);
+        response.set_content(nlohmann::json{{"peers", candidates}}.dump(), "application/json");
+    });
+    const int fake_port = fake.bind_to_any_port("127.0.0.1");
+    require(fake_port > 0, "fake gossip peer failed to bind");
+    std::thread fake_thread([&] { fake.listen_after_bind(); });
+    const auto fake_url = "http://127.0.0.1:" + std::to_string(fake_port);
+
+    Blockchain chain;
+    p2p::Server::Options options;
+    options.port = 0;
+    options.auto_sync = false;
+    options.bootstrap_peers = {fake_url};
+    p2p::Server server(chain, options);
+    std::string error;
+    require(server.start(&error), "gossip filter peer failed to start: " + error);
+    const auto url = "http://127.0.0.1:" + std::to_string(server.port());
+
+    (void)server.sync_once();
+    httplib::Client client(url);
+    const auto listed = client.Get("/api/peers");
+    require(listed && listed->status == 200, "gossip filter peer did not serve /api/peers");
+    const auto peers = nlohmann::json::parse(listed->body);
+    require(peers.at("configured") == 1 && peers.at("discovered") == p2p::MAX_DISCOVERED_PEERS,
+            "gossip did not apply the discovered peer cap");
+    nlohmann::json expected = nlohmann::json::array({fake_url});
+    for (std::size_t index = 0; index < p2p::MAX_DISCOVERED_PEERS; ++index)
+        expected.push_back(learned[index]);
+    require(peers.at("peers") == expected, "gossip kept the wrong candidates");
+
+    // Gossip is throttled per peer: the next sync pulls /chain again but does
+    // not ask /api/peers a second time within the interval.
+    (void)server.sync_once();
+    require(chain_hits == 2, "sync did not poll the reachable bootstrap peer twice");
+    require(gossip_hits == 1, "gossip polled /api/peers again within the interval");
+
+    server.stop();
+    fake.stop();
+    fake_thread.join();
 }
 
 void public_relay_mode() {
@@ -2360,6 +2581,9 @@ int main() {
     run("merkle commitment", merkle_commitment);
     run("wire encoding roundtrip", wire_encoding_roundtrip);
     run("http peer transport", http_peer_transport);
+    run("peer address rules", peer_address_rules);
+    run("peer gossip discovery", peer_gossip_discovery);
+    run("peer gossip filtering and cap", peer_gossip_filtering_and_cap);
     run("public relay mode", public_relay_mode);
     run("public relay accepts transactions", public_relay_accepts_transactions);
     run("mempool minimum fee policy", mempool_minimum_fee_policy);

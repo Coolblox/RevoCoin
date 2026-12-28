@@ -2,6 +2,33 @@
 
 All notable changes to RevoCoin are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Peer discovery via bootstrap seeds and address gossip in both the JavaScript
+  and C++ nodes:
+  - `--bootstrap URL` (repeatable) and `--bootstrap-file FILE` (one peer base
+    URL per line; blank lines and `#` comments are ignored) seed peer
+    discovery. Static `--peer` and bootstrap URLs are validated and normalized
+    to `http://host[:port]` or `https://host[:port]` with no credentials, path,
+    query, or fragment; invalid values fail before the node starts listening.
+  - `GET /api/peers` now returns `{ peers, configured, discovered }` with
+    `cache-control: no-store`, listing configured and bootstrap peers first,
+    followed by learned peers.
+  - Reachable peers are asked for `GET /api/peers` at most once per minute.
+    Public HTTPS hostnames are learned from any peer; plain-HTTP local-network
+    addresses (`localhost`, `[::1]`, `*.localhost`, `*.local`, and loopback or
+    private `10/8`, `172.16/12`, `192.168/16` IPv4) only from an advertising
+    peer that is itself plain-HTTP local. IP literals, public plain-HTTP
+    addresses, and `.internal`, `.lan`, `.home`, and `.arpa` names are never
+    learned through gossip.
+  - Learned peers are kept in memory only and capped at 8 (at most the first
+    64 candidates in a response are considered). They are deduplicated against
+    configured and bootstrap peers, never displace them, and are forgotten on
+    restart. Sync, block and transaction broadcasts, and the peer count include
+    learned peers.
+
 ## [0.7.7] - 2026-12-28
 
 ### Added

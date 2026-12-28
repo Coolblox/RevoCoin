@@ -114,8 +114,10 @@ bug bounty and no guaranteed response time.
 - No independent security audit, fuzzing, or formal verification.
 - No scripting language, multisig, SegWit, Taproot, or SPV wallet.
 - No hardware wallet or mnemonic recovery flow. HD backups are seed files.
-- No automatic peer discovery, NAT traversal, or eclipse resistance. A public
-  relay is one seed, not the whole network.
+- Peer discovery is bounded and seed-based: explicit `--peer` and
+  `--bootstrap` / `--bootstrap-file` entries plus in-memory address gossip
+  capped at 8 learned peers. There are no DNS seeds, DHT, NAT traversal, or
+  eclipse resistance. A public relay is one seed, not the whole network.
 - No mining pool, share accounting, or payout service. A public relay does not
   mine for clients and never receives a private key.
 - No persistent or distributed rate-limit state. Public-mode limits reset on

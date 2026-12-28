@@ -139,11 +139,15 @@ The whitepaper's network steps are:
    fetch missing blocks when a branch is longer.
 
 RevoCoin implements this in both implementations with a small HTTP transport. A
-node pulls `/chain` from each configured peer, imports a branch only when it has
-more cumulative work, and broadcasts new transactions and blocks with `POST`.
-Peers are static bootstrap addresses supplied with `--peer`; there is no
-automatic peer discovery, NAT traversal, or authentication. The transport is
-local-development software, not a public internet protocol.
+node pulls `/chain` from each known peer, imports a branch only when it has more
+cumulative work, and broadcasts new transactions and blocks with `POST`.
+Operator-supplied peers come from `--peer` and from bootstrap seeds
+(`--bootstrap` / `--bootstrap-file`). Nodes may also exchange addresses through
+`GET /api/peers`: public HTTPS hostnames can be learned from any peer, while
+plain-HTTP local-network addresses are learned only from plain-HTTP local peers.
+At most 8 learned peers are kept in memory, and configured or bootstrap peers
+are never evicted. There are no DNS seeds, NAT traversal, or authentication. The
+transport is local-development software, not a public internet protocol.
 
 A public relay can expose the read routes, validate signed transactions at
 `POST /transactions`, and accept finished blocks at `POST /blocks`, while
@@ -203,8 +207,9 @@ check that a transaction is included in a block whose header is part of the
 best-work chain without replaying every transaction.
 
 There is no separate SPV wallet application. A production SPV client would also
-need peer discovery, header synchronization, and a clear trust model for
-unconfirmed transactions. RevoCoin does not claim those features yet.
+need header synchronization, a Sybil-resistant discovery layer, and a clear
+trust model for unconfirmed transactions. RevoCoin does not claim those features
+yet.
 
 ## 9. Combining and Splitting Value
 

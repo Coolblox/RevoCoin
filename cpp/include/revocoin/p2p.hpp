@@ -19,6 +19,23 @@ namespace revocoin::p2p {
 [[nodiscard]] std::string encode_transaction(const SignedTransaction& transaction);
 [[nodiscard]] SignedTransaction decode_transaction(const std::string& text);
 
+// Peer address rules shared with the JavaScript node.  Configured and
+// bootstrap peers are explicit operator choices; address gossip learns at most
+// this many extra peers, in memory only, without evicting configured peers.
+inline constexpr std::size_t MAX_DISCOVERED_PEERS = 8;
+inline constexpr std::size_t MAX_GOSSIP_CANDIDATES = 64;
+
+// Normalizes a peer base URL (`http://` or `https://`, optional port, no
+// credentials, path, query, or fragment).  Returns an empty string when the
+// value is not a valid peer base URL.
+[[nodiscard]] std::string normalize_peer_url(const std::string& value);
+
+// Returns the normalized candidate when address gossip from `advertiser` may
+// introduce it: public HTTPS hostnames from any peer, or plain-HTTP local
+// network peers only when the advertiser is itself a plain-HTTP local peer.
+[[nodiscard]] std::string gossip_peer_allowed(const std::string& candidate,
+                                              const std::string& advertiser);
+
 // Applies a `/chain` response to a local chain.  Blocks are imported with the
 // same cumulative-work fork choice as the node, and valid mempool transactions
 // are merged.  A malformed response is rejected without changing the chain.
@@ -66,6 +83,9 @@ public:
         // neighbouring port so both can run on one machine.
         int port = 28447;
         std::vector<std::string> peers;
+        // Seeds for address gossip (`--bootstrap` / `--bootstrap-file`).  They
+        // are synced like configured peers and are never evicted.
+        std::vector<std::string> bootstrap_peers;
         bool read_only = false;
         // Public relays serve the explorer and accept validated signed
         // transactions plus finished blocks, with per-client rate limits.
@@ -99,8 +119,9 @@ public:
 
     [[nodiscard]] int port() const;
     [[nodiscard]] bool running() const;
-    // Pulls every configured peer once.  Returns true when the active tip
-    // changed, including after a reorganization.
+    // Pulls every known peer once (configured, bootstrap, and discovered).
+    // Returns true when the active tip changed, including after a
+    // reorganization.
     bool sync_once();
 
 private:

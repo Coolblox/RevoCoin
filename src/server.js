@@ -18,6 +18,12 @@ import {
   renderSupplyCurveChart, summarizeBlock, summarizeTransaction, toCsv,
 } from './explorer.js';
 import { qrSvg } from './qr.js';
+import {
+  MAX_DISCOVERED_PEERS,
+  MAX_GOSSIP_CANDIDATES,
+  gossipPeerAllowed,
+  normalizePeerUrl,
+} from './peers.js';
 
 // JSON hex encoding roughly doubles binary sizes; keep enough headroom for a
 // maximum-size block while still bounding request memory.
@@ -32,6 +38,7 @@ const PEER_BLOCKS_TIMEOUT_MS = 15_000;
 const PEER_CHAIN_TIMEOUT_MS = 30_000;
 const PEER_BLOCKS_LIMIT = 1_000;
 const PEER_BLOCKS_RETRY_MS = 60_000;
+const PEER_GOSSIP_INTERVAL_MS = 60_000;
 const BLOCKS_DEFAULT_LIMIT = 500;
 const MAX_BLOCKS_LIMIT = 2_000;
 const ADDRESS_PAGE_SIZE = 100;
@@ -643,7 +650,7 @@ function renderDashboard(node, context = {}, stats = computeStats(node)) {
         <dl class="kv">
           <dt>Mode</dt><dd><span class="pill ${mode}">${MODE_TITLES[mode] ?? 'Node'}</span></dd>
           <dt>Public reads</dt><dd>${publicReads}</dd>
-          <dt>Configured peers</dt><dd>${formatInteger(context.peers ?? 0)}</dd>
+          <dt>Known peers</dt><dd>${formatInteger(context.peers ?? 0)}</dd>
           <dt>Explorer</dt><dd>Server-rendered HTML with no JavaScript or third-party assets. Charts, QR codes, and CSV exports are generated on the server.</dd>
         </dl>
       </section>
@@ -1003,6 +1010,7 @@ export function startServer(node, {
   port = 28444,
   host = '127.0.0.1',
   peers = [],
+  bootstrapPeers = [],
   readOnly = false,
   publicMode = false,
   trustProxy = false,
@@ -1013,13 +1021,22 @@ export function startServer(node, {
   onChange = () => {},
 } = {}) {
   if (readOnly && publicMode) throw new Error('read-only and public relay modes are mutually exclusive');
-  const peerList = [...new Set(peers.map((peer) => peer.replace(/\/+$/, '')))];
+  // Static and bootstrap peers are operator-supplied.  Gossip adds a bounded,
+  // in-memory set of learned peers on top of them and never evicts these.
+  const configuredPeers = [];
+  for (const peer of [...peers, ...bootstrapPeers]) {
+    const normalized = normalizePeerUrl(peer);
+    if (!normalized) throw new Error(`invalid peer URL: ${String(peer)}`);
+    if (!configuredPeers.includes(normalized)) configuredPeers.push(normalized);
+  }
+  const discoveredPeers = [];
+  const knownPeers = () => [...configuredPeers, ...discoveredPeers];
   const mode = readOnly ? 'read-only' : publicMode ? 'public' : 'writable';
   const requestLimiter = publicMode ? createRateLimiter(requestRateLimit) : null;
   const blockLimiter = publicMode ? createRateLimiter(blockRateLimit) : null;
   const txLimiter = publicMode ? createRateLimiter(txRateLimit) : null;
   const broadcast = async (path, body) => Promise.allSettled(
-    peerList.map((peer) => fetch(`${peer}${path}`, {
+    knownPeers().map((peer) => fetch(`${peer}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -1038,10 +1055,41 @@ export function startServer(node, {
   const peerState = (peer) => {
     let state = peerStates.get(peer);
     if (!state) {
-      state = { blocksUnsupportedUntil: 0, lastFullSync: 0 };
+      state = { blocksUnsupportedUntil: 0, lastFullSync: 0, lastGossipAt: 0 };
       peerStates.set(peer, state);
     }
     return state;
+  };
+
+  // Address gossip: a reachable peer's GET /api/peers names peers it knows.
+  // Candidates are validated, bounded, and kept in memory only; failures retry
+  // after the gossip interval and never affect block or transaction sync.
+  const learnPeers = (fromPeer, candidates) => {
+    if (!Array.isArray(candidates)) return 0;
+    let added = 0;
+    for (const candidate of candidates.slice(0, MAX_GOSSIP_CANDIDATES)) {
+      if (discoveredPeers.length >= MAX_DISCOVERED_PEERS) break;
+      const allowed = gossipPeerAllowed(candidate, fromPeer);
+      if (!allowed || configuredPeers.includes(allowed) || discoveredPeers.includes(allowed)) continue;
+      discoveredPeers.push(allowed);
+      peerState(allowed);
+      added += 1;
+    }
+    return added;
+  };
+
+  const gossipPeers = async (peer, state) => {
+    const nowMs = Date.now();
+    if (nowMs - state.lastGossipAt < PEER_GOSSIP_INTERVAL_MS) return;
+    state.lastGossipAt = nowMs;
+    try {
+      const response = await fetch(`${peer}/api/peers`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS) });
+      if (!response.ok) return;
+      const body = await response.json();
+      learnPeers(peer, body?.peers);
+    } catch {
+      // The next gossip interval retries.
+    }
   };
 
   const importMempool = (transactions) => {
@@ -1075,7 +1123,7 @@ export function startServer(node, {
     return changed;
   };
 
-  const syncPeer = async (peer) => {
+  const syncPeerData = async (peer) => {
     const state = peerState(peer);
     const nowMs = Date.now();
     if (nowMs < state.blocksUnsupportedUntil) {
@@ -1173,9 +1221,19 @@ export function startServer(node, {
     return changed;
   };
 
+  // An exception here means the peer is unreachable or timed out; gossip is
+  // skipped for that peer so one offline peer does not double its timeout on
+  // every pass.
+  const syncPeer = async (peer) => {
+    const state = peerState(peer);
+    const changed = await syncPeerData(peer, state);
+    await gossipPeers(peer, state);
+    return changed;
+  };
+
   const runSync = async () => {
     let changed = false;
-    for (const peer of peerList) {
+    for (const peer of knownPeers()) {
       try {
         if (await syncPeer(peer)) changed = true;
       } catch {
@@ -1228,7 +1286,7 @@ export function startServer(node, {
         mode,
         publicMode,
         readOnly,
-        peers: peerList.length,
+        peers: knownPeers().length,
         trustProxy,
       });
 
@@ -1471,7 +1529,13 @@ export function startServer(node, {
           })),
         });
       }
-      if (request.method === 'GET' && path === '/api/peers') return json(response, 200, { peers: peerList });
+      if (request.method === 'GET' && path === '/api/peers') {
+        return json(response, 200, {
+          peers: knownPeers(),
+          configured: configuredPeers.length,
+          discovered: discoveredPeers.length,
+        }, { 'cache-control': 'no-store' });
+      }
 
       if (request.method === 'POST') {
         if (readOnly) return json(response, 403, { error: 'this explorer is read-only' });

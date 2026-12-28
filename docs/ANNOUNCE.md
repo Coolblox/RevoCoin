@@ -130,8 +130,8 @@ after syncing to the relay.
 
 [b]What this is not[/b]
 No exchange listing, no market maker, no reliable price, no audit, no mobile
-wallet, no SPV, no automatic peer discovery. A price requires real buyers and
-sellers at a real venue; code alone cannot create one.
+wallet, no SPV, and no DNS seeds or DHT-based peer discovery. A price requires
+real buyers and sellers at a real venue; code alone cannot create one.
 
 I am the maintainer. Questions and bug reports belong in the repository issue
 tracker: https://github.com/Coolblox/RevoCoin/issues

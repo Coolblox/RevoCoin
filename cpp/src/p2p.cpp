@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -13,8 +14,10 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -24,6 +27,10 @@ namespace {
 
 using json = nlohmann::json;
 using namespace std::chrono_literals;
+
+// Address gossip is polled at most once per minute per known peer, matching
+// the JavaScript node's PEER_GOSSIP_INTERVAL_MS.
+inline constexpr std::int64_t PEER_GOSSIP_INTERVAL_MS = 60'000;
 
 Hash256 hash_field(const json& value, const char* name) {
     if (!value.is_string()) throw std::invalid_argument(std::string(name) + " must be a hex string");
@@ -213,9 +220,179 @@ json balance_summary(const Blockchain& chain, const std::string& address, std::s
     };
 }
 
-std::string normalize_peer(std::string peer) {
-    while (!peer.empty() && peer.back() == '/') peer.pop_back();
-    return peer;
+// Peer address rules shared with the JavaScript node (src/peers.js).
+struct ParsedPeer {
+    std::string href;
+    std::string scheme;
+    std::string host;
+};
+
+std::string ascii_lower(std::string value) {
+    for (auto& character : value) {
+        if (character >= 'A' && character <= 'Z')
+            character = static_cast<char>(character - 'A' + 'a');
+    }
+    return value;
+}
+
+bool all_digits(const std::string& value) {
+    return !value.empty() && std::all_of(value.begin(), value.end(), [](char character) {
+        return character >= '0' && character <= '9';
+    });
+}
+
+bool ends_with(const std::string& value, std::string_view suffix) {
+    return value.size() >= suffix.size() &&
+           value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+bool valid_hostname(const std::string& host) {
+    if (host.empty() || host.size() > 253) return false;
+    std::size_t start = 0;
+    while (true) {
+        const auto dot = host.find('.', start);
+        const auto label = host.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        if (label.empty() || label.size() > 63) return false;
+        if (label.front() == '-' || label.back() == '-') return false;
+        for (const char character : label) {
+            if (!((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') ||
+                  character == '-'))
+                return false;
+        }
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return true;
+}
+
+std::optional<ParsedPeer> parse_peer_url(std::string raw) {
+    const auto first = raw.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return std::nullopt;
+    const auto last = raw.find_last_not_of(" \t\r\n");
+    raw = raw.substr(first, last - first + 1);
+    while (!raw.empty() && raw.back() == '/') raw.pop_back();
+    if (raw.empty() || raw.size() > 512) return std::nullopt;
+    for (const char character : raw) {
+        if (character == '?' || character == '#' || character == ' ' || character == '\t' ||
+            character == '\r' || character == '\n')
+            return std::nullopt;
+    }
+    const auto separator = raw.find("://");
+    if (separator == std::string::npos || separator == 0) return std::nullopt;
+    const auto scheme = ascii_lower(raw.substr(0, separator));
+    if (scheme != "http" && scheme != "https") return std::nullopt;
+    const auto authority = raw.substr(separator + 3);
+    if (authority.empty() || authority.find('/') != std::string::npos ||
+        authority.find('@') != std::string::npos)
+        return std::nullopt;
+
+    const auto normalize_port = [&](const std::string& text) -> std::optional<std::string> {
+        if (!all_digits(text) || text.size() > 5) return std::nullopt;
+        const auto number = std::stoul(text);
+        if (number < 1 || number > 65'535) return std::nullopt;
+        if ((scheme == "http" && number == 80) || (scheme == "https" && number == 443))
+            return std::string();
+        return std::to_string(number);
+    };
+
+    std::string host;
+    std::string port;
+    if (authority.front() == '[') {
+        const auto close = authority.find(']');
+        if (close == std::string::npos) return std::nullopt;
+        const auto inside = authority.substr(1, close - 1);
+        if (inside.empty() || inside.find(':') == std::string::npos) return std::nullopt;
+        for (const char character : inside) {
+            const bool hex = (character >= '0' && character <= '9') ||
+                             (character >= 'a' && character <= 'f') ||
+                             (character >= 'A' && character <= 'F');
+            if (!hex && character != ':' && character != '.') return std::nullopt;
+        }
+        host = "[" + ascii_lower(inside) + "]";
+        const auto rest = authority.substr(close + 1);
+        if (!rest.empty()) {
+            if (rest.front() != ':') return std::nullopt;
+            const auto normalized = normalize_port(rest.substr(1));
+            if (!normalized) return std::nullopt;
+            port = *normalized;
+        }
+    } else {
+        const auto colon = authority.rfind(':');
+        if (colon != std::string::npos) {
+            if (authority.find(':') != colon) return std::nullopt;
+            const auto normalized = normalize_port(authority.substr(colon + 1));
+            if (!normalized) return std::nullopt;
+            port = *normalized;
+            host = ascii_lower(authority.substr(0, colon));
+        } else {
+            host = ascii_lower(authority);
+        }
+        if (!valid_hostname(host)) return std::nullopt;
+    }
+    ParsedPeer parsed;
+    parsed.scheme = scheme;
+    parsed.host = host;
+    parsed.href = scheme + "://" + host + (port.empty() ? std::string() : ":" + port);
+    return parsed;
+}
+
+std::optional<std::array<int, 4>> ipv4_octets(const std::string& host) {
+    std::array<int, 4> octets{};
+    std::size_t start = 0;
+    for (int index = 0; index < 4; ++index) {
+        const auto dot = host.find('.', start);
+        const auto part = host.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        if (part.empty() || part.size() > 3 || !all_digits(part)) return std::nullopt;
+        const int value = std::stoi(part);
+        if (value > 255) return std::nullopt;
+        octets[static_cast<std::size_t>(index)] = value;
+        if (index < 3) {
+            if (dot == std::string::npos) return std::nullopt;
+            start = dot + 1;
+        } else if (dot != std::string::npos) {
+            return std::nullopt;
+        }
+    }
+    return octets;
+}
+
+bool is_private_ipv4(const std::array<int, 4>& octets) {
+    const auto a = octets[0];
+    const auto b = octets[1];
+    return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}
+
+bool is_local_host(const std::string& host) {
+    if (host == "localhost" || host == "[::1]") return true;
+    if (ends_with(host, ".localhost") || ends_with(host, ".local")) return true;
+    const auto octets = ipv4_octets(host);
+    return octets && is_private_ipv4(*octets);
+}
+
+bool is_public_host(const std::string& host) {
+    if (host.empty() || host.front() == '[') return false;
+    if (ipv4_octets(host)) return false;
+    if (host.find('.') == std::string::npos || host.size() > 253) return false;
+    if (!valid_hostname(host)) return false;
+    bool all_numeric = true;
+    std::size_t start = 0;
+    while (start <= host.size()) {
+        const auto dot = host.find('.', start);
+        const auto label = host.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        if (!all_digits(label)) {
+            all_numeric = false;
+            break;
+        }
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    if (all_numeric) return false;
+    static constexpr std::string_view blocked[] = {".localhost", ".local", ".internal",
+                                                   ".lan",       ".home",  ".arpa"};
+    for (const auto suffix : blocked) {
+        if (ends_with(host, suffix)) return false;
+    }
+    return true;
 }
 
 // Query values follow the JavaScript explorer's GET /blocks route: digits only
@@ -303,6 +480,21 @@ private:
 };
 
 } // namespace
+
+std::string normalize_peer_url(const std::string& value) {
+    const auto parsed = parse_peer_url(value);
+    return parsed ? parsed->href : std::string();
+}
+
+std::string gossip_peer_allowed(const std::string& candidate, const std::string& advertiser) {
+    const auto peer = parse_peer_url(candidate);
+    if (!peer) return {};
+    if (peer->scheme == "https" && is_public_host(peer->host)) return peer->href;
+    if (peer->scheme != "http" || !is_local_host(peer->host)) return {};
+    const auto source = parse_peer_url(advertiser);
+    if (source && source->scheme == "http" && is_local_host(source->host)) return peer->href;
+    return {};
+}
 
 std::string encode_block(const Block& block) { return block_to_json(block).dump(); }
 
@@ -486,13 +678,21 @@ public:
                          std::max(1.0, std::ceil(options_.block_rate_limit / 2.0))),
           transaction_limiter_(options_.transaction_rate_limit,
                                std::max(1.0, std::ceil(options_.transaction_rate_limit / 2.0))) {
-        std::vector<std::string> peers;
-        for (auto& peer : options_.peers) {
-            auto normalized = normalize_peer(std::move(peer));
-            if (!normalized.empty() && std::find(peers.begin(), peers.end(), normalized) == peers.end())
-                peers.push_back(std::move(normalized));
+        for (const auto& peer : options_.peers) {
+            auto normalized = normalize_peer_url(peer);
+            if (normalized.empty()) throw std::invalid_argument("invalid peer URL: " + peer);
+            if (std::find(configured_peers_.begin(), configured_peers_.end(), normalized) ==
+                configured_peers_.end())
+                configured_peers_.push_back(std::move(normalized));
         }
-        options_.peers = std::move(peers);
+        for (const auto& peer : options_.bootstrap_peers) {
+            auto normalized = normalize_peer_url(peer);
+            if (normalized.empty()) throw std::invalid_argument("invalid bootstrap peer URL: " + peer);
+            if (std::find(configured_peers_.begin(), configured_peers_.end(), normalized) ==
+                configured_peers_.end())
+                configured_peers_.push_back(std::move(normalized));
+        }
+        options_.peers = configured_peers_;
     }
 
     ~Impl() { stop(); }
@@ -543,22 +743,27 @@ public:
 
     bool sync_once() {
         bool changed = false;
-        for (const auto& peer : options_.peers) {
+        for (const auto& peer : known_peers()) {
             try {
                 httplib::Client client(peer);
                 client.set_connection_timeout(2, 0);
                 client.set_read_timeout(5, 0);
                 const auto response = client.Get("/chain");
-                if (!response || response->status != 200) continue;
-
-                ChainImport result;
-                {
-                    std::lock_guard lock(mutex_);
-                    result = import_chain(chain_, response->body);
+                // An unreachable peer is skipped; a reachable peer that returns
+                // an error status can still be asked for gossip candidates.
+                if (!response) continue;
+                if (response->status == 200) {
+                    ChainImport result;
+                    {
+                        std::lock_guard lock(mutex_);
+                        result = import_chain(chain_, response->body);
+                    }
+                    if (result.updated) {
+                        changed = changed || result.changed;
+                        notify_change();
+                    }
                 }
-                if (!result.updated) continue;
-                changed = changed || result.changed;
-                notify_change();
+                gossip_peers(peer);
             } catch (const std::exception&) {
                 // A peer being offline or malformed is normal; try again later.
             }
@@ -567,9 +772,65 @@ public:
     }
 
 private:
+    // Configured and bootstrap peers come first and are never evicted;
+    // discovered peers follow, in memory only, up to MAX_DISCOVERED_PEERS.
+    [[nodiscard]] std::vector<std::string> known_peers() const {
+        std::lock_guard lock(peers_mutex_);
+        auto peers = configured_peers_;
+        peers.insert(peers.end(), discovered_peers_.begin(), discovered_peers_.end());
+        return peers;
+    }
+
+    std::size_t learn_peers(const std::string& from_peer, const json& candidates) {
+        if (!candidates.is_array()) return 0;
+        std::size_t added = 0;
+        const auto limit = std::min<std::size_t>(candidates.size(), MAX_GOSSIP_CANDIDATES);
+        for (std::size_t index = 0; index < limit; ++index) {
+            const auto& candidate = candidates[index];
+            if (!candidate.is_string()) continue;
+            const auto allowed = gossip_peer_allowed(candidate.get<std::string>(), from_peer);
+            if (allowed.empty()) continue;
+            std::lock_guard lock(peers_mutex_);
+            if (discovered_peers_.size() >= MAX_DISCOVERED_PEERS) break;
+            if (std::find(configured_peers_.begin(), configured_peers_.end(), allowed) !=
+                configured_peers_.end())
+                continue;
+            if (std::find(discovered_peers_.begin(), discovered_peers_.end(), allowed) !=
+                discovered_peers_.end())
+                continue;
+            discovered_peers_.push_back(allowed);
+            ++added;
+        }
+        return added;
+    }
+
+    void gossip_peers(const std::string& peer) {
+        const auto now = std::chrono::steady_clock::now();
+        {
+            std::lock_guard lock(peers_mutex_);
+            const auto found = gossip_attempts_.find(peer);
+            if (found != gossip_attempts_.end() &&
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - found->second).count() <
+                    PEER_GOSSIP_INTERVAL_MS)
+                return;
+            gossip_attempts_[peer] = now;
+        }
+        try {
+            httplib::Client client(peer);
+            client.set_connection_timeout(2, 0);
+            client.set_read_timeout(3, 0);
+            const auto response = client.Get("/api/peers");
+            if (!response || response->status != 200) return;
+            const auto body = json::parse(response->body);
+            if (body.is_object() && body.contains("peers")) learn_peers(peer, body.at("peers"));
+        } catch (const std::exception&) {
+            // The next gossip interval retries.
+        }
+    }
+
     void sync_loop() {
         while (running_) {
-            if (!options_.peers.empty()) sync_once();
+            if (!known_peers().empty()) sync_once();
             std::unique_lock lock(wake_mutex_);
             wake_.wait_for(lock, std::chrono::milliseconds(options_.sync_interval_ms),
                            [this] { return !running_.load(); });
@@ -585,7 +846,7 @@ private:
     }
 
     void broadcast(const std::string& path, const std::string& body) {
-        for (const auto& peer : options_.peers) {
+        for (const auto& peer : known_peers()) {
             try {
                 httplib::Client client(peer);
                 client.set_connection_timeout(1, 0);
@@ -767,7 +1028,22 @@ private:
         });
 
         http_.Get("/api/peers", [this](const httplib::Request&, httplib::Response& response) {
-            send_json(response, 200, json{{"peers", options_.peers}});
+            std::size_t configured = 0;
+            std::size_t discovered = 0;
+            std::vector<std::string> peers;
+            {
+                std::lock_guard lock(peers_mutex_);
+                configured = configured_peers_.size();
+                discovered = discovered_peers_.size();
+                peers = configured_peers_;
+                peers.insert(peers.end(), discovered_peers_.begin(), discovered_peers_.end());
+            }
+            response.set_header("Cache-Control", "no-store");
+            send_json(response, 200, json{
+                {"peers", peers},
+                {"configured", configured},
+                {"discovered", discovered},
+            });
         });
 
         http_.Post("/transactions", [this](const httplib::Request& request, httplib::Response& response) {
@@ -902,6 +1178,10 @@ private:
     RateLimiter transaction_limiter_;
     httplib::Server http_;
     std::mutex mutex_;
+    std::vector<std::string> configured_peers_;
+    std::vector<std::string> discovered_peers_;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> gossip_attempts_;
+    mutable std::mutex peers_mutex_;
     mutable std::mutex wake_mutex_;
     std::condition_variable wake_;
     std::atomic<bool> running_{false};

@@ -587,7 +587,7 @@ cmake --build build --config Release</code></pre>
       <div class="limits-grid">
         <div class="limit"><h3>Not yet a market</h3><p>There is no exchange listing, market maker, or reliable RVC price today. Treat RVC as experimental, not as an investment.</p></div>
         <div class="limit"><h3>Not production hardened</h3><p>No audit, fuzzing, formal verification, hardware signing, or mnemonic flow. Proof-of-work is intentionally easy compared with Bitcoin, though retargeting has raised live difficulty.</p></div>
-        <div class="limit"><h3>Not a full Bitcoin clone</h3><p>No scripting language, multisig, SegWit, Taproot, SPV wallet, automatic peer discovery, or NAT traversal.</p></div>
+        <div class="limit"><h3>Not a full Bitcoin clone</h3><p>No scripting language, multisig, SegWit, Taproot, SPV wallet, DNS seeds, or NAT traversal. Peer discovery is limited to explicit/bootstrapped peers and bounded address gossip.</p></div>
         <div class="limit"><h3>Not a trusted relay</h3><p>A public relay is a convenience seed and transaction/block submission endpoint. Wallets and miners validate the full chain locally.</p></div>
       </div>
     </div>

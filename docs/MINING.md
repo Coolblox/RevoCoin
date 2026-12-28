@@ -336,8 +336,9 @@ peer chain import can still change the active chain, so on `409` fetch
 
 - No mining pool, payout accounting, or share protocol. Each miner mines a full
   block and keeps its own coinbase reward.
-- No automatic peer discovery. Miners need the relay URL; relays need explicit
-  `--peer` URLs if they follow another node.
+- Peer discovery is limited to explicit `--peer` and `--bootstrap` /
+  `--bootstrap-file` seeds plus bounded address gossip (at most 8 learned peers,
+  in memory only). Miners still need a relay URL; there are no DNS seeds or DHT.
 - No SPV or header-only sync. The miner downloads and validates the full chain.
 - No authentication or accounts. The relay is a public read service plus
   validated transaction and block submission with per-client rate limits.
