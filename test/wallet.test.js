@@ -36,7 +36,10 @@ test('a wrong passphrase and a tampered ciphertext are rejected', () => {
   assert.throws(() => decryptWallet(encrypted, 'not the secret'), /incorrect|corrupted/);
 
   const tampered = structuredClone(encrypted);
-  tampered.crypto.ciphertext = `${tampered.crypto.ciphertext.slice(0, -2)}00`;
+  const lastByte = Number.parseInt(tampered.crypto.ciphertext.slice(-2), 16) ^ 0xff;
+  tampered.crypto.ciphertext =
+    `${tampered.crypto.ciphertext.slice(0, -2)}${lastByte.toString(16).padStart(2, '0')}`;
+  assert.notEqual(tampered.crypto.ciphertext, encrypted.crypto.ciphertext);
   assert.throws(() => decryptWallet(tampered, 'secret'), /incorrect|corrupted/);
 });
 

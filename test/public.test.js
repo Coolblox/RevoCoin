@@ -431,31 +431,32 @@ test('the CLI miners print live hash progress to stderr on demand', async (t) =>
   const rate = String.raw`[\d.]+ (?:H\/s|kH\/s|MH\/s)`;
 
   // Remote mode: start and accepted lines stay on stdout; progress goes to stderr.
+  // Progress is throttled, so a block that finishes inside the 1 ms interval can
+  // stay silent; over five blocks at least one line is written in practice.
+  const blocks = 5;
   const remote = await run(process.execPath, [
-    cli, 'mine', '--node', base, '--address', alice.address, '--blocks', '2', '--progress-interval', '0.001',
+    cli, 'mine', '--node', base, '--address', alice.address, '--blocks', String(blocks), '--progress-interval', '0.001',
   ]);
   assert.equal(remote.code, 0, remote.stderr);
-  assert.match(remote.stdout, /Mining 2 block\(s\) against/);
+  assert.match(remote.stdout, /Mining 5 block\(s\) against/);
   assert.match(remote.stdout, /Mined 1:/);
-  assert.match(remote.stdout, /Mined 2:/);
-  assert.match(remote.stdout, /Accepted 2 block\(s\)/);
+  assert.match(remote.stdout, /Mined 5:/);
+  assert.match(remote.stdout, /Accepted 5 block\(s\)/);
   assert.doesNotMatch(remote.stdout, /hashes tried/);
-  assert.match(remote.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
-  assert.match(remote.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(remote.stderr, new RegExp(`Mining block [1-5] of 5: height [1-5], [\\d,]+ hashes tried, ${rate}`));
 
   // Local mode: same stderr progress and the chain file still saves normally.
   const local = await run(process.execPath, [
-    cli, 'mine', '--address', alice.address, '--blocks', '2', '--data', chainFile, '--progress-interval', '0.001',
+    cli, 'mine', '--address', alice.address, '--blocks', String(blocks), '--data', chainFile, '--progress-interval', '0.001',
   ]);
   assert.equal(local.code, 0, local.stderr);
   assert.match(local.stdout, /Mined 1:/);
-  assert.match(local.stdout, /Mined 2:/);
-  assert.match(local.stdout, /Saved chain to .* at height 2/);
+  assert.match(local.stdout, /Mined 5:/);
+  assert.match(local.stdout, /Saved chain to .* at height 5/);
   assert.doesNotMatch(local.stdout, /hashes tried/);
-  assert.match(local.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
-  assert.match(local.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(local.stderr, new RegExp(`Mining block [1-5] of 5: height [1-5], [\\d,]+ hashes tried, ${rate}`));
   const saved = JSON.parse(fs.readFileSync(chainFile, 'utf8'));
-  assert.equal(saved.chain.length, 3);
+  assert.equal(saved.chain.length, 6);
 
   // Interval 0 disables progress entirely.
   const silent = await run(process.execPath, [
@@ -463,7 +464,7 @@ test('the CLI miners print live hash progress to stderr on demand', async (t) =>
   ]);
   assert.equal(silent.code, 0, silent.stderr);
   assert.equal(silent.stderr, '');
-  assert.match(silent.stdout, /Mined 3:/);
+  assert.match(silent.stdout, /Mined 6:/);
 });
 
 test('the C++ CLI prints live hash progress from local and remote mining', {
@@ -475,22 +476,25 @@ test('the C++ CLI prints live hash progress from local and remote mining', {
   const chainFile = path.join(directory, 'chain.dat');
   const rate = String.raw`[\d.]+ (?:H\/s|kH\/s|MH\/s)`;
 
+  // A fast C++ block can finish inside the 1 ms throttle window, so keep the
+  // quiet case out of the assertion by mining several blocks and accepting any
+  // progress line.
+  const blocks = 5;
   const local = await run(binary, [
-    'mine', '--address', alice.address, '--blocks', '2', '--data', chainFile, '--progress-interval', '0.001',
+    'mine', '--address', alice.address, '--blocks', String(blocks), '--data', chainFile, '--progress-interval', '0.001',
   ]);
   assert.equal(local.code, 0, local.stderr);
   assert.match(local.stdout, /Mined 1:/);
-  assert.match(local.stdout, /Mined 2:/);
+  assert.match(local.stdout, /Mined 5:/);
   assert.doesNotMatch(local.stdout, /hashes tried/);
-  assert.match(local.stderr, new RegExp(`Mining block 1 of 2: height 1, [\\d,]+ hashes tried, ${rate}`));
-  assert.match(local.stderr, new RegExp(`Mining block 2 of 2: height 2, [\\d,]+ hashes tried, ${rate}`));
+  assert.match(local.stderr, new RegExp(`Mining block [1-5] of 5: height [1-5], [\\d,]+ hashes tried, ${rate}`));
 
   const silent = await run(binary, [
     'mine', '--address', alice.address, '--blocks', '1', '--data', chainFile, '--progress-interval', '0',
   ]);
   assert.equal(silent.code, 0, silent.stderr);
   assert.equal(silent.stderr, '');
-  assert.match(silent.stdout, /Mined 3:/);
+  assert.match(silent.stdout, /Mined 6:/);
 });
 
 test('the C++ public relay accepts transactions, blocks, and remote mining', {
@@ -592,21 +596,22 @@ test('the C++ public relay accepts transactions, blocks, and remote mining', {
   assert.equal((await getJson(`${cppUrl}/mempool`)).length, 0);
   assert.equal(node.balance(bob.address), 1_000_000);
 
+  const blocks = 5;
   const mined = await run(binary, [
-    'mine', '--node', cppUrl, '--address', carol.address, '--blocks', '1', '--progress-interval', '0.001',
+    'mine', '--node', cppUrl, '--address', carol.address, '--blocks', String(blocks), '--progress-interval', '0.001',
   ]);
   assert.equal(mined.code, 0, mined.stderr);
-  assert.match(mined.stdout, /Accepted 1 block\(s\)/);
+  assert.match(mined.stdout, /Accepted 5 block\(s\)/);
   assert.doesNotMatch(mined.stdout, /hashes tried/);
   assert.match(mined.stderr, new RegExp(
-    `Mining block 1 of 1: height ${baseHeight + 2}, [\\d,]+ hashes tried, [\\d.]+ (?:H\\/s|kH\\/s|MH\\/s)`,
+    `Mining block [1-5] of 5: height 10[3-7], [\\d,]+ hashes tried, [\\d.]+ (?:H\\/s|kH\\/s|MH\\/s)`,
   ));
 
-  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === baseHeight + 2,
-    'C++ remote miner did not submit a block');
-  await waitFor(() => node.height === baseHeight + 2,
-    'JavaScript peer did not receive the C++ block');
-  assert.equal(node.balance(carol.address), INITIAL_SUBSIDY);
+  await waitFor(async () => (await getJson(`${cppUrl}/status`)).height === baseHeight + 6,
+    'C++ remote miner did not submit blocks');
+  await waitFor(() => node.height === baseHeight + 6,
+    'JavaScript peer did not receive the C++ blocks');
+  assert.equal(node.balance(carol.address), blocks * INITIAL_SUBSIDY);
 });
 
 test('read-only and public modes cannot be combined', () => {
