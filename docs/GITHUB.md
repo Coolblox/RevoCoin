@@ -102,61 +102,72 @@ No premine. No founder allocation. No token sale. No Bitcoin connection.
 Experimental software. No listing or reliable price yet.
 ```
 
-## Latest release: v0.7.6
+## Prepared release: v0.7.7 (not yet published)
+
+The latest published release remains v0.7.6. The v0.7.7 release kit below is
+prepared and awaits maintainer approval before tagging and publishing.
 
 Release title:
 
 ```text
-v0.7.6 - Pending-locked balances and transaction size cap
+v0.7.7 - Mempool admission policy, wallet coin inspection, and mining progress
 ```
 
-Release notes: use [`docs/releases/v0.7.6.md`](releases/v0.7.6.md). The publisher
+Release notes: use [`docs/releases/v0.7.7.md`](releases/v0.7.7.md). The publisher
 reads that file automatically. The short version:
 
 ```markdown
-RevoCoin v0.7.6 fixes the confusing "can't send" state that appeared when a
-wallet already had pending payments. Inputs spent by an unconfirmed payment were
-still counted as spendable, so a new payment could try to reuse them or build a
-transaction that was too large for one block. Pending payments now lock their
-inputs out of the spendable balance, coin selection is capped to fit one
-transaction, and the wallet explains both limits before sending. Relay and site
-address lookups report pending-locked coins instead of calling them spendable.
+RevoCoin v0.7.7 makes mempool admission rules explicit, adds coin-level wallet
+inspection, and shows live proof-of-work progress in both command-line miners.
+Nodes can enforce an optional minimum fee rate, replace conflicting pending
+transactions only when the replacement pays a strictly higher total fee and fee
+rate, and evict the lowest-fee-rate childless leaves when the mempool is full.
+wallet coins lists every confirmed UTXO with its spendable, pending-spent, or
+immature state, and mine reports hash progress every five seconds by default.
 The chain, genesis, consensus rules, address format, wallet, and chain-file
 formats are unchanged.
 
 ## Highlights
 
-- Pending payments lock their inputs. Both wallets exclude coins used by a
-  mempool transaction from spendable balance, alongside immature coinbase
-  rewards. The confirmed balance does not change until a block includes it.
-- Coin selection budgets 149 bytes per signed input under the 100,000-byte
-  transaction limit. One payment output plus change fits at most 670 inputs:
-  33,500 RVC including fee when spending 50 RVC coinbase outputs.
-- The Qt Send page shows Spendable, Locked, and Max one payment (incl. fee), and
-  separates not-enough-spendable from payment-too-large errors before broadcast.
-  Overview and Activity label pending inputs as locked.
-- GET /balance and GET /balance/:address return balance, spendable,
-  pendingLocked, and immature; GET /utxos/:address marks coins with
-  pendingSpent; GET /api/address/:address returns the same summary. The static
-  site lookup shows Locked by pending and a pending spend pill, with a
-  maturity-only fallback for older relays.
-- The C++ CLI and Qt accept --fee 0 or an omitted fee.
+- Optional minimum fee rate via --min-fee-rate N or REVOCOIN_MIN_FEE_RATE
+  (atoms per serialized byte, default 0, so zero-fee transactions remain
+  accepted while there is room).
+- Replacement by fee only when the replacement pays strictly more total fee than
+  the replaced transaction and all descendants and a strictly higher fee rate
+  than each.
+- Fee-rate eviction of childless leaves at the 5,000-transaction or
+  10,000,000-byte limit, oldest first on a tie, with ancestors of the incoming
+  transaction protected and all removals committed only if every check passes.
+- Saved mempool entries and reorganization rechecks bypass admission so a strict
+  policy never blocks startup or a valid reorganization.
+- wallet coins (alias wallet utxos) lists confirmed coins as spendable,
+  pending-spent, or immature with amount, type, mined height, confirmations,
+  outpoint, and maturity; HD reports add addressIndex and path across receive
+  indices 0..nextIndex+19. --json emits the report. Pending mempool outputs are
+  not listed until confirmed.
+- Command-line miners print live proof-of-work progress to stderr every 5
+  seconds by default; --progress-interval SECONDS changes the cadence and 0
+  disables it. stdout keeps the existing start, Mined, and Accepted lines.
 
 ## Compatibility
 
 - No chain, consensus, address, wire-protocol, wallet, or chain-file migration
   is required.
 - Existing Qt profiles keep their wallet, chain, address book, and preferences.
-- The relay API change is additive; existing JSON fields are unchanged.
-- Existing pending transactions stay in the mempool until a miner includes them.
+- Mempool admission, replacement, and eviction are local node policies, not
+  consensus rules; the default min-fee-rate is 0.
+- Existing saved mempool entries load unchanged, and API shapes are unchanged.
 
 ## Limitations
 
 - RVC has no exchange listing, market maker, or reliable market price today.
 - The software has not been audited. Proof-of-work is intentionally easy compared
   with Bitcoin and is not a store of value.
-- A pending payment locks its inputs until a miner includes it; v0.7.6 has no
-  replacement policy or fee market, and there is no inclusion guarantee.
+- There is no fee estimation service, fee market, or inclusion guarantee; a
+  pending payment still locks its inputs until a miner includes it. Nodes with
+  different mempool policies may accept or reject different transactions.
+- wallet coins lists confirmed UTXOs only; pending outputs appear after
+  confirmation.
 - The maximum single payment depends on coin sizes: with 50 RVC coinbase outputs
   it is 670 inputs or 33,500 RVC including fee.
 ```
@@ -175,8 +186,8 @@ npm.cmd run publish:github
 It builds the Release binaries, builds the Qt wallet when Qt is available,
 packages a portable `revocoin-qt-windows-x64.zip` with `windeployqt`, writes
 `dist/SHA256SUMS.txt`, sets the description and all 20 topics, creates or updates
-the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.6.md` for the
-current version),
+the release from `docs/releases/<tag>.md` (`docs/releases/v0.7.7.md` for the
+prepared version),
 uploads the assets, and triggers
 `RENDER_DEPLOY_HOOK_URL` if it is set. A classic token needs `repo`; a fine-grained
 token needs Contents read/write and Administration read/write. Create a classic
@@ -260,8 +271,8 @@ Items marked automated are handled by `npm run publish:github`.
       GitHub's generated OpenGraph card as of 2026-12-17. This cannot be set by
       the REST or GraphQL API; upload it manually while signed in to GitHub under
       **Settings → Social preview**.
-- [x] Releases → tag `v0.7.6` published (previous releases: `v0.7.0`–`v0.7.5`).
-      (automated)
+- [ ] Releases → tag `v0.7.7` published (prepared; pending maintainer approval.
+      Previous releases: `v0.7.0`–`v0.7.6`). (automated)
 - [x] Attach Windows Release binaries: `revocoin.exe`,
       `revocoin_tests.exe`, and the portable Qt ZIP. (automated)
 - [x] Add SHA-256 checksums for each asset. (automated)

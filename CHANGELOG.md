@@ -2,7 +2,7 @@
 
 All notable changes to RevoCoin are documented here.
 
-## [Unreleased]
+## [0.7.7] - 2026-12-28
 
 ### Added
 

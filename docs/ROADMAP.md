@@ -243,7 +243,7 @@ does not claim a market price, adoption, or an audit.
   pill, with a maturity-only fallback for older relays.
 - C++ CLI and Qt accept `--fee 0` or an omitted fee through `parse_fee`.
 
-### v0.7.7 — Mempool admission policy, wallet coin inspection, and mining progress (unreleased)
+### v0.7.7 — Mempool admission policy, wallet coin inspection, and mining progress
 
 - Live proof-of-work progress for the JavaScript and C++ command-line miners:
   `mine` prints throttled progress to stderr every 5 seconds by default with

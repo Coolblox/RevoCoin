@@ -1,6 +1,6 @@
 # RevoCoin: A Peer-to-Peer Electronic Cash System
 
-**Version 0.7.6 — December 2026**
+**Version 0.7.7 — December 2026**
 
 > RevoCoin is an independent, experimental peer-to-peer currency inspired by the
 > design of Bitcoin. It is not Bitcoin, does not connect to the Bitcoin network,
@@ -153,6 +153,16 @@ chain they download, and miners submit a block only after doing their own
 proof-of-work. The relay host holds no wallet or private key. Separate per-client
 rate limits cover all requests, transaction submissions, and block submissions;
 they are an abuse brake, not a complete denial-of-service defense.
+
+Both node implementations apply a local mempool admission policy to new
+transactions: an optional minimum fee rate in atoms per serialized byte
+(default 0), replacement by fee for conflicts and their descendants, and
+fee-rate eviction of childless leaves when the mempool limits are reached.
+These are local node policies, not consensus rules; two nodes with different
+settings may accept or reject different transactions. Saved mempool entries
+and transactions rechecked after a reorganization bypass admission so a strict
+policy does not block startup or a valid reorganization. See
+[`MINING.md`](MINING.md#mempool-admission-policy) for the exact rules.
 
 The C++ node and the JavaScript node use the same route names and the same block
 and transaction JSON, so they can sync with each other directly. The Qt wallet
